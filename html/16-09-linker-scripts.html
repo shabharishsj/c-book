@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linker scripts - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-09" data-slug="16-09-linker-scripts">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Linker scripts</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-09</p>
+<h1>Linker scripts</h1>
+<p>Some lines of C can be compiled without any mistake, although a name in them exists nowhere:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> uint32_t data_begin;
+</span><span class="ln" data-n="2"><span class="t-key">extern</span> uint32_t stack_top;
+</span></code></pre></figure>
+<p>These come from our startup file. If you search the whole project for the place at which <code class="whole">stack_top</code> is defined, you find nothing. No <code>uint32_t stack_top = ...;</code>, in no C file. And yet the linker does not complain. And the address of <code class="whole">stack_top</code> was <code class="whole">0x20400000</code> in the last chapter, exactly the end of the RAM of our board. How does it know that?</p>
+<p>For eight chapters, there has been a file in the folder which we have passed on to the linker with <code class="whole">-T chip.ld</code>. It contains no C, and it is quite short. But every single address in your program was decided there: where the code begins, where the variables lie, where the stack starts.</p>
+<p>If you write no script of your own, the linker takes a built-in one. It is made for your PC. For a chip, it is wrong. So sooner or later, everybody who writes firmware needs to open this file, usually on the day on which the message <code class="whole">region 'ram' overflowed</code> appears for the first time.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read a linker script line by line</li>
+<li>Explain why <code class="whole">.data</code> has two addresses</li>
+<li>Use names from the script correctly in C</li>
+<li>Say what <code class="whole">KEEP</code> is for</li>
+<li>Let the linker stop the build when the memory gets scarce</li>
+</ul>
+</section>
+
+<h2 id="what-the-linker-decides">What the linker decides</h2>
+<p>The compiler translates each C file on its own. In the resulting <code class="whole">.o</code> files, there are sections, but no final addresses. The linker makes <em>one</em> program out of them. For this, it needs two pieces of information that only you have:</p>
+<ol>
+<li><strong>What memory is there?</strong> Where does it begin, and how large is it?</li>
+<li><strong>What goes where?</strong> Code into the flash, variables into the RAM.</li>
+</ol>
+<p>A linker script has two parts for exactly this. Here is a complete one. It is like our <code class="whole">chip.ld</code>, only written more spaciously, and for a smaller chip with 64 KB of flash and 20 KB of RAM:</p>
+
+<figure class="code"><figcaption><span class="file">small.ld</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* 1. Which memory is there? */</span>
+</span><span class="ln" data-n="2">MEMORY
+</span><span class="ln" data-n="3">{
+</span><span class="ln" data-n="4">    flash (rx)  : ORIGIN = <span class="t-num">0x00000000</span>, LENGTH = 64K
+</span><span class="ln" data-n="5">    ram   (rwx) : ORIGIN = <span class="t-num">0x20000000</span>, LENGTH = 20K
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-fn">ENTRY</span>(reset)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* 2. What goes where? */</span>
+</span><span class="ln" data-n="11">SECTIONS
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    .text :
+</span><span class="ln" data-n="14">    {
+</span><span class="ln" data-n="15">        <span class="t-fn">KEEP</span>(*(.vectors))
+</span><span class="ln" data-n="16">        *(.text*)
+</span><span class="ln" data-n="17">        *(.rodata*)
+</span><span class="ln" data-n="18">        . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="19">    } &gt; flash
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    .data :
+</span><span class="ln" data-n="22">    {
+</span><span class="ln" data-n="23">        data_begin = .;
+</span><span class="ln" data-n="24">        *(.data*)
+</span><span class="ln" data-n="25">        . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="26">        data_end = .;
+</span><span class="ln" data-n="27">    } &gt; ram AT &gt; flash
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    data_source = <span class="t-fn">LOADADDR</span>(.data);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    .bss (NOLOAD) :
+</span><span class="ln" data-n="32">    {
+</span><span class="ln" data-n="33">        bss_begin = .;
+</span><span class="ln" data-n="34">        *(.bss*)
+</span><span class="ln" data-n="35">        *(COMMON)
+</span><span class="ln" data-n="36">        . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="37">        bss_end = .;
+</span><span class="ln" data-n="38">    } &gt; ram
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    stack_top = <span class="t-fn">ORIGIN</span>(ram) + <span class="t-fn">LENGTH</span>(ram);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">ASSERT</span>(stack_top - bss_end &gt;= 2K, <span class="t-str">&quot;less than 2 KB left for the stack&quot;</span>)
+</span><span class="ln" data-n="43">}
+</span></code></pre></figure>
+<p>Let us go through it.</p>
+
+<h3 id="memory">MEMORY</h3>
+<p>One line for each kind of memory: a name of your choice, the permitted uses (<code class="whole">r</code> read, <code class="whole">w</code> write, <code class="whole">x</code> execute), the beginning, and the length. The numbers are in the data sheet. This is the only part that is different from chip to chip. For the next larger model of the same family, one often changes only two numbers.</p>
+
+<h3 id="entry">ENTRY</h3>
+<p><code class="whole">ENTRY(reset)</code> names the first function. The core does not need this, because it looks into the vector table. But the debugger and the linker want to know where everything begins.</p>
+
+<h3 id="sections">SECTIONS</h3>
+<p>Each block describes one section of the finished program. <code class="whole">.text : { ... } &gt; flash</code> means: &quot;make a section <code class="whole">.text</code> out of everything in the brackets, and put it into the memory <code class="whole">flash</code>&quot;.</p>
+<p>Inside, there are patterns. <code class="whole">*(.text*)</code> means: from all files (<code class="whole">*</code>), all sections whose names begin with <code class="whole">.text</code>. The compiler calls the section for code <code class="whole">.text</code>, the one for constants <code class="whole">.rodata</code>, and with certain options, each function gets one of its own, such as <code class="whole">.text.main</code>. The star at the end catches these, too.</p>
+<p>For <code class="whole">.bss</code>, there are two more words: <code class="whole">(NOLOAD)</code> means that this section has no content that would have to be stored. And <code class="whole">*(COMMON)</code> collects variables without a starting value from very old object files.</p>
+<p>The order counts. <code class="whole">.vectors</code> stands first, so it lies at the beginning of the flash. That is where the core looks for it.</p>
+
+<h3 id="the-dot">The dot</h3>
+<p>The dot is the <strong>present address</strong>. It moves forward with everything that is put down. One can read it: <code class="whole">data_begin = .;</code> creates a name for the present place. And one can move it: <code class="whole">. = ALIGN(4);</code> moves it to the next address that is divisible by 4.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Filling a shelf</span></p><p>Somebody is filling a long shelf from left to right. The dot is the finger that points to the next free place. &quot;All red books&quot; (<code class="whole">*(.text*)</code>): they are put down, and the finger moves on behind them. &quot;Stick on a label here&quot; (<code class="whole">data_begin = .</code>): a small label is stuck to the edge of the shelf. It needs no room. &quot;Go on to the next whole compartment&quot; (<code class="whole">ALIGN(4)</code>): the finger jumps, and a small gap remains.</p>
+<p><strong>Where this breaks down:</strong> there is one shelf for each memory, and each has its own finger. And with <code class="whole">.data</code>, the books are put down on <em>two</em> shelves at the same time, as you will see now.</p>
+</section>
+
+<h2 id="two-addresses-for-data">Two addresses for .data</h2>
+<p><code class="whole">} &gt; ram AT &gt; flash</code>: this is the strangest line. It says that <code class="whole">.data</code> has two addresses:</p>
+<ul>
+<li><strong>VMA</strong> (<em>virtual memory address</em>): where the section is <em>when the program is running</em>. (The word &quot;virtual&quot; has only historical reasons here.) This is <code class="whole">&gt; ram</code>. All instructions that use <code class="whole">answer</code> are translated with this address.</li>
+<li><strong>LMA</strong> (<em>load memory address</em>): where its content lies <em>before the start</em>. This is <code class="whole">AT &gt; flash</code>. The starting values are stored there, directly behind the code.</li>
+</ul>
+<p>For <code class="whole">.text</code>, both are the same, because the code runs directly from the flash. For <code class="whole">.data</code>, they are different, and the startup code has to bridge the gap: it copies from the LMA to the VMA. With <code class="whole">LOADADDR(.data)</code>, the script tells it the LMA. <code class="whole">data_begin</code> is the VMA.</p>
+<p>Without <code class="whole">AT &gt; flash</code>, both addresses would be in the RAM. The linker would not complain. A debugger or QEMU would even load the starting values directly into the RAM, and everything would work. But after switching the device off and on, they would be gone.</p>
+<p>We look at it with our small program (<code class="whole">answer = 42</code>, and <code class="whole">counter</code> without a value), and the startup file from the last chapter:</p>
+
+
+
+
+
+
+
+
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-readelf -l -W small.elf | grep -E &#x27;VirtAddr|LOAD&#x27; | tr -s &#x27; &#x27;</kbd>
+ Type Offset VirtAddr PhysAddr FileSiz MemSiz Flg Align
+ LOAD 0x010000 0x00000000 0x00000000 0x001f8 0x001f8 R E 0x10000
+ LOAD 0x020000 0x20000000 0x000001f8 0x00004 0x00008 RW 0x10000</samp></pre></figure>
+<p>Look at the columns VirtAddr (VMA) and PhysAddr (LMA). The first line with LOAD is the code: twice 0. The second one contains <code class="whole">.data</code> and <code class="whole">.bss</code>: <code class="whole">0x20000000</code> when running, but <code class="whole">0x000001f8</code> in the flash. FileSiz is 4, only <code class="whole">answer</code>. MemSiz, the room in the memory, is 8, because <code class="whole">counter</code> in <code class="whole">.bss</code> comes in addition. It needs no room in the file.</p>
+
+<figure class="diagram layers" role="img" aria-label="Flash from 0: vectors, code, constants, then the starting values of .data. RAM from 0x20000000: .data, .bss, free room, stack from the top."><div aria-hidden="true"><div class="grid" style="--cols:4"><div class="layer"><b><strong>Flash</strong></b><span>vectors</span><span>code</span><span>constants</span><span>values of <code class="whole">.data</code></span></div><div class="layer"><b><strong>RAM</strong></b><span><code class="whole">.data</code></span><span><code class="whole">.bss</code></span><span>free</span><span>stack, from above</span></div></div></div></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You leave out <code class="whole">AT &gt; flash</code> behind <code class="whole">.data</code>. What happens on a real chip?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The linker reports a mistake</span><span class="fb" hidden>For it, this is a permitted script.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nothing</span><span class="fb" hidden>Then nobody would need these two words.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>After switching on, the starting values are missing</span><span class="fb" hidden>Yes. They would be stored only for the RAM, and this is empty after switching on.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In QEMU or with a debugger, it can even work, because these load directly into the RAM. After pulling the plug, it fails.</p></details></fieldset>
+
+<h2 id="names-from-the-script-in-c">Names from the script in C</h2>
+<p>The script defines names such as <code class="whole">data_begin</code>. They are not variables. A name in a linker script is only an <strong>address with a label</strong>. There is no memory cell with a content that belongs to it.</p>
+<p>But C only knows variables and functions. So one pretends that there is a variable at this address, and then only uses its <em>address</em>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> uint32_t data_begin;             <span class="t-com">/* &quot;something&quot; lies there */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint32_t *p = &amp;data_begin;              <span class="t-com">/* right: the address */</span>
+</span><span class="ln" data-n="4">uint32_t x = data_begin;                <span class="t-com">/* wrong: the content at this place */</span>
+</span></code></pre></figure>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The &amp; is missing</span></p><p>Somebody wants to know how large the RAM is, and defines <code class="whole">ram_size = LENGTH(ram);</code> in the script.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> uint32_t ram_size;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint32_t wrong = ram_size;              <span class="t-com">/* reads the memory at address 20480! */</span>
+</span><span class="ln" data-n="4">uint32_t right = (uint32_t)&amp;ram_size;   <span class="t-com">/* 20480 */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> a completely senseless number, or a bus fault.</p>
+<p><strong>Why:</strong> the value of the name <em>is</em> the address. <code class="whole">ram_size</code> without <code class="whole">&amp;</code> goes to the address 20480 and fetches what lies there.</p>
+<p><strong>How to avoid it:</strong> always write <code class="whole">&amp;</code> in front of names from the script. Many declare them as an array, <code>extern uint32_t data_begin[];</code>. Then the name itself is already the address, and one cannot forget anything.</p>
+</section>
+
+<h2 id="keep-and-throwing-away-what-is-unused">KEEP, and throwing away what is unused</h2>
+<p>Usually, a library contains many functions, and you need three of them. Two options together remove the rest:</p>
+<ul>
+<li><code>-ffunction-sections -fdata-sections</code> when compiling: each function and each variable gets a section of its own.</li>
+<li><code class="whole">-Wl,--gc-sections</code> when linking: throw away every section that nobody refers to. (<em>gc</em> means <em>garbage collection</em>.)</li>
+</ul>
+
+<figure class="code"><figcaption><span class="file">extra.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* Nobody calls these two. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">never_called</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">say</span>(<span class="t-str">&quot;this text is never printed, but it needs room in the flash\n&quot;</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">const</span> uint32_t unused_table[<span class="t-num">200</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -T small.ld startup.c say.c main.c extra.c -o all.elf</kbd>
+<kbd>$ build -ffunction-sections -fdata-sections -Wl,--gc-sections -T small.ld startup.c say.c main.c extra.c -o used.elf</kbd>
+<kbd>$ arm-none-eabi-size all.elf used.elf</kbd>
+   text	   data	    bss	    dec	    hex	filename
+   1376	      4	      4	   1384	    568	all.elf
+    504	      4	      4	    512	    200	used.elf</samp></pre></figure>
+<p>But how does the linker know what is used? It begins at <code class="whole">ENTRY(reset)</code>, and follows all references from there: <code class="whole">reset</code> calls <code class="whole">main</code>, <code class="whole">main</code> calls <code class="whole">say_number</code>, and so on. What it does not reach is thrown away.</p>
+<p>And who refers to the vector table? <em>Nobody.</em> No C function reads it. Only the hardware does. So it would be thrown away, too. <strong><code class="whole">KEEP</code></strong> says: this one remains, no matter what. We try what happens without it. (<code class="whole">sed</code> makes a copy of the script here, in which the word <code class="whole">KEEP</code> and its brackets are missing.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/KEEP(\(.*\))$/\1/&#x27; small.ld &gt; nokeep.ld</kbd>
+<kbd>$ build -ffunction-sections -Wl,--gc-sections -T nokeep.ld startup.c say.c main.c -o nokeep.elf</kbd>
+<kbd>$ arm-none-eabi-nm nokeep.elf | grep -c vectors</kbd>
+0
+<kbd>$ board -kernel nokeep.elf 2&gt;&amp;1 | head -1</kbd>
+qemu: fatal: Lockup: can&#x27;t escalate 3 to HardFault (current priority -1)</samp></pre></figure>
+<p>There is no table in the file any more. At address 0, there is now ordinary code. The core takes its first two words for a stack address and a start address, and goes astray at once. (<em>Lockup</em> means: while dealing with a fault, there was another one. Then the core gives up.) The compiler, the linker and the C code were all satisfied.</p>
+
+<h2 id="when-it-gets-tight">When it gets tight</h2>
+<p>The great advantage of <code class="whole">MEMORY</code>: the linker calculates along. If something does not fit, it refuses.</p>
+
+<figure class="code"><figcaption><span class="file">big.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">char</span> buffer[<span class="t-num">30000</span>];
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    buffer[<span class="t-num">0</span>] = <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> buffer[<span class="t-num">1</span>];
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -T small.ld startup.c say.c big.c -o big.elf 2&gt;&amp;1 | grep -o &#x27;region.*overflowed.*&#x27;</kbd>
+region `ram&#x27; overflowed by 9520 bytes
+<kbd>$ sed &#x27;s/30000/19000/&#x27; big.c &gt; tight.c</kbd>
+<kbd>$ build -T small.ld startup.c say.c tight.c -o tight.elf 2&gt;&amp;1 | grep -o &#x27;less.*&#x27;</kbd>
+less than 2 KB left for the stack</samp></pre></figure>
+<p>The first message comes by itself. The second one is from us. 19,000 bytes would fit into 20 KB, but then there would be less than 2 KB for the stack. The linker cannot know how much stack you need. But with <strong><code class="whole">ASSERT</code></strong>, you tell it your minimum. This one line has saved many nights.</p>
+<p>How much is still free is shown by one more option:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -T small.ld -Wl,--print-memory-usage startup.c say.c main.c -o small.elf</kbd>
+Memory region         Used Size  Region Size  %age Used
+           flash:         508 B        64 KB      0.78%
+             ram:           8 B        20 KB      0.04%</samp></pre></figure>
+<p>And if you want to know <em>who</em> needs the room, let the linker write a <strong>map file</strong>: <code class="whole">-Wl,-Map=out.map</code>. It contains each section of each file with its address and size. When a program suddenly grows, compare the map files of the two versions.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Begin with the script of the maker</span></p><p>Nobody writes a linker script from an empty file. The makers deliver one for each chip. Take it, and change what you need. But read it once completely. Now you can. If you find words such as <code class="whole">PROVIDE(name = ...)</code>: this defines a name only if nobody else has done so.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Several programs in one chip</span></p><p>With a bootloader, the flash is divided: for example, 16 KB for the bootloader, and then the program. So there are two scripts. In that of the program, there is <code>ORIGIN = 0x00004000, LENGTH = 48K</code>. If one forgets this, the program overwrites the bootloader when it is flashed, or it runs and jumps to wrong addresses at the first call. Such mistakes are always found last, because the C code is completely right.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why does the PC not need all this?</span></p><p>It does. <code>gcc hello.c -Wl,--verbose</code> prints the built-in script, about 250 lines long. But on the PC, the kernel gives each program its own memory, with virtual addresses that it translates by itself. So one script fits all. On a chip, each model has a different memory, and the addresses in the program are the real ones.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="sections-of-your-own">Sections of your own</h2><span class="tag">Deeper</span></summary><p>With <code>__attribute__((section(&quot;name&quot;)))</code>, you can put a variable or a function into a section of your own, and decide in the script where it goes. Three typical uses:</p>
+
+<figure class="code"><figcaption><span class="file">special.ld</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">MEMORY
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    flash (rx)  : ORIGIN = <span class="t-num">0x00000000</span>, LENGTH = 64K
+</span><span class="ln" data-n="4">    ram   (rwx) : ORIGIN = <span class="t-num">0x20000000</span>, LENGTH = 20K
+</span><span class="ln" data-n="5">}
+</span><span class="ln" data-n="6"><span class="t-fn">ENTRY</span>(reset)
+</span><span class="ln" data-n="7">SECTIONS
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    .text : { <span class="t-fn">KEEP</span>(*(.vectors)) *(.text*) *(.rodata*) . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>); } &gt; flash
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-com">/* 1. A table that grows from several files */</span>
+</span><span class="ln" data-n="12">    .commands :
+</span><span class="ln" data-n="13">    {
+</span><span class="ln" data-n="14">        commands_begin = .;
+</span><span class="ln" data-n="15">        <span class="t-fn">KEEP</span>(*(.commands))
+</span><span class="ln" data-n="16">        commands_end = .;
+</span><span class="ln" data-n="17">    } &gt; flash
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    .data : { data_begin = .; *(.data*) . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>); data_end = .; } &gt; ram AT &gt; flash
+</span><span class="ln" data-n="20">    data_source = <span class="t-fn">LOADADDR</span>(.data);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-com">/* 2. Survives a reset: outside of .bss, so nobody clears it */</span>
+</span><span class="ln" data-n="23">    .noinit (NOLOAD) : { *(.noinit) . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>); } &gt; ram
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    .bss (NOLOAD) : { bss_begin = .; *(.bss*) *(COMMON) . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>); bss_end = .; } &gt; ram
+</span><span class="ln" data-n="26">    stack_top = <span class="t-fn">ORIGIN</span>(ram) + <span class="t-fn">LENGTH</span>(ram);
+</span><span class="ln" data-n="27">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">commands.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> command {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">void</span> (*run)(<span class="t-key">void</span>);
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Puts an entry into the table. Any file can do this. */</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> <span class="t-fn">COMMAND</span>(function) \
+</span><span class="ln" data-n="10">    <span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.commands&quot;</span>), used)) \
+</span><span class="ln" data-n="11">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> command function##_entry = {#function, function}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">status</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">say</span>(<span class="t-str">&quot;all is well\n&quot;</span>);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"><span class="t-fn">COMMAND</span>(status);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">version</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-fn">say</span>(<span class="t-str">&quot;version 1\n&quot;</span>);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"><span class="t-fn">COMMAND</span>(version);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">extern</span> <span class="t-key">const</span> <span class="t-key">struct</span> command commands_begin[];
+</span><span class="ln" data-n="26"><span class="t-key">extern</span> <span class="t-key">const</span> <span class="t-key">struct</span> command commands_end[];
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* Nobody clears these two. After switching on, they contain anything. */</span>
+</span><span class="ln" data-n="29"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.noinit&quot;</span>))) <span class="t-key">static</span> uint32_t check;
+</span><span class="ln" data-n="30"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.noinit&quot;</span>))) <span class="t-key">static</span> uint32_t starts;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">enum</span> { CHECK = <span class="t-num">0x600D</span> };
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (check != CHECK) {               <span class="t-com">/* just switched on: begin at 0 */</span>
+</span><span class="ln" data-n="37">        check = CHECK;
+</span><span class="ln" data-n="38">        starts = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    starts++;                           <span class="t-com">/* after a reset: goes on counting */</span>
+</span><span class="ln" data-n="41">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;start number&quot;</span>, starts);
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> command *c = commands_begin; c &lt; commands_end; c++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">say</span>(c-&gt;name);
+</span><span class="ln" data-n="44">        <span class="t-fn">say</span>(<span class="t-str">&quot;: &quot;</span>);
+</span><span class="ln" data-n="45">        c-&gt;<span class="t-fn">run</span>();
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -T special.ld startup.c say.c commands.c -o commands.elf</kbd>
+<kbd>$ board -kernel commands.elf</kbd>
+start number 1
+version: version 1
+status: all is well</samp></pre></figure>
+<p>Nowhere is there a list of all commands. Each file adds its own, and the linker collects them. (In which order the entries of <em>one</em> file appear is decided by the compiler. Here, it has turned them round. So never rely on it. If the order matters, sort them.) So a new file with a new command is enough, and nobody has to change a central table. Linux and Zephyr are full of this technique.</p>
+<p><code class="whole">check</code> and <code class="whole">starts</code> show the second use: they lie in <code class="whole">.noinit</code>, which the startup code does not touch. So they survive a reset, as long as the current stays on.</p>
+<p>The third use, functions that run from the RAM, comes in the <span class="soon" title="This chapter is not written yet">next chapter</span>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="details">Details</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">NOLOAD</code></strong> means: this section has no content in the file. <code class="whole">.bss</code> is normally recognised by itself. But for <code class="whole">.noinit</code>, it is necessary, otherwise zeros could be written when flashing.</li>
+<li><strong><code>/DISCARD/ : { *(.comment) }</code></strong> throws sections away on purpose. In many scripts, <code class="whole">.ARM.exidx</code> appears, a table for C++ exceptions. If one forgets it in the script, the linker puts it anywhere, and this can shift other sections. (<code class="whole">--orphan-handling=warn</code> reports such homeless sections.)</li>
+<li><strong><code class="whole">COMMON</code>:</strong> formerly, GCC put uninitialised global variables there. Since version 10, they go directly into <code class="whole">.bss</code>. The line remains for old object files.</li>
+<li><strong>Gaps through <code class="whole">ALIGN</code></strong> are filled with zeros in the flash. With <code class="whole">=0xFF</code> behind a section, one can choose the value that erased flash has anyway. This saves writing.</li>
+<li><strong>The heap:</strong> a C library with <code class="whole">malloc</code> asks for memory over <code class="whole">_sbrk</code>. This function usually begins at a name such as <code class="whole">end</code> or <code class="whole">_end</code> from the script, and goes up towards the stack. Both share the free room, and nobody watches the border, unless you do it in <code class="whole">_sbrk</code>.</li>
+<li><strong>The location counter in <code class="whole">.data</code></strong> counts VMA. If you calculate addresses in the flash by hand, take <code>LOADADDR(.data) + SIZEOF(.data)</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC, and imitate what the linker does.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Where does what lie?</span></h3><p>The linker puts these sections into the RAM from <code class="whole">0x20000000</code> on, in this order: <code class="whole">a</code> with 5 bytes, <code class="whole">b</code> with 4 bytes, <code class="whole">c</code> with 1 byte, <code class="whole">d</code> with 8 bytes. Before each section, it moves the dot to the next address divisible by 4. Which addresses do they get, and where is the dot in the end? Write them down first.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">align</span>(uint32_t address, uint32_t to)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (address + to - <span class="t-num">1</span>) / to * to;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> uint32_t sizes[] = {<span class="t-num">5</span>, <span class="t-num">4</span>, <span class="t-num">1</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="12">    uint32_t dot = <span class="t-num">0x20000000</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="15">        dot = <span class="t-fn">align</span>(dot, <span class="t-num">4</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c 0x%08X\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i, (<span class="t-key">unsigned</span>)dot);
+</span><span class="ln" data-n="17">        dot += sizes[i];
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;dot 0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)dot);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>How many bytes are lost in gaps? And how many would it be if the sections were sorted by size, the largest one first?</p>
+
+<details class="hint"><summary>Hint</summary><p>After <code class="whole">a</code>, the dot is at ...05. The next address divisible by 4 is ...08.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a 0x20000000
+b 0x20000008
+c 0x2000000C
+d 0x20000010
+dot 0x20000018</samp></pre></figure>
+<p>18 bytes of content, and the dot is at 24. So 6 bytes are lost: 3 behind <code class="whole">a</code>, and 3 behind <code class="whole">c</code>. In the order <code class="whole">d</code>, <code class="whole">a</code>, <code class="whole">b</code>, <code class="whole">c</code>, only 3 would be lost, behind <code class="whole">a</code>. The option <code>-Wl,--sort-section=alignment</code> lets the linker do something similar.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Two addresses at the same time</span></h3><p>Complete <code class="whole">place</code>. It puts a section into the memory <code class="whole">ram</code>, and at the same time its starting values into the memory <code class="whole">flash</code>, like <code class="whole">&gt; ram AT &gt; flash</code>. Both dots must be aligned to 4 first. If it does not fit into one of the two memories, it returns <code class="whole">false</code>, and changes nothing.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> memory {
+</span><span class="ln" data-n="6">    uint32_t begin;
+</span><span class="ln" data-n="7">    uint32_t length;
+</span><span class="ln" data-n="8">    uint32_t dot;                       <span class="t-com">/* the next free address */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> placed {
+</span><span class="ln" data-n="12">    uint32_t vma;
+</span><span class="ln" data-n="13">    uint32_t lma;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">place</span>(<span class="t-key">struct</span> memory *ram, <span class="t-key">struct</span> memory *flash, uint32_t size, <span class="t-key">struct</span> placed *p)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="19">    (<span class="t-key">void</span>)ram;
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)flash;
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)size;
+</span><span class="ln" data-n="22">    (<span class="t-key">void</span>)p;
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> memory flash = {<span class="t-num">0</span>, <span class="t-num">1024</span>, <span class="t-num">501</span>};               <span class="t-com">/* 501 bytes of code */</span>
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> memory ram = {<span class="t-num">0x20000000</span>, <span class="t-num">64</span>, <span class="t-num">0x20000000</span>};
+</span><span class="ln" data-n="30">    <span class="t-key">const</span> uint32_t sizes[] = {<span class="t-num">10</span>, <span class="t-num">40</span>, <span class="t-num">16</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">struct</span> placed p = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">place</span>(&amp;ram, &amp;flash, sizes[i], &amp;p)) {
+</span><span class="ln" data-n="36">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u bytes: vma 0x%08X, lma 0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)sizes[i],
+</span><span class="ln" data-n="37">                   (<span class="t-key">unsigned</span>)p.vma, (<span class="t-key">unsigned</span>)p.lma);
+</span><span class="ln" data-n="38">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="39">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u bytes: does not fit\n&quot;</span>, (<span class="t-key">unsigned</span>)sizes[i]);
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Calculate both new addresses in local variables first. Only when both fit do you change the dots.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Fits: <code>address - begin + size &lt;= length</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> memory {
+</span><span class="ln" data-n="6">    uint32_t begin;
+</span><span class="ln" data-n="7">    uint32_t length;
+</span><span class="ln" data-n="8">    uint32_t dot;                       <span class="t-com">/* the next free address */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> placed {
+</span><span class="ln" data-n="12">    uint32_t vma;
+</span><span class="ln" data-n="13">    uint32_t lma;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> uint32_t <span class="t-fn">align4</span>(uint32_t address)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> (address + <span class="t-num">3</span>) &amp; ~<span class="t-num">3u</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fits</span>(<span class="t-key">const</span> <span class="t-key">struct</span> memory *m, uint32_t address, uint32_t size)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> address - m-&gt;begin + size &lt;= m-&gt;length;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">place</span>(<span class="t-key">struct</span> memory *ram, <span class="t-key">struct</span> memory *flash, uint32_t size, <span class="t-key">struct</span> placed *p)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    uint32_t vma = <span class="t-fn">align4</span>(ram-&gt;dot);
+</span><span class="ln" data-n="29">    uint32_t lma = <span class="t-fn">align4</span>(flash-&gt;dot);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (!<span class="t-fn">fits</span>(ram, vma, size) || !<span class="t-fn">fits</span>(flash, lma, size)) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    p-&gt;vma = vma;
+</span><span class="ln" data-n="35">    p-&gt;lma = lma;
+</span><span class="ln" data-n="36">    ram-&gt;dot = vma + size;
+</span><span class="ln" data-n="37">    flash-&gt;dot = lma + size;
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">struct</span> memory flash = {<span class="t-num">0</span>, <span class="t-num">1024</span>, <span class="t-num">501</span>};               <span class="t-com">/* 501 bytes of code */</span>
+</span><span class="ln" data-n="44">    <span class="t-key">struct</span> memory ram = {<span class="t-num">0x20000000</span>, <span class="t-num">64</span>, <span class="t-num">0x20000000</span>};
+</span><span class="ln" data-n="45">    <span class="t-key">const</span> uint32_t sizes[] = {<span class="t-num">10</span>, <span class="t-num">40</span>, <span class="t-num">16</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="48">        <span class="t-key">struct</span> placed p = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (<span class="t-fn">place</span>(&amp;ram, &amp;flash, sizes[i], &amp;p)) {
+</span><span class="ln" data-n="51">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u bytes: vma 0x%08X, lma 0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)sizes[i],
+</span><span class="ln" data-n="52">                   (<span class="t-key">unsigned</span>)p.vma, (<span class="t-key">unsigned</span>)p.lma);
+</span><span class="ln" data-n="53">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="54">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u bytes: does not fit\n&quot;</span>, (<span class="t-key">unsigned</span>)sizes[i]);
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 bytes: vma 0x20000000, lma 0x000001F8
+40 bytes: vma 0x2000000C, lma 0x00000204
+16 bytes: does not fit
+8 bytes: vma 0x20000034, lma 0x0000022C</samp></pre></figure></div></div></div>
+<p>The section with 16 bytes does not fit any more, but the one with 8 bytes still does. So a refused section must not move the dots.</p>
+</details><p>Save your program as <code>my-work/16-09/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-09 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-09 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-09#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The size is four times too small</span></h3><p>This program imitates the names from a linker script by addresses in an array. It should print the size of <code class="whole">.data</code> in <em>bytes</em>, and then copy exactly this many bytes. But the last values are missing. Repair it, without changing <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t flash[<span class="t-num">4</span>] = {<span class="t-num">11</span>, <span class="t-num">22</span>, <span class="t-num">33</span>, <span class="t-num">44</span>};
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t ram[<span class="t-num">4</span>];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* As from the script: places, and no values. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t *<span class="t-key">const</span> data_source = flash;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> uint32_t *<span class="t-key">const</span> data_begin = ram;
+</span><span class="ln" data-n="11"><span class="t-key">static</span> uint32_t *<span class="t-key">const</span> data_end = ram + <span class="t-num">4</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> size_t <span class="t-fn">data_size</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> (size_t)(data_end - data_begin);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu bytes\n&quot;</span>, <span class="t-fn">data_size</span>());
+</span><span class="ln" data-n="21">    <span class="t-fn">memcpy</span>(data_begin, data_source, <span class="t-fn">data_size</span>());
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, (<span class="t-key">unsigned</span>)ram[i]);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does the difference of two pointers count?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t flash[<span class="t-num">4</span>] = {<span class="t-num">11</span>, <span class="t-num">22</span>, <span class="t-num">33</span>, <span class="t-num">44</span>};
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t ram[<span class="t-num">4</span>];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* As from the script: places, and no values. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t *<span class="t-key">const</span> data_source = flash;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> uint32_t *<span class="t-key">const</span> data_begin = ram;
+</span><span class="ln" data-n="11"><span class="t-key">static</span> uint32_t *<span class="t-key">const</span> data_end = ram + <span class="t-num">4</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> size_t <span class="t-fn">data_size</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> (size_t)(data_end - data_begin) * <span class="t-key">sizeof</span> *data_begin;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu bytes\n&quot;</span>, <span class="t-fn">data_size</span>());
+</span><span class="ln" data-n="21">    <span class="t-fn">memcpy</span>(data_begin, data_source, <span class="t-fn">data_size</span>());
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, (<span class="t-key">unsigned</span>)ram[i]);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>16 bytes
+11 22 33 44</samp></pre></figure></div></div></div>
+<p>The difference of two <code class="whole">uint32_t *</code> counts elements, and <code class="whole">memcpy</code> wants bytes. In real startup files, this mistake is nasty: the first quarter of the variables is right, and in a small test program, there are no others.</p>
+</details><p>Save your program as <code>my-work/16-09/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-09 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-09 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-09#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The fuel gauge</span></h3><p>Write <code class="whole">ex4.c</code>. It reads the output of <code class="whole">arm-none-eabi-size</code> from standard input (a header line, and then one line per file), and prints how full the chip is. The arguments are the sizes of flash and RAM in KB, and the wanted reserve for the stack in bytes:</p>
+<p><code>arm-none-eabi-size small.elf | ./ex4 64 20 2048</code></p>
+<p>For each file, one line: <code>NAME: flash 0%, ram 0%, ok</code>. The percentages are rounded <em>up</em>. Flash is <code class="whole">.text</code> + <code class="whole">.data</code>, and RAM is <code class="whole">.data</code> + <code class="whole">.bss</code>, without the stack. In place of <code class="whole">ok</code>, it says <code class="whole">flash full</code> if it does not fit, or otherwise <code class="whole">stack too small</code> if less than the reserve is left in the RAM. If at least one file is not <code class="whole">ok</code>, it returns 1. Wrong use: <code>Usage: ex4 FLASH_KB RAM_KB STACK</code> on stderr and 2. All three from 1 to 1,000,000. Lines that do not have this form are skipped.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(line, &quot;%ld %ld %ld %*d %*x %99s&quot;, ...) == 4</code>. The header line does not begin with a number, so it is skipped by itself.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LARGEST = <span class="t-num">1000000</span>, LINE = <span class="t-num">300</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A whole number from 1 to LARGEST, or 0. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= LARGEST ? n : <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Rounded up. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">percent</span>(<span class="t-key">long</span> used, <span class="t-key">long</span> all)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> (used * <span class="t-num">100</span> + all - <span class="t-num">1</span>) / all;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">long</span> flash = argc == <span class="t-num">4</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">1</span>]) * <span class="t-num">1024</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">long</span> ram = argc == <span class="t-num">4</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">2</span>]) * <span class="t-num">1024</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">long</span> stack = argc == <span class="t-num">4</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">3</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="28">    <span class="t-key">bool</span> all_ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (flash == <span class="t-num">0</span> || ram == <span class="t-num">0</span> || stack == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 FLASH_KB RAM_KB STACK\n&quot;</span>);
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="35">        <span class="t-key">char</span> name[<span class="t-num">100</span>];
+</span><span class="ln" data-n="36">        <span class="t-key">long</span> text = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">        <span class="t-key">long</span> data = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">        <span class="t-key">long</span> bss = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %ld %ld %*d %*x %99s&quot;</span>, &amp;text, &amp;data, &amp;bss, name) != <span class="t-num">4</span>) {
+</span><span class="ln" data-n="41">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-key">long</span> in_flash = text + data;
+</span><span class="ln" data-n="45">        <span class="t-key">long</span> in_ram = data + bss;
+</span><span class="ln" data-n="46">        <span class="t-key">const</span> <span class="t-key">char</span> *verdict = <span class="t-str">&quot;ok&quot;</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (in_flash &gt; flash) {
+</span><span class="ln" data-n="49">            verdict = <span class="t-str">&quot;flash full&quot;</span>;
+</span><span class="ln" data-n="50">        } <span class="t-key">else</span> <span class="t-key">if</span> (in_ram + stack &gt; ram) {
+</span><span class="ln" data-n="51">            verdict = <span class="t-str">&quot;stack too small&quot;</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: flash %ld%%, ram %ld%%, %s\n&quot;</span>, name, <span class="t-fn">percent</span>(in_flash, flash),
+</span><span class="ln" data-n="54">               <span class="t-fn">percent</span>(in_ram, ram), verdict);
+</span><span class="ln" data-n="55">        all_ok = all_ok &amp;&amp; verdict[<span class="t-num">0</span>] == <span class="t-str">&#x27;o&#x27;</span>;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> all_ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 64 20 2048</code><button type="button" class="copy" data-copy="./ex4 64 20 2048">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 64 20 2048; exit status 1)</span></figcaption><pre tabindex="0"><samp>   text	   data	    bss	    dec	    hex	filename
+    504	      4	      4	    512	    200	small.elf
+small.elf: flash 1%, ram 1%, ok
+  65000	    800	   1000	  66800	  104f0	big.elf
+big.elf: flash 101%, ram 9%, flash full
+   9000	   1000	  18000	  28000	   6d60	tight.elf
+tight.elf: flash 16%, ram 93%, stack too small</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 64 0 1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 FLASH_KB RAM_KB STACK</samp></pre></figure></div></div></div>
+<p>Built into the build process, such a small program warns you months before the linker does.</p>
+</details><p>Save your program as <code>my-work/16-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A small linker</span></h3><p>Write <code class="whole">ex5.c</code>, which imitates the core of a linker. The memory is that of <code class="whole">small.ld</code>: 64 KB of flash from 0 on, 20 KB of RAM from <code class="whole">0x20000000</code> on. Standard input contains one piece per line: <code class="whole">KIND NAME SIZE</code>, for example <code class="whole">text main 120</code>. The kinds are <code class="whole">vectors</code>, <code class="whole">text</code>, <code class="whole">data</code> and <code class="whole">bss</code>. At most 100 pieces, names up to 30 characters, sizes from 1 to 1,000,000.</p>
+<p>The program puts them down in this order: first all <code class="whole">vectors</code>, then all <code class="whole">text</code>, then <code class="whole">data</code>, then <code class="whole">bss</code>, and within a kind in the order of the input. Each piece begins at an address divisible by 4. <code class="whole">data</code> gets its room in the RAM <em>and</em> in the flash. For each piece, it prints <code class="whole">NAME VMA</code>, and for <code class="whole">data</code> additionally <code class="whole"> load LMA</code>. All addresses as <code class="whole">0x%08X</code>. At the end, <code class="whole">flash N, ram N</code>: how many bytes of each memory are used, including the gaps.</p>
+<p>If a memory overflows, <code>region flash overflowed by N bytes</code> or the same with <code class="whole">ram</code> (first flash, then RAM) follows as an additional last line, and it returns 1. If there is no <code class="whole">vectors</code> piece, <code class="whole">no vectors</code>, and 1, without anything else. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read everything into an array first. Then go through it four times, once for each kind.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">100</span>, NAME = <span class="t-num">31</span>, LINE = <span class="t-num">200</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> kind { VECTORS, TEXT, DATA, BSS, KINDS };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> piece {
+</span><span class="ln" data-n="10">    <span class="t-key">enum</span> kind kind;
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="12">    uint32_t size;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">struct</span> memory {
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="17">    uint32_t begin;
+</span><span class="ln" data-n="18">    uint32_t length;
+</span><span class="ln" data-n="19">    uint32_t used;
+</span><span class="ln" data-n="20">};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* Aligns, puts it down, and returns the address. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> uint32_t <span class="t-fn">put_down</span>(<span class="t-key">struct</span> memory *m, uint32_t size)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    uint32_t place = (m-&gt;used + <span class="t-num">3</span>) &amp; ~<span class="t-num">3u</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    m-&gt;used = place + size;
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> m-&gt;begin + place;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* false for a wrong line. */</span>
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> piece *p)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[KINDS] = {<span class="t-str">&quot;vectors&quot;</span>, <span class="t-str">&quot;text&quot;</span>, <span class="t-str">&quot;data&quot;</span>, <span class="t-str">&quot;bss&quot;</span>};
+</span><span class="ln" data-n="35">    <span class="t-key">char</span> kind[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">long</span> size = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%30s %30s %ld %1s&quot;</span>, kind, p-&gt;name, &amp;size, rest) != <span class="t-num">3</span>
+</span><span class="ln" data-n="40">        || size &lt; <span class="t-num">1</span> || size &gt; LARGEST) {
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    p-&gt;size = (uint32_t)size;
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; KINDS; k++) {
+</span><span class="ln" data-n="45">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(kind, names[k]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="46">            p-&gt;kind = (<span class="t-key">enum</span> kind)k;
+</span><span class="ln" data-n="47">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">link_all</span>(<span class="t-key">const</span> <span class="t-key">struct</span> piece *pieces, <span class="t-key">int</span> count, <span class="t-key">struct</span> memory *flash,
+</span><span class="ln" data-n="54">                     <span class="t-key">struct</span> memory *ram)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    <span class="t-key">for</span> (<span class="t-key">int</span> kind = <span class="t-num">0</span>; kind &lt; KINDS; kind++) {
+</span><span class="ln" data-n="57">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="58">            <span class="t-key">const</span> <span class="t-key">struct</span> piece *p = &amp;pieces[i];
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">            <span class="t-key">if</span> (p-&gt;kind != (<span class="t-key">enum</span> kind)kind) {
+</span><span class="ln" data-n="61">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="62">            }
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">            <span class="t-key">bool</span> in_ram = p-&gt;kind == DATA || p-&gt;kind == BSS;
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s 0x%08X&quot;</span>, p-&gt;name, (<span class="t-key">unsigned</span>)<span class="t-fn">put_down</span>(in_ram ? ram : flash, p-&gt;size));
+</span><span class="ln" data-n="67">            <span class="t-key">if</span> (p-&gt;kind == DATA) {
+</span><span class="ln" data-n="68">                <span class="t-fn">printf</span>(<span class="t-str">&quot; load 0x%08X&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">put_down</span>(flash, p-&gt;size));
+</span><span class="ln" data-n="69">            }
+</span><span class="ln" data-n="70">            <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">}
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">check</span>(<span class="t-key">const</span> <span class="t-key">struct</span> memory *m)
+</span><span class="ln" data-n="76">{
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (m-&gt;used &lt;= m-&gt;length) {
+</span><span class="ln" data-n="78">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-fn">printf</span>(<span class="t-str">&quot;region %s overflowed by %u bytes\n&quot;</span>, m-&gt;name, (<span class="t-key">unsigned</span>)(m-&gt;used - m-&gt;length));
+</span><span class="ln" data-n="81">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="82">}
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="85">{
+</span><span class="ln" data-n="86">    <span class="t-key">static</span> <span class="t-key">struct</span> piece pieces[MOST];
+</span><span class="ln" data-n="87">    <span class="t-key">struct</span> memory flash = {<span class="t-str">&quot;flash&quot;</span>, <span class="t-num">0</span>, <span class="t-num">64</span> * <span class="t-num">1024</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="88">    <span class="t-key">struct</span> memory ram = {<span class="t-str">&quot;ram&quot;</span>, <span class="t-num">0x20000000</span>, <span class="t-num">20</span> * <span class="t-num">1024</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="89">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="90">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="91">    <span class="t-key">bool</span> has_vectors = <span class="t-key">false</span>;
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="94">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;pieces[count])) {
+</span><span class="ln" data-n="95">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="96">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">        has_vectors = has_vectors || pieces[count].kind == VECTORS;
+</span><span class="ln" data-n="99">        count++;
+</span><span class="ln" data-n="100">    }
+</span><span class="ln" data-n="101">    <span class="t-key">if</span> (!has_vectors) {
+</span><span class="ln" data-n="102">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no vectors\n&quot;</span>);
+</span><span class="ln" data-n="103">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="104">    }
+</span><span class="ln" data-n="105">    <span class="t-fn">link_all</span>(pieces, count, &amp;flash, &amp;ram);
+</span><span class="ln" data-n="106">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flash %u, ram %u\n&quot;</span>, (<span class="t-key">unsigned</span>)flash.used, (<span class="t-key">unsigned</span>)ram.used);
+</span><span class="ln" data-n="107"> 
+</span><span class="ln" data-n="108">    <span class="t-key">bool</span> flash_ok = <span class="t-fn">check</span>(&amp;flash);
+</span><span class="ln" data-n="109">    <span class="t-key">bool</span> ram_ok = <span class="t-fn">check</span>(&amp;ram);
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111">    <span class="t-key">return</span> flash_ok &amp;&amp; ram_ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="112">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>data answer 4
+text main 121
+vectors table 64
+bss counter 4
+text say 30
+data name 10
+table 0x00000000
+main 0x00000040
+say 0x000000BC
+answer 0x20000000 load 0x000000DC
+name 0x20000004 load 0x000000E0
+counter 0x20000010
+flash 234, ram 20</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>vectors table 64
+bss big 30000
+table 0x00000000
+big 0x20000000
+flash 64, ram 30000
+region ram overflowed by 9520 bytes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>text main 100
+no vectors</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>vectors table 64
+heap x 5
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>What is missing compared with a real linker: it also replaces each name in the machine code by its address. This is the other half of its work, and you know it from <a href="09-04-symbols-and-linking.html">Symbols and linking</a>.</p>
+</details><p>Save your program as <code>my-work/16-09/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-09 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-09 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-09#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the dot mean in a linker script?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the end of a section</span><span class="fb" hidden>This is the closing bracket.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the present address</span><span class="fb" hidden>Yes. It moves on with everything that is put down.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>all files</span><span class="fb" hidden>This is the star.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">name = .;</code> gives the present place a name.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">.data</code> has the VMA 0x20000000 and the LMA 0x1F8. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It exists twice in the RAM</span><span class="fb" hidden>Only one of the two addresses is in the RAM.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>When running, it is in the RAM, and its starting values lie in the flash</span><span class="fb" hidden>Yes. The startup code copies them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The linker has made a mistake</span><span class="fb" hidden>This is intended, by <code class="whole">&gt; ram AT &gt; flash</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>VMA for running, LMA for loading.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In the script, there is <code class="whole">ram_size = LENGTH(ram);</code>. How do you get the number in C?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code>extern uint32_t ram_size;</code> and then <code class="whole">ram_size</code></span><span class="fb" hidden>This reads the memory at this address.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">sizeof ram_size</code></span><span class="fb" hidden>This would always be 4.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">(uint32_t)&amp;ram_size</code></span><span class="fb" hidden>Yes. The value of a name from the script is its address.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Names from the script have an address, but no content.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the vector table need <code class="whole">KEEP</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>No C code refers to it, so <code class="whole">--gc-sections</code> would throw it away</span><span class="fb" hidden>Yes. Only the hardware reads it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It must be in the RAM</span><span class="fb" hidden>It normally lies in the flash.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>so that it comes first</span><span class="fb" hidden>This is decided by the order in the script.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The linker does not know that the core will look there.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>region 'ram' overflowed by 9520 bytes</code>. What do you do first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>enlarge <code class="whole">LENGTH</code> in the script</span><span class="fb" hidden>Then the linker is satisfied, and the program crashes on the chip.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">-O3</code></span><span class="fb" hidden>This makes the code larger, and does not change the variables.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>look into the map file for the largest variables, and add missing <code class="whole">const</code></span><span class="fb" hidden>Yes. Tables without <code class="whole">const</code> are the most frequent reason.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The script describes the chip, and the chip does not grow.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">MEMORY</code> says which memory exists, <code class="whole">SECTIONS</code> what goes where. The dot is the present address.</li>
+<li><code class="whole">.data &gt; ram AT &gt; flash</code>: runs in the RAM, is stored in the flash. The startup code copies.</li>
+<li>Names from the script are addresses. In C, always with <code class="whole">&amp;</code>.</li>
+<li><code class="whole">KEEP</code> protects what only the hardware uses, above all the vector table.</li>
+<li><code class="whole">ASSERT</code> checks the room for the stack when linking. The map file says who needs how much.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>In the script</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">*(.text*)</code></td>
+  <td>from all files, all sections beginning with <code class="whole">.text</code></td>
+</tr>
+<tr>
+  <td><code class="whole">&gt; flash</code></td>
+  <td>put it into this memory</td>
+</tr>
+<tr>
+  <td><code class="whole">AT &gt; flash</code></td>
+  <td>store its content there</td>
+</tr>
+<tr>
+  <td><code class="whole">name = .;</code></td>
+  <td>a name for the present address</td>
+</tr>
+<tr>
+  <td><code class="whole">. = ALIGN(4);</code></td>
+  <td>go on to the next address divisible by 4</td>
+</tr>
+<tr>
+  <td><code class="whole">LOADADDR(.data)</code></td>
+  <td>the address at which it is stored</td>
+</tr>
+<tr>
+  <td><code class="whole">(NOLOAD)</code></td>
+  <td>no content in the file</td>
+</tr>
+<tr>
+  <td><code>ASSERT(condition, &quot;text&quot;)</code></td>
+  <td>stop with this message if the condition is not true</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In this chapter and the last one, words in double brackets appeared again and again: <code class="whole">section</code>, <code class="whole">weak</code>, <code class="whole">alias</code>, <code class="whole">used</code>. They do not belong to standard C, and still, no firmware can do without them. Which ones are there, and which of them can also do harm? This follows in <span class="soon" title="This chapter is not written yet">Attributes and placement</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-09-linker-scripts"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-08-startup-code.html"><small>Previous</small>Startup code</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

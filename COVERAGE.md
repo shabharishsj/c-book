@@ -733,10 +733,10 @@ Before finishing a chapter, check its text against its lines here and update the
 16-08 | reviewed | startup code (copy .data, zero .bss)
 16-08 | reviewed | vector table
 16-08 | reviewed | boot process
-16-09 | todo | linker scripts
-16-09 | todo | VMA vs LMA
-16-09 | todo | KEEP
-16-09 | todo | linker symbols used from C
+16-09 | reviewed | linker scripts
+16-09 | reviewed | VMA vs LMA
+16-09 | reviewed | KEEP
+16-09 | reviewed | linker symbols used from C
 16-10 | todo | GCC attributes (section, weak, alias, used, packed, aligned, noinline, interrupt)
 16-10 | todo | unaligned access
 16-10 | todo | running code from RAM

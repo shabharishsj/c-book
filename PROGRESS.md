@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-09 (Linker scripts)**.
+**Write 16-10 (Attributes and placement)**. The linker script small.ld and the startup file from 16-08 can be reused (functions that run from the RAM were announced in 16-09).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-09, everything tried out with GCC 14.2 for Arm, binutils and QEMU 10.2.1.
 - 16-08, everything tried out with GCC 14.2 for Arm and QEMU 10.2.1. ECC, CPACR, boot pins: general knowledge.
 - 16-07, everything tried out with GCC 14.2 for Arm, binutils, gdb-multiarch and QEMU 10.2.1.
 - 16-06, electricity, pull-ups, open-drain, levels: general knowledge. The table of pins is invented, in the style of an STM32F103.
@@ -343,6 +344,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-09: that starting values are missing after switching off without `AT > flash` cannot be shown in QEMU, only described.
 - 16-08: bootloader, boot pins and VTOR are only described here (Part 19 builds one).
 - 16-06: no real circuit was built. The programs simulate the pins.
 - 16-05: the excerpt from a vendor header was not compiled (the header is not installed).
@@ -583,6 +585,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | voltage, current, resistor | water in pipes | an open wire does not leak, its voltage is undefined | 16-06 |
 | ELF file | a removal van with labelled boxes | the box .bss is empty | 16-07 |
 | vector table | the emergency plan at the door | the core goes to every address that is there, even a wrong one | 16-08 |
+| linker script and the dot | filling a shelf, the finger points to the next free place | .data is put down on two shelves at once | 16-09 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -782,6 +785,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-06 | data sheet, reference manual, errata sheet, schematic, VCC, GND, resistor, LED in two ways, active low, Ohm's law, floating input, pull-up, pull-down, push-pull, open-drain, wired AND, alternate function, pins.h, [Deeper] levels, Schmitt trigger, [Expert] sum of currents |
 | 16-07 | host, target, toolchain, EABI, `-mcpu`, `-mthumb`, freestanding and hosted, `-nostdlib`, libgcc, `__aeabi_...`, ELF, flash = text + data, RAM = data + bss + stack, `addr2line`, `gdb-multiarch`, `target remote`, [Deeper] unsigned `char`, short `enum`, [Expert] `--gc-sections`, `-flto`, `-mfloat-abi` |
 | 16-08 | reset, vector table, `sp`, startup code, copying .data, clearing .bss, `weak`, `alias`, `used`, default function, NMI, HardFault, bootloader, `VTOR`, `.noinit`, `objcopy -O binary`, [Deeper] painting the stack, [Expert] `.init_array`, `CPACR` |
+| 16-09 | `MEMORY`, `SECTIONS`, `ENTRY`, the dot, `ALIGN`, VMA, LMA, `LOADADDR`, `KEEP`, `--gc-sections`, `ASSERT`, `--print-memory-usage`, map file, names from the script only with `&`, [Deeper] sections of one's own, table from several files, `.noinit` with a check number, [Expert] `/DISCARD/`, orphan sections |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -978,6 +982,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-06 | an input must never float; hide active low in one function | an unconnected pin reads 0 | riddle: the lamp that feels your hand |
 | 16-07 | `const` saves RAM; keep the ELF file; `-lgcc` | without a library, nothing is linked at all | question: why can one not start this file? |
 | 16-08 | two words at the beginning; copy, clear, then main; no global variables before that | the compiler gives variables their starting value | riddle: 42 becomes 2779096485 |
+| 16-09 | .data runs in RAM and is stored in flash; & before names from the script | an unused vector table is kept automatically | riddle: a variable that is defined nowhere |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1251,7 +1256,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-06-datasheets-and-pins | Datasheets and pins | reviewed
 - 16-07-cross-compiling | Cross compiling | reviewed
 - 16-08-startup-code | Startup code | reviewed
-- 16-09-linker-scripts | Linker scripts | todo
+- 16-09-linker-scripts | Linker scripts | reviewed
 - 16-10-attributes-and-placement | Attributes and placement | todo
 - 16-11-a-small-c-library | A small C library | todo
 - 16-12-images-and-flashing | Images and flashing | todo
