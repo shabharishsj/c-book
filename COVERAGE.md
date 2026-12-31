@@ -887,7 +887,7 @@ Before finishing a chapter, check its text against its lines here and update the
 20-06 | reviewed | measure first
 20-07 | reviewed | reading other people's code
 20-07 | reviewed | a map-first method
-20-08 | todo | what to learn next
+20-08 | reviewed | what to learn next
 20-99 | todo | part project and mixed revision quiz
 
 ## Final project
