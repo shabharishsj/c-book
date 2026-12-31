@@ -764,9 +764,9 @@ Before finishing a chapter, check its text against its lines here and update the
 17-05 | reviewed | duty cycle and resolution
 17-06 | reviewed | RTC
 17-06 | reviewed | keeping time without power
-17-07 | todo | ADC
-17-07 | todo | DAC
-17-07 | todo | resolution, sampling and noise
+17-07 | reviewed | ADC
+17-07 | reviewed | DAC
+17-07 | reviewed | resolution, sampling and noise
 17-08 | todo | UART framing
 17-08 | todo | baud error
 17-08 | todo | polling driver

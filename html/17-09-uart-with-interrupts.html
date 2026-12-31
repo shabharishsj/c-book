@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UART with interrupts - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-09" data-slug="17-09-uart-with-interrupts">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>UART with interrupts</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-09</p>
+<h1>UART with interrupts</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>At the beginning of the 1980s, the serial port of a PC had room for exactly one received character. When it came, the processor had to fetch it before the next one was there. As long as modems were slow, this was no problem. But they became faster and faster, and the PC had more and more to do at the same time. So characters got lost.</p>
+<p>The maker of the chip, National Semiconductor, developed a successor with the number 16550. It had room for 16 characters in a row, a small queue in hardware. If the processor came a little late, they were all still there. It was exactly what was needed.</p>
+<p>Only: it did not work. The queue had a mistake, and the programs had to leave it switched off. So the new chip behaved like the old one. In 1987, a corrected version came, the 16550A. For years, programs therefore asked at the start: &quot;Which one are you?&quot;, and used the queue only if the answer was right. The name still lives on. Many UARTs in today's chips are &quot;16550-compatible&quot;.</p>
+<p>Your UART has room for one single character, too. In this chapter, you give it the queue that it does not have. You build it yourself, out of an interrupt and a ring buffer. And this one will work.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Receive in the background, without losing anything while <code class="whole">main</code> is busy</li>
+<li>Send in the background, so that <code class="whole">main</code> does not have to wait</li>
+<li>Know when the sender must be started, and when it goes to sleep</li>
+<li>Calculate how large the ring buffers have to be</li>
+<li>Say how RS-485 connects many devices with two wires</li>
+</ul>
+</section>
+
+<h2 id="receiving-in-the-background">Receiving in the background</h2>
+<p>The idea is a division of work. The handler does only the urgent part: it fetches the byte, and puts it into a ring buffer. <code class="whole">main</code> does the rest, whenever it has time.</p>
+
+<figure class="diagram flow" role="img" aria-label="A byte arrives at the UART. The interrupt handler takes it out of the register and puts it into the ring buffer. If the ring is full, it counts a lost byte. Later, main takes it out of the ring."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>A byte arrives</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Handler: read <code class="whole">DATA</code></span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is there room in the ring?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>Count it as lost</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Put it in</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>Later: <code class="whole">main</code> takes it out</span></span></div></div></div></figure>
+<p>You know the ring buffer from <a href="14-06-ring-buffer.html">Ring buffer</a>. There, you learned something that is worth gold now: if only <em>one</em> side writes <code class="whole">in</code>, and only the <em>other</em> side writes <code class="whole">out</code>, both can work without locking each other. The handler is the one, and <code class="whole">main</code> the other.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The letter box</span></p><p>Without a letter box, you would have to be at home when the postman comes. If you are not, the letter goes back. With a letter box, he throws it in, and you empty it in the evening. Neither has to wait for the other. The box only has to be large enough for the longest time that you are away.</p>
+<p><strong>Where this breaks down:</strong> a postman sees that the box is full, and comes back tomorrow. The UART simply goes on receiving, and what does not fit is gone.</p>
+</section>
+
+<h2 id="sending-in-the-background">Sending in the background</h2>
+<p><code class="whole">uart_write</code> from the <a href="17-08-uart.html">last chapter</a> waits until everything is handed over. With a line of 40 characters at 115,200 baud, these are 3.5 milliseconds. With an interrupt, <code class="whole">main</code> puts the whole line into a second ring, and goes on at once. Each time the UART is ready for the next byte, its handler fetches one from the ring.</p>
+<p>But here is a difficulty that does not exist when receiving: <strong>who sends the first byte?</strong> The interrupt says &quot;I have <em>finished</em> sending a byte&quot;. If nothing is being sent, it never comes. So <code class="whole">main</code> has to start the chain:</p>
+<ul>
+<li>If the sender is idle, <code class="whole">main</code> writes the first byte into <code class="whole">DATA</code> itself. All others are fetched by the handler.</li>
+<li>When the ring is empty, the handler notes that the sender is idle again.</li>
+</ul>
+<p>And exactly in this place, <code class="whole">main</code> and the handler can get in each other's way. <code class="whole">main</code> sees &quot;is still sending&quot;, and puts a byte into the ring. At the same moment, the handler finds the ring empty, and stops. Then the byte lies in the ring, and nobody fetches it. So this short piece needs locked interrupts.</p>
+
+<h2 id="the-driver">The driver</h2>
+
+<figure class="code"><figcaption><span class="file">serial.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SERIAL_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SERIAL_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">serial_start</span>(uint32_t clock, uint32_t baud);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Puts the text into the ring, and returns at once. The return value says</span>
+</span><span class="ln" data-n="11"><span class="t-com">   how many characters had room. */</span>
+</span><span class="ln" data-n="12">size_t <span class="t-fn">serial_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Takes out one received character. false: there is none. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">bool</span> <span class="t-fn">serial_read</span>(<span class="t-key">char</span> *c);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* So many received characters were lost because the ring was full. */</span>
+</span><span class="ln" data-n="18">uint32_t <span class="t-fn">serial_lost</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* Waits until everything is really on the wire. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">void</span> <span class="t-fn">serial_flush</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">serial.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;serial.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> uart {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t data;
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> uint32_t state;
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t interrupts;       <span class="t-com">/* bit 0: sent, bit 1: received. w1c */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t divider;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> UART0 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="12"><span class="t-pre">#define</span> NVIC_ISER (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E100</span>)
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> { FULL = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span> };                                <span class="t-com">/* state */</span>
+</span><span class="ln" data-n="15"><span class="t-key">enum</span> { SENT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, RECEIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };            <span class="t-com">/* interrupts */</span>
+</span><span class="ln" data-n="16"><span class="t-key">enum</span> { SENDER_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, RECEIVER_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, SENDER_INTERRUPT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span>,
+</span><span class="ln" data-n="17">       RECEIVER_INTERRUPT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span> };                  <span class="t-com">/* control */</span>
+</span><span class="ln" data-n="18"><span class="t-key">enum</span> { SIZE = <span class="t-num">64</span> };                                     <span class="t-com">/* a power of two */</span>
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">struct</span> ring {
+</span><span class="ln" data-n="21">    <span class="t-key">volatile</span> <span class="t-key">char</span> bytes[SIZE];
+</span><span class="ln" data-n="22">    <span class="t-key">volatile</span> uint32_t in;               <span class="t-com">/* only the side that puts in */</span>
+</span><span class="ln" data-n="23">    <span class="t-key">volatile</span> uint32_t out;              <span class="t-com">/* only the side that takes out */</span>
+</span><span class="ln" data-n="24">};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">struct</span> ring received;            <span class="t-com">/* handler puts in, main takes out */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">struct</span> ring to_send;             <span class="t-com">/* main puts in, handler takes out */</span>
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t lost;
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">bool</span> sending;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">put</span>(<span class="t-key">struct</span> ring *r, <span class="t-key">char</span> c)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    uint32_t in = r-&gt;in;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (in - r-&gt;out == SIZE) {
+</span><span class="ln" data-n="36">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    r-&gt;bytes[in % SIZE] = c;
+</span><span class="ln" data-n="39">    r-&gt;in = in + <span class="t-num">1</span>;                     <span class="t-com">/* only now can the other side see it */</span>
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take</span>(<span class="t-key">struct</span> ring *r, <span class="t-key">char</span> *c)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    uint32_t out = r-&gt;out;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (out == r-&gt;in) {
+</span><span class="ln" data-n="48">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    *c = r-&gt;bytes[out % SIZE];
+</span><span class="ln" data-n="51">    r-&gt;out = out + <span class="t-num">1</span>;
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-key">void</span> <span class="t-fn">uart0_receive</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="56"><span class="t-key">void</span> <span class="t-fn">uart0_receive</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    UART0-&gt;interrupts = RECEIVED;       <span class="t-com">/* delete the flag first */</span>
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (!<span class="t-fn">put</span>(&amp;received, (<span class="t-key">char</span>)UART0-&gt;data)) {
+</span><span class="ln" data-n="60">        lost++;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-com">/* The next byte, or the end. Only with interrupts locked, or in the handler. */</span>
+</span><span class="ln" data-n="65"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send_next</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="66">{
+</span><span class="ln" data-n="67">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    sending = <span class="t-fn">take</span>(&amp;to_send, &amp;c);
+</span><span class="ln" data-n="70">    <span class="t-key">if</span> (sending) {
+</span><span class="ln" data-n="71">        UART0-&gt;data = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)c;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">}
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75"><span class="t-key">void</span> <span class="t-fn">uart0_send</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="76"><span class="t-key">void</span> <span class="t-fn">uart0_send</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    UART0-&gt;interrupts = SENT;
+</span><span class="ln" data-n="79">    <span class="t-fn">send_next</span>();
+</span><span class="ln" data-n="80">}
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82"><span class="t-key">void</span> <span class="t-fn">serial_start</span>(uint32_t clock, uint32_t baud)
+</span><span class="ln" data-n="83">{
+</span><span class="ln" data-n="84">    UART0-&gt;control = <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">    UART0-&gt;divider = (clock + baud / <span class="t-num">2</span>) / baud;
+</span><span class="ln" data-n="86">    UART0-&gt;control = SENDER_ON | RECEIVER_ON | SENDER_INTERRUPT | RECEIVER_INTERRUPT;
+</span><span class="ln" data-n="87">    NVIC_ISER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span> | <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>;      <span class="t-com">/* the numbers of both interrupts */</span>
+</span><span class="ln" data-n="88">}
+</span><span class="ln" data-n="89"> 
+</span><span class="ln" data-n="90">size_t <span class="t-fn">serial_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="91">{
+</span><span class="ln" data-n="92">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="93">    uint32_t locked = <span class="t-num">0</span>;
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">    <span class="t-key">while</span> (done &lt; length &amp;&amp; <span class="t-fn">put</span>(&amp;to_send, text[done])) {
+</span><span class="ln" data-n="96">        done++;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;mrs %0, primask\n\tcpsid i&quot;</span> : <span class="t-str">&quot;=r&quot;</span> (locked) : : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="99">    <span class="t-key">if</span> (!sending) {
+</span><span class="ln" data-n="100">        <span class="t-fn">send_next</span>();                    <span class="t-com">/* start the chain */</span>
+</span><span class="ln" data-n="101">    }
+</span><span class="ln" data-n="102">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr primask, %0&quot;</span> : : <span class="t-str">&quot;r&quot;</span> (locked) : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="103">    <span class="t-key">return</span> done;
+</span><span class="ln" data-n="104">}
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106"><span class="t-key">bool</span> <span class="t-fn">serial_read</span>(<span class="t-key">char</span> *c)
+</span><span class="ln" data-n="107">{
+</span><span class="ln" data-n="108">    <span class="t-key">return</span> <span class="t-fn">take</span>(&amp;received, c);
+</span><span class="ln" data-n="109">}
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111">uint32_t <span class="t-fn">serial_lost</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="112">{
+</span><span class="ln" data-n="113">    <span class="t-key">return</span> lost;
+</span><span class="ln" data-n="114">}
+</span><span class="ln" data-n="115"> 
+</span><span class="ln" data-n="116"><span class="t-key">void</span> <span class="t-fn">serial_flush</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="117">{
+</span><span class="ln" data-n="118">    <span class="t-key">while</span> (sending) {
+</span><span class="ln" data-n="119">        <span class="t-com">/* the handler works */</span>
+</span><span class="ln" data-n="120">    }
+</span><span class="ln" data-n="121">}
+</span></code></pre></figure>
+<p>Look at the three places in which the two sides meet:</p>
+<ul>
+<li><strong><code class="whole">put</code> writes the byte first, and <code class="whole">in</code> only afterwards.</strong> So the other side never sees a place that is not filled yet. All of it is <code class="whole">volatile</code>, so the compiler keeps this order.</li>
+<li><strong><code class="whole">send_next</code> is called from two sides</strong>, by the handler and by <code class="whole">main</code>. That is why <code class="whole">main</code> locks the interrupts for it. This takes only a few instructions, and not the whole time of sending.</li>
+<li><strong><code class="whole">sending</code> is set in the same step</strong> in which the ring is looked at. There is no gap between them.</li>
+</ul>
+<p>Now a test on the emulated chip. <code class="whole">main</code> is busy, and does not look at the serial port for a while. Meanwhile, somebody types:</p>
+
+<figure class="code"><figcaption><span class="file">busy.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;serial.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ms;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    ms++;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">be_busy</span>(uint32_t duration)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    uint32_t start = ms;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (ms - start &lt; duration) {
+</span><span class="ln" data-n="18">        <span class="t-com">/* draw a display, for example */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> size_t <span class="t-fn">length</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    size_t n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (text[n] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="27">        n++;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-fn">serial_write</span>(text, <span class="t-fn">length</span>(text));
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    uint32_t before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">serial_start</span>(CLOCK, <span class="t-num">115200</span>);
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    before = ms;
+</span><span class="ln" data-n="46">    <span class="t-fn">print</span>(<span class="t-str">&quot;this line was put into the ring in one go\n&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (ms - before &lt;= <span class="t-num">1</span>) {
+</span><span class="ln" data-n="48">        <span class="t-fn">print</span>(<span class="t-str">&quot;and main did not wait for it\n&quot;</span>);
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-fn">be_busy</span>(<span class="t-num">500</span>);                               <span class="t-com">/* nobody asks for characters */</span>
+</span><span class="ln" data-n="51">    <span class="t-fn">print</span>(<span class="t-str">&quot;arrived meanwhile: &quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-key">while</span> (<span class="t-fn">serial_read</span>(&amp;c)) {
+</span><span class="ln" data-n="53">        <span class="t-fn">serial_write</span>(&amp;c, <span class="t-num">1</span>);
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">print</span>(<span class="t-fn">serial_lost</span>() == <span class="t-num">0</span> ? <span class="t-str">&quot;nothing lost\n&quot;</span> : <span class="t-str">&quot;something lost\n&quot;</span>);
+</span><span class="ln" data-n="56">    <span class="t-fn">serial_flush</span>();
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build busy.c serial.c -o busy.elf</kbd>
+<kbd>$ (echo &quot;status&quot;; sleep 1) | board -kernel busy.elf</kbd>
+this line was put into the ring in one go
+and main did not wait for it
+arrived meanwhile: status
+nothing lost</samp></pre></figure>
+<p>The seven characters of <code class="whole">status</code> and its end of line came while <code class="whole">main</code> was not looking. With the driver from the last chapter, only the last one or the first one would have been left.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The chain that breaks off</span></p><p><strong>What you see:</strong> the output stops in the middle of a line. As soon as you print something else, the rest appears.</p>
+<p><strong>Why:</strong> the handler has just found the ring empty, and is about to set <code class="whole">sending = false</code>. In a driver without locking, <code class="whole">main</code> came shortly before that, saw <code class="whole">sending == true</code>, and only put its byte into the ring. Now it waits there until somebody starts the chain again.</p>
+<p><strong>How to avoid it:</strong> as above. Look at <code class="whole">sending</code> and start the chain with locked interrupts. This mistake appears perhaps once in ten thousand lines. So do not try to find it by testing, but by reading: which variables do both sides change?</p>
+</section>
+
+<h2 id="how-large-must-the-ring-be">How large must the ring be?</h2>
+<p>This is not a matter of taste. One can calculate it: <strong>size = bytes per second x the longest time in which nobody empties it.</strong></p>
+<p>At 115,200 baud, 11,520 bytes come per second at most. If <code class="whole">main</code> sometimes needs 5 milliseconds for one round, these are 57.6 bytes. So 64 are just enough, and 128 are safe. If the protocol only knows commands of 20 characters, and the other side waits for the answer, 32 are enough, no matter how slow <code class="whole">main</code> is.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Measure the highest level</span></p><p>Let the driver remember how full the ring has ever been, and show this number in a test command. If it says 60 of 64 after a week, you know that it was close, before anything is lost. The same trick helps with the stack.</p>
+</section>
+<p>And what does one do if the ring is full anyway?</p>
+<ul>
+<li><strong>When receiving:</strong> throw the new byte away, and <em>count</em> it. A counter that is not 0 tells you later what was wrong.</li>
+<li><strong>When sending:</strong> either tell the caller that not everything had room (as here), or wait. For debug messages, it is best to throw away the rest. A device must not stand still because nobody reads its messages.</li>
+<li><strong>Flow control:</strong> there are two more wires, <code class="whole">RTS</code> and <code class="whole">CTS</code> (<em>request to send</em>, <em>clear to send</em>). With them, the receiver says &quot;stop, please&quot; before its ring is full. Many UARTs do this in hardware.</li>
+</ul>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>At 9600 baud, a device receives without a pause. <code class="whole">main</code> empties the ring at least every 100 ms. How large must it be at least?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>16 bytes</span><span class="fb" hidden>They are full after 17 ms.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>96 bytes, so 128 in practice</span><span class="fb" hidden>Yes. 960 bytes per second, times 0.1 seconds.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>960 bytes</span><span class="fb" hidden>This would be for a whole second.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>10 bits per byte, so 960 bytes per second.</p></details></fieldset>
+
+<h2 id="two-wires-for-many-devices-rs-485">Two wires for many devices: RS-485</h2>
+<p>The UART connects exactly two devices, and with 3.3 volts, only over a metre or two. In factories, buildings and trains, dozens of devices hang on one cable that is hundreds of metres long. For this, there is <strong>RS-485</strong>. The frames are the same as with every UART. Only the wires are different:</p>
+<ul>
+<li><strong>Two wires, A and B, for one signal.</strong> They always carry opposite levels, and the receiver looks only at the <em>difference</em>. If a motor disturbs the cable, it disturbs both wires in the same way, and the difference remains.</li>
+<li><strong>Everybody hangs on the same pair.</strong> So only one may send at a time, and all others listen (<em>half duplex</em>). For this, each device has a small converter chip with one more pin: <em>driver enable</em>, <strong>DE</strong>. High means &quot;I am sending&quot;. Low means &quot;I am only listening&quot;.</li>
+<li><strong>At both ends</strong> of the cable, there is a resistor of 120 ohms, so that the signal is not reflected there like an echo.</li>
+</ul>
+<p>Because all share one pair, they need rules. Usually, there is one <em>master</em>. It calls a device by its number, for example &quot;number 5, how warm is it?&quot;, and only number 5 may answer. The best-known protocol of this kind, <strong>Modbus</strong>, comes from 1979, and is still in heating systems, solar plants and machines everywhere.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The answer that cuts itself off</span></p><p><strong>What you see:</strong> the last one or two characters of each answer are missing or damaged, but only with RS-485. Directly at the UART, everything is all right.</p>
+<p><strong>Why:</strong> after the last byte, the program sets DE to low, so that others can speak. It did so when the UART said &quot;ready for the next byte&quot;. But this only means that the <em>data register</em> is empty. The last byte is still on its way, bit by bit, in the shift register behind it. So the driver is switched off in the middle of it.</p>
+<p><strong>How to avoid it:</strong> many UARTs have two different flags for this. <em>TXE</em>: the register is empty, the next byte may come. <em>TC</em> (<em>transmission complete</em>): the last stop bit has really been sent. For switching DE, one needs the second one. Many chips can also switch DE by themselves in hardware.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where does a message end?</span></p><p>Bytes arrive one after the other. But when is a <em>command</em> complete? There are three usual answers: at a certain character, such as <code class="whole">\n</code> (good for text). After a fixed number of bytes, or one that is given at the beginning (good for binary data). Or after a pause: Modbus says that a silence of 3.5 characters ends a message. Some UARTs can report such a pause as an interrupt of its own (<em>idle line</em>).</p>
+<p>You know the first two ways from <a href="15-02-when-reads-come-up-short.html">When reads come up short</a>. Nothing has changed: a serial line is a stream, too, and has no borders.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does an interrupt for each byte not cost too much time?</strong> At 115,200 baud, 11,520 interrupts come per second. If each takes 2 microseconds, this is 2.3 percent of the time. At 3 million baud, it would be more than half. Then DMA is the right tool, in <span class="soon" title="This chapter is not written yet">one of the next chapters</span>. Or a UART with a queue in hardware, as in the 16550A: then there is only one interrupt for 14 bytes.</p>
+<p><strong>Why <code class="whole">% SIZE</code> with a power of two?</strong> Because <code class="whole">in</code> and <code class="whole">out</code> run on for ever, and overflow at some time. With a power of two, the place is still right after the overflow. In addition, the compiler makes a single AND out of it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="two-handlers-one-register">Two handlers, one register</h2><span class="tag">Deeper</span></summary><p>On many chips, the UART has only <em>one</em> interrupt for everything: received, sent, error. Then the handler has to look at the flags, and there may be several at once. The usual form is:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">uart_handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    uint32_t state = UART-&gt;state;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (state &amp; (OVERRUN | FRAMING | NOISE)) {
+</span><span class="ln" data-n="6">        errors++;
+</span><span class="ln" data-n="7">        UART-&gt;clear = OVERRUN | FRAMING | NOISE;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (state &amp; RECEIVED) {
+</span><span class="ln" data-n="10">        <span class="t-fn">put</span>(&amp;received, (<span class="t-key">char</span>)UART-&gt;data);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> ((state &amp; SENDER_EMPTY) &amp;&amp; (UART-&gt;control &amp; SENDER_INTERRUPT)) {
+</span><span class="ln" data-n="13">        <span class="t-fn">send_next</span>();
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+<p>Two traps are in it. The first: if the error flags are not deleted, the interrupt comes again without end. The second: with these chips, the flag &quot;sender is empty&quot; is <em>always</em> set when nothing is being sent. So one must not permit its interrupt all the time, but switch it on when there is something to send, and off in the handler when the ring is empty. Then the question &quot;who sends the first byte?&quot; answers itself: as soon as one permits the interrupt, it comes at once.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-09/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who is lost?</span></h3><p>In this simulation, <code class="whole">R</code> means that a byte arrives (they are numbered from 1 on), and <code class="whole">M</code> that <code class="whole">main</code> takes <em>one</em> out. The ring has room for 3. What does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { SIZE = <span class="t-num">3</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *story = <span class="t-str">&quot;RRMRRRMMRMMM&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> ring[SIZE];
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> in = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> out = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (; *story != <span class="t-str">&#x27;\0&#x27;</span>; story++) {
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (*story == <span class="t-str">&#x27;R&#x27;</span>) {
+</span><span class="ln" data-n="15">            number++;
+</span><span class="ln" data-n="16">            <span class="t-key">if</span> (in - out == SIZE) {
+</span><span class="ln" data-n="17">                <span class="t-fn">printf</span>(<span class="t-str">&quot;(%d lost) &quot;</span>, number);
+</span><span class="ln" data-n="18">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="19">                ring[in % SIZE] = number;
+</span><span class="ln" data-n="20">                in++;
+</span><span class="ln" data-n="21">            }
+</span><span class="ln" data-n="22">        } <span class="t-key">else</span> <span class="t-key">if</span> (in != out) {
+</span><span class="ln" data-n="23">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, ring[out % SIZE]);
+</span><span class="ln" data-n="24">            out++;
+</span><span class="ln" data-n="25">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;- &quot;</span>);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write down what is in the ring after each letter.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 (5 lost) 2 3 4 6 -</samp></pre></figure>
+<p>After <code class="whole">RRM</code>, only 2 is in it. Then 3 and 4 fit, and 5 does not. <code class="whole">SIZE</code> is not a power of two here. This works only as long as the counters do not overflow. After 4,294,967,296 bytes, the places would suddenly be wrong.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Starting the chain</span></h3><p>Complete <code class="whole">serial_write</code> and <code class="whole">handler</code>. <code class="whole">hardware_send</code> plays the register: it may only be called when nothing is being sent. <code class="whole">main</code> lets the hardware finish a byte now and then, and then the handler is called, as on the chip.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">char</span> ring[SIZE];
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> in;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> out;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> sending;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> hardware_busy;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hardware_send</span>(<span class="t-key">char</span> c)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%c&quot;</span>, hardware_busy ? <span class="t-str">&quot;(too early!)&quot;</span> : <span class="t-str">&quot;&quot;</span>, c);
+</span><span class="ln" data-n="16">    hardware_busy = <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Called when the hardware has finished a byte. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serial_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="28">    (<span class="t-key">void</span>)text;
+</span><span class="ln" data-n="29">    (<span class="t-key">void</span>)ring;
+</span><span class="ln" data-n="30">    (<span class="t-key">void</span>)in;
+</span><span class="ln" data-n="31">    (<span class="t-key">void</span>)out;
+</span><span class="ln" data-n="32">    (<span class="t-key">void</span>)hardware_send;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">time_passes</span>(<span class="t-key">int</span> bytes)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; bytes &amp;&amp; hardware_busy; i++) {
+</span><span class="ln" data-n="38">        hardware_busy = <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">        <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;one &quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">time_passes</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="47">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;two &quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-fn">time_passes</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="49">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;three&quot;</span>);
+</span><span class="ln" data-n="50">    <span class="t-fn">time_passes</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%s\n&quot;</span>, sending || hardware_busy ? <span class="t-str">&quot;still busy&quot;</span> : <span class="t-str">&quot;idle&quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write one function that both use: &quot;if there is something in the ring, send it and note <code class="whole">sending = true</code>, otherwise <code class="whole">false</code>&quot;.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">char</span> ring[SIZE];
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> in;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> out;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> sending;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> hardware_busy;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hardware_send</span>(<span class="t-key">char</span> c)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%c&quot;</span>, hardware_busy ? <span class="t-str">&quot;(too early!)&quot;</span> : <span class="t-str">&quot;&quot;</span>, c);
+</span><span class="ln" data-n="16">    hardware_busy = <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send_next</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    sending = in != out;
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (sending) {
+</span><span class="ln" data-n="23">        <span class="t-fn">hardware_send</span>(ring[out % SIZE]);
+</span><span class="ln" data-n="24">        out++;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* Called when the hardware has finished a byte. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-fn">send_next</span>();
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serial_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; in - out &lt; SIZE; text++) {
+</span><span class="ln" data-n="37">        ring[in % SIZE] = *text;
+</span><span class="ln" data-n="38">        in++;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (!sending) {                     <span class="t-com">/* on the chip: with interrupts locked */</span>
+</span><span class="ln" data-n="41">        <span class="t-fn">send_next</span>();
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">time_passes</span>(<span class="t-key">int</span> bytes)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; bytes &amp;&amp; hardware_busy; i++) {
+</span><span class="ln" data-n="48">        hardware_busy = <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">        <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;one &quot;</span>);
+</span><span class="ln" data-n="56">    <span class="t-fn">time_passes</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="57">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;two &quot;</span>);
+</span><span class="ln" data-n="58">    <span class="t-fn">time_passes</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="59">    <span class="t-fn">serial_write</span>(<span class="t-str">&quot;three&quot;</span>);
+</span><span class="ln" data-n="60">    <span class="t-fn">time_passes</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="61">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%s\n&quot;</span>, sending || hardware_busy ? <span class="t-str">&quot;still busy&quot;</span> : <span class="t-str">&quot;idle&quot;</span>);
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>one two three
+idle</samp></pre></figure></div></div></div>
+<p>If you forget <code class="whole">if (!sending)</code>, the message <code class="whole">(too early!)</code> appears at &quot;two&quot;. If you never start the chain, nothing appears at all.</p>
+</details><p>Save your program as <code>my-work/17-09/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-09 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-09 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-09#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Switched off too early</span></h3><p>This program sends an answer over RS-485. The last character is damaged, because DE is switched off too early. <code class="whole">hardware_step</code> plays one step of the UART: data register, then shift register, then wire. Repair only <code class="whole">answer</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> driver_enable;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">char</span> data_register;                      <span class="t-com">/* &#x27;\0&#x27;: empty */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">char</span> shift_register;                     <span class="t-com">/* &#x27;\0&#x27;: empty */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">register_empty</span>(<span class="t-key">void</span>)                <span class="t-com">/* TXE */</span>
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> data_register == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">complete</span>(<span class="t-key">void</span>)                      <span class="t-com">/* TC */</span>
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> data_register == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; shift_register == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* One byte time passes. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hardware_step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (shift_register != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, driver_enable ? shift_register : <span class="t-str">&#x27;?&#x27;</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    shift_register = data_register;
+</span><span class="ln" data-n="25">    data_register = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">answer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    driver_enable = <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="32">        data_register = *text;
+</span><span class="ln" data-n="33">        <span class="t-key">while</span> (!<span class="t-fn">register_empty</span>()) {
+</span><span class="ln" data-n="34">            <span class="t-fn">hardware_step</span>();
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    driver_enable = <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-fn">answer</span>(<span class="t-str">&quot;22.5&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-key">while</span> (!<span class="t-fn">complete</span>()) {
+</span><span class="ln" data-n="44">        <span class="t-fn">hardware_step</span>();
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%s\n&quot;</span>, driver_enable ? <span class="t-str">&quot;still blocking the wire&quot;</span> : <span class="t-str">&quot;the wire is free&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>There are two questions: &quot;is the register empty?&quot; and &quot;is everything sent?&quot;.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> driver_enable;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">char</span> data_register;                      <span class="t-com">/* &#x27;\0&#x27;: empty */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">char</span> shift_register;                     <span class="t-com">/* &#x27;\0&#x27;: empty */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">register_empty</span>(<span class="t-key">void</span>)                <span class="t-com">/* TXE */</span>
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> data_register == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">complete</span>(<span class="t-key">void</span>)                      <span class="t-com">/* TC */</span>
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> data_register == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; shift_register == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* One byte time passes. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hardware_step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (shift_register != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, driver_enable ? shift_register : <span class="t-str">&#x27;?&#x27;</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    shift_register = data_register;
+</span><span class="ln" data-n="25">    data_register = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">answer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    driver_enable = <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="32">        data_register = *text;
+</span><span class="ln" data-n="33">        <span class="t-key">while</span> (!<span class="t-fn">register_empty</span>()) {
+</span><span class="ln" data-n="34">            <span class="t-fn">hardware_step</span>();
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (!<span class="t-fn">complete</span>()) {
+</span><span class="ln" data-n="38">        <span class="t-fn">hardware_step</span>();
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    driver_enable = <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">answer</span>(<span class="t-str">&quot;22.5&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-key">while</span> (!<span class="t-fn">complete</span>()) {
+</span><span class="ln" data-n="47">        <span class="t-fn">hardware_step</span>();
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%s\n&quot;</span>, driver_enable ? <span class="t-str">&quot;still blocking the wire&quot;</span> : <span class="t-str">&quot;the wire is free&quot;</span>);
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>22.5
+the wire is free</samp></pre></figure></div></div></div>
+<p>The other mistake is just as bad: whoever leaves DE switched on &quot;to be on the safe side&quot; blocks the wire for all others.</p>
+</details><p>Save your program as <code>my-work/17-09/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-09 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-09 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-09#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How large must it be?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 BAUD SIZE</code> simulates a receive ring. In standard input, there is one line per event, in rising order of time (in microseconds):</p>
+<ul>
+<li><code class="whole">TIME burst N</code>: from this time on, N bytes (1 to 100,000) arrive without a pause. The first one is complete after one byte time (10 bits). If the last burst is not finished yet, the new one begins directly after it.</li>
+<li><code class="whole">TIME read</code>: <code class="whole">main</code> takes out everything that is there at this moment. A byte that is complete at exactly this time is already there.</li>
+</ul>
+<p>For each <code class="whole">read</code>, print <code class="whole">TIME: N bytes</code>, and at the end <code class="whole">most N, lost N</code>: how full the ring was at most (it is never fuller than SIZE), and how many bytes were lost. After the last line, the bytes that are still on the way arrive as well, and nobody reads them.</p>
+<p>The time of a byte is <code class="whole">10,000,000 / BAUD</code> microseconds, as a decimal number. BAUD from 300 to 10,000,000, SIZE from 1 to 65,536, TIME from 0 to 1,000,000,000. Wrong use: <code class="whole">Usage: ex4 BAUD SIZE</code> on stderr and exit status 2. Wrong lines or times that go backwards: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Remember when the next byte is complete, and how many are still to come. A function <code class="whole">advance(time)</code> lets all bytes arrive that are complete up to then.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> line_state {
+</span><span class="ln" data-n="8">    <span class="t-key">double</span> byte_time;
+</span><span class="ln" data-n="9">    <span class="t-key">double</span> free_at;                             <span class="t-com">/* when the wire is free again */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">double</span> next;                                <span class="t-com">/* when the next byte is complete */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> coming;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> size;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> in_ring;
+</span><span class="ln" data-n="14">    <span class="t-key">long</span> most;
+</span><span class="ln" data-n="15">    <span class="t-key">long</span> lost;
+</span><span class="ln" data-n="16">};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* All bytes arrive that are complete up to this time. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">advance</span>(<span class="t-key">struct</span> line_state *s, <span class="t-key">double</span> time)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (s-&gt;coming &gt; <span class="t-num">0</span> &amp;&amp; s-&gt;next &lt;= time + <span class="t-num">1e-6</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (s-&gt;in_ring == s-&gt;size) {
+</span><span class="ln" data-n="23">            s-&gt;lost++;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            s-&gt;in_ring++;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (s-&gt;in_ring &gt; s-&gt;most) {
+</span><span class="ln" data-n="28">            s-&gt;most = s-&gt;in_ring;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        s-&gt;coming--;
+</span><span class="ln" data-n="31">        s-&gt;next += s-&gt;byte_time;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> least, <span class="t-key">long</span> most, <span class="t-key">long</span> *n)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    *n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *n &gt;= least &amp;&amp; *n &lt;= most;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">struct</span> line_state s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="46">    <span class="t-key">long</span> baud = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="48">    <span class="t-key">long</span> before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">300</span>, <span class="t-num">10000000</span>, &amp;baud)
+</span><span class="ln" data-n="52">        || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">1</span>, <span class="t-num">65536</span>, &amp;s.size)) {
+</span><span class="ln" data-n="53">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 BAUD SIZE\n&quot;</span>);
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    s.byte_time = <span class="t-num">1e7</span> / (<span class="t-key">double</span>)baud;
+</span><span class="ln" data-n="57">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="58">        <span class="t-key">char</span> word[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="59">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="60">        <span class="t-key">long</span> time = <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">        <span class="t-key">long</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">        <span class="t-key">int</span> count = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %7s %ld %1s&quot;</span>, &amp;time, word, &amp;n, rest);
+</span><span class="ln" data-n="63">        <span class="t-key">bool</span> burst = count == <span class="t-num">3</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;burst&quot;</span>) == <span class="t-num">0</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= <span class="t-num">100000</span>;
+</span><span class="ln" data-n="64">        <span class="t-key">bool</span> take = count == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;read&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">        number++;
+</span><span class="ln" data-n="67">        <span class="t-key">if</span> ((!burst &amp;&amp; !take) || time &lt; before || time &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="68">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="69">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="70">        }
+</span><span class="ln" data-n="71">        before = time;
+</span><span class="ln" data-n="72">        <span class="t-fn">advance</span>(&amp;s, (<span class="t-key">double</span>)time);
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (take) {
+</span><span class="ln" data-n="74">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld: %ld bytes\n&quot;</span>, time, s.in_ring);
+</span><span class="ln" data-n="75">            s.in_ring = <span class="t-num">0</span>;
+</span><span class="ln" data-n="76">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="77">            <span class="t-key">if</span> (s.coming == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="78">                s.next = <span class="t-fn">fmax</span>((<span class="t-key">double</span>)time, s.free_at) + s.byte_time;
+</span><span class="ln" data-n="79">            }
+</span><span class="ln" data-n="80">            s.coming += n;
+</span><span class="ln" data-n="81">            s.free_at = s.next + (<span class="t-key">double</span>)(s.coming - <span class="t-num">1</span>) * s.byte_time;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-fn">advance</span>(&amp;s, INFINITY);
+</span><span class="ln" data-n="85">    <span class="t-fn">printf</span>(<span class="t-str">&quot;most %ld, lost %ld\n&quot;</span>, s.most, s.lost);
+</span><span class="ln" data-n="86">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm">Copy</button></div><div class="cmd"><code>./ex4 100000 16</code><button type="button" class="copy" data-copy="./ex4 100000 16">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 100000 16)</span></figcaption><pre tabindex="0"><samp>500: 5 bytes
+2000: 5 bytes
+5000: 16 bytes
+7000: 10 bytes
+most 16, lost 4</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 100000 32)</span></figcaption><pre tabindex="0"><samp>500: 5 bytes
+2000: 5 bytes
+5000: 20 bytes
+7000: 10 bytes
+most 20, lost 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 100000 16; exit status 2)</span></figcaption><pre tabindex="0"><samp>0 write 5
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>With 16 places, 4 bytes are lost during the long pause of <code class="whole">main</code>. With 32, none are. The value <code class="whole">most</code> is worth recording in a real device as well. If it comes close to the size, one learns about the problem <em>before</em> something is lost.</p>
+</details><p>Save your program as <code>my-work/17-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">One master, many devices</span></h3><p>Write <code class="whole">ex5.c</code>, the receiving side of a device at an RS-485 cable. <code class="whole">./ex5 NUMBER</code> gets its own number (1 to 99). It reads everything that is said on the cable from standard input, character by character.</p>
+<p>A request looks like this: <code class="whole">:NNxxxx*SS</code> and <code class="whole">\n</code>. NN is the number of the device (two digits), xxxx the command (1 to 20 characters from <code class="whole">a</code> to <code class="whole">z</code>, <code class="whole">0</code> to <code class="whole">9</code>, <code class="whole">.</code> and a space), and SS the checksum: the sum of all characters between <code class="whole">:</code> and <code class="whole">*</code>, lowest 8 bits, as two hexadecimal digits (capital letters).</p>
+<ul>
+<li>A <code class="whole">:</code> always begins a new message, also in the middle of another one. Everything outside of a message is ignored.</li>
+<li>Messages with a wrong form or a wrong checksum are counted, and otherwise ignored. (Nobody may answer: perhaps the number was wrong.) A message that was broken off by a new <code class="whole">:</code> also counts as wrong.</li>
+<li>Messages for others are ignored. Number 00 is for everybody (<em>broadcast</em>). Everybody executes them, but nobody answers.</li>
+<li>For its own number, the device prints <code class="whole">answer: </code> and the command, for number 00 <code class="whole">execute: </code> and the command.</li>
+</ul>
+<p>At the end: <code class="whole">wrong N</code>. A message that is not finished at the end of the input does not count. Wrong use: <code class="whole">Usage: ex5 NUMBER</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Collect the characters after <code class="whole">:</code> in an array, up to the <code class="whole">\n</code>. Only then check everything at once.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With <code>sscanf(text, &quot;%2u%20[a-z0-9. ]*%2X%n&quot;, ...)</code> you can take the message apart. But check the length, and that the checksum consists of capital letters and digits.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">2</span> + <span class="t-num">20</span> + <span class="t-num">1</span> + <span class="t-num">2</span> };                 <span class="t-com">/* NN, command, *, SS */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> message {
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> text[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> length;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> active;                                <span class="t-com">/* there was a &#x27;:&#x27; */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> too_long;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* The command, or NULL if something is wrong. Changes the text. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">check</span>(<span class="t-key">char</span> *text, <span class="t-key">int</span> *number)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> allowed[] = <span class="t-str">&quot;abcdefghijklmnopqrstuvwxyz0123456789. &quot;</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> hex[] = <span class="t-str">&quot;0123456789ABCDEF&quot;</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">char</span> *star = <span class="t-fn">strchr</span>(text, <span class="t-str">&#x27;*&#x27;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> expected[<span class="t-num">3</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (star == NULL || <span class="t-fn">strspn</span>(text, <span class="t-str">&quot;0123456789&quot;</span>) &lt; <span class="t-num">2</span> || star - text &lt; <span class="t-num">3</span>
+</span><span class="ln" data-n="25">        || <span class="t-fn">strspn</span>(text + <span class="t-num">2</span>, allowed) != (size_t)(star - text - <span class="t-num">2</span>) || <span class="t-fn">strlen</span>(star + <span class="t-num">1</span>) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *c = text; c &lt; star; c++) {
+</span><span class="ln" data-n="29">        sum += (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*c;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    expected[<span class="t-num">0</span>] = hex[sum &gt;&gt; <span class="t-num">4</span> &amp; <span class="t-num">15</span>];
+</span><span class="ln" data-n="32">    expected[<span class="t-num">1</span>] = hex[sum &amp; <span class="t-num">15</span>];
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(star + <span class="t-num">1</span>, expected) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    *star = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="37">    *number = (text[<span class="t-num">0</span>] - <span class="t-str">&#x27;0&#x27;</span>) * <span class="t-num">10</span> + (text[<span class="t-num">1</span>] - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> text + <span class="t-num">2</span>;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">finish</span>(<span class="t-key">struct</span> message *m, <span class="t-key">int</span> own, <span class="t-key">int</span> *wrong)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">    <span class="t-key">const</span> <span class="t-key">char</span> *command = NULL;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    m-&gt;text[m-&gt;length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (!m-&gt;too_long) {
+</span><span class="ln" data-n="48">        command = <span class="t-fn">check</span>(m-&gt;text, &amp;number);
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (command == NULL) {
+</span><span class="ln" data-n="51">        (*wrong)++;
+</span><span class="ln" data-n="52">    } <span class="t-key">else</span> <span class="t-key">if</span> (number == own) {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;answer: %s\n&quot;</span>, command);
+</span><span class="ln" data-n="54">    } <span class="t-key">else</span> <span class="t-key">if</span> (number == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="55">        <span class="t-fn">printf</span>(<span class="t-str">&quot;execute: %s\n&quot;</span>, command);
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    m-&gt;active = <span class="t-key">false</span>;
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">struct</span> message m = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="63">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="64">    <span class="t-key">long</span> own = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> wrong = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || own &lt; <span class="t-num">1</span> || own &gt; <span class="t-num">99</span>) {
+</span><span class="ln" data-n="69">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 NUMBER\n&quot;</span>);
+</span><span class="ln" data-n="70">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">while</span> ((c = <span class="t-fn">getchar</span>()) != EOF) {
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (c == <span class="t-str">&#x27;:&#x27;</span>) {
+</span><span class="ln" data-n="74">            wrong += m.active;                  <span class="t-com">/* the old one was broken off */</span>
+</span><span class="ln" data-n="75">            m = (<span class="t-key">struct</span> message){.active = <span class="t-key">true</span>};
+</span><span class="ln" data-n="76">        } <span class="t-key">else</span> <span class="t-key">if</span> (!m.active) {
+</span><span class="ln" data-n="77">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="78">        } <span class="t-key">else</span> <span class="t-key">if</span> (c == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="79">            <span class="t-fn">finish</span>(&amp;m, (<span class="t-key">int</span>)own, &amp;wrong);
+</span><span class="ln" data-n="80">        } <span class="t-key">else</span> <span class="t-key">if</span> (m.length == MOST) {
+</span><span class="ln" data-n="81">            m.too_long = <span class="t-key">true</span>;
+</span><span class="ln" data-n="82">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="83">            m.text[m.length] = (<span class="t-key">char</span>)c;
+</span><span class="ln" data-n="84">            m.length++;
+</span><span class="ln" data-n="85">        }
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wrong %d\n&quot;</span>, wrong);
+</span><span class="ln" data-n="88">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 5</code><button type="button" class="copy" data-copy="./ex5 5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 5)</span></figcaption><pre tabindex="0"><samp>answer: status
+execute: all off
+answer: target 21.5
+wrong 3</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 NUMBER</samp></pre></figure></div></div></div>
+<p>Real Modbus in its text form looks nearly like this, also with a colon at the beginning and a checksum at the end. It is a good example of a protocol that can find its way back after any disturbance: the next <code class="whole">:</code> is always a fresh start.</p>
+</details><p>Save your program as <code>my-work/17-09/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-09 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-09 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-09#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the receive handler do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It executes the command as soon as it is complete</span><span class="fb" hidden>This can take long, and meanwhile, bytes would be lost.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>It fetches one byte, and puts it into the ring</span><span class="fb" hidden>Yes. Nothing else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It waits for the next byte</span><span class="fb" hidden>Nobody waits in a handler.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Note it, and go.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the interrupt &quot;byte sent&quot; not begin a transmission by itself?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>It only comes when a byte has been <em>finished</em></span><span class="fb" hidden>Yes. If nothing is being sent, nothing gets finished.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The NVIC forbids it</span><span class="fb" hidden>The NVIC passes on what comes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The ring is too small</span><span class="fb" hidden>Its size has nothing to do with it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So <code class="whole">main</code> must push the first byte into the register.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">in</code> is only written by the handler, <code class="whole">out</code> only by <code class="whole">main</code>. What is this good for?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It saves memory</span><span class="fb" hidden>It needs the same two numbers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It makes the ring larger</span><span class="fb" hidden>The size remains.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>No locking is necessary when putting in and taking out</span><span class="fb" hidden>Yes. Nobody overwrites the number of the other.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One writer for each variable. This is the simplest form of cooperation.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>57,600 baud, and <code class="whole">main</code> is busy for up to 20 ms. How many bytes can come during this time?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>about 1150</span><span class="fb" hidden>Those are the bits.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>about 115</span><span class="fb" hidden>Yes. 5760 bytes per second, times 0.02.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>about 20</span><span class="fb" hidden>This would be one byte per millisecond.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So take 128, or better 256.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>With RS-485, the last character of an answer is always damaged. What is the reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The resistor at the end is missing</span><span class="fb" hidden>Then errors would be everywhere.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The baud rate is wrong</span><span class="fb" hidden>Then all characters would be wrong.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>DE is switched off when the register is empty, and not when everything is sent</span><span class="fb" hidden>Yes. TXE instead of TC.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The last byte is still in the shift register at this time.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Receiving: the handler puts each byte into a ring, <code class="whole">main</code> takes them out later.</li>
+<li>Sending: <code class="whole">main</code> fills a second ring, and starts the chain. The handler sends the rest.</li>
+<li>One writer for each counter. Only the start of the chain needs locked interrupts.</li>
+<li>Size of the ring: bytes per second x the longest pause of <code class="whole">main</code>. Count what is lost.</li>
+<li>RS-485: two wires with opposite levels, many devices, only one speaks. Switch DE off only after the very last bit.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>gaps in received text</td>
+  <td>size of the ring, <code class="whole">serial_lost</code></td>
+</tr>
+<tr>
+  <td>output stops, and goes on at the next <code class="whole">print</code></td>
+  <td>locking when starting the chain</td>
+</tr>
+<tr>
+  <td>handler comes without end</td>
+  <td>error flags, &quot;sender empty&quot; permitted all the time</td>
+</tr>
+<tr>
+  <td>last character damaged with RS-485</td>
+  <td>TC instead of TXE</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>With a UART, both sides have to agree on a speed, and are never quite equally fast. What if one simply runs one more wire, on which the beat itself is sent? Then there is no error any more, and it can be a hundred times faster. This is the idea of <span class="soon" title="This chapter is not written yet">SPI</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-09-uart-with-interrupts"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-08-uart.html"><small>Previous</small>UART</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

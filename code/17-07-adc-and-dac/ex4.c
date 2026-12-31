@@ -65,6 +65,6 @@ int main(int argc, char *argv[])
         }
         before = result;
     }
-    printf("largest step %d\n", largest);
+    printf("largest jump %d\n", largest);
     return 0;
 }

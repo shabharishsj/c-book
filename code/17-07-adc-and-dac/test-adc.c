@@ -6,7 +6,7 @@ static uint16_t voltages[16];                   /* what is at the pins */
 static int beats;
 static bool broken;
 
-/* A conversion takes 14 beats. */
+/* A measurement takes 14 beats: 2 for sampling, 12 for the questions. */
 void adc_hardware(struct adc *a)
 {
     if (broken || (a->control & ADC_START) == 0) {

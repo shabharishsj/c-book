@@ -2,11 +2,11 @@
 
 Every audio CD contains 44,100 numbers per second for each ear. Not 40,000, and not 50,000. Who invents such a number?
 
-At the end of the 1970s, there was sound as numbers, but no device that could store so many of them. A computer disk was far too small and too expensive. What did exist was the video recorder. So engineers built a box that turned the numbers into a black and white picture: a pattern of light and dark dots. An ordinary video recorder recorded this picture, as if it were a film.
+At the end of the 1970s, there was sound as numbers, but no device that could store so many of them. A computer disk was far too small and too expensive. What did exist was the video recorder. It could store that much, and every studio could buy one. So engineers built a box that turned the numbers into a black and white picture: a pattern of light and dark dots. An ordinary video recorder recorded this picture, as if it were a film.
 
-A television picture has fixed lines. In 60 pictures per second, 245 lines each were usable, and three numbers fitted into each line. 60 x 245 x 3 is 44,100. When the CD came later, the studios already had their recordings on such video tapes. So the CD took over the number.
+A television picture has fixed lines. In 60 pictures per second, 245 lines each were usable, and three numbers fitted into each line. 60 x 245 x 3 is 44,100. When the CD came later, the studios already had their recordings on such video tapes. If the CD had used another number, they would have had to convert everything. So the CD took over the number.
 
-But one thing was necessary first, with the video recorder as with the CD: the sound, a voltage that goes up and down, had to become numbers. This is done by a part that is also in nearly every microcontroller, the ADC. The way back is done by a DAC. This chapter is about both, and about how much one may believe the numbers.
+But one thing was necessary first, with the video recorder as with the CD: the sound, a voltage that goes up and down, had to become numbers. How many numbers one takes per second is called the **sampling rate**. The work is done by a part that is also in nearly every microcontroller, the ADC. The way back is done by a DAC. This chapter is about both, and about how much one may believe the numbers.
 
 ::: goals
 - Convert a number from an ADC into a voltage, and a voltage into a temperature
@@ -76,25 +76,27 @@ int main(void)
 4095: 3299 mV, 2799 tenths of a degree
 ```
 
-Look at the two lines with 931 and 932. One step of the ADC is 0.8 millivolts, and 1 millivolt is a tenth of a degree. So with this sensor, one cannot see any smaller change than this. And of the 4096 steps, this sensor only uses about 1200, because it never delivers more than 1.8 volts.
+Look at the two lines with 931 and 932. One step of the ADC is 0.8 millivolts, and with this sensor, 1 millivolt is a tenth of a degree. So one step is a little less than a tenth of a degree. A smaller change of the temperature remains invisible. And only about half of the 4096 steps are ever used, because this sensor delivers at most about 1.8 volts.
 
 ### How the ADC works
 
-Most ADCs in microcontrollers work by guessing, like the number game at the beginning of this book. First: is the voltage larger than half? Then: larger than three quarters? With 12 questions, it finds one of 4096 numbers. (You know this as binary search. In the manual, it is called *SAR*, successive approximation.) Each question costs a clock beat, so a measurement takes about a microsecond.
+Most ADCs in microcontrollers work by guessing, like the number game at the beginning of this book. First: is the voltage at least half of the reference? If yes: at least three quarters? If no: at least one quarter? And so on. Each question halves the range. With 12 questions, it finds one of 4096 numbers. (You know this as binary search. In the manual, it is called *SAR*.) Each question costs a clock beat, so a measurement takes about a microsecond.
 
-During this time, the voltage must stand still. So a tiny capacitor is first connected to the pin for a moment (*sampling*), then disconnected, and the ADC measures the voltage of this capacitor in peace. This is why there is a setting for the **sampling time**.
+A chip has one ADC, or two or three, but it can measure at 10 or 20 pins. A switch inside connects one of them to the ADC at a time. Such an input is called a **channel**.
+
+During the measurement, the voltage must stand still. So a tiny capacitor is first connected to the pin for a moment (*sampling*), then disconnected, and the ADC measures the voltage of this capacitor in peace. This is why there is a setting for the **sampling time**.
 
 ::: mistake The first measurement is always wrong
 **What you see:** you measure two pins in turn. The value of the second one depends on what is at the first one.
 
-**Why:** the small capacitor still has the voltage of the first pin. It needs time to take over the new one. If the sensor can deliver only little current (many resistors, small sensors), the sampling time is too short, and the capacitor stops halfway.
+**Why:** both pins use the same small capacitor. It still has the voltage of the first pin, and needs time to take over the new one. Some sensors are weak, and can fill it only slowly, like a thin water pipe that fills a bucket. Then the sampling time is over while the capacitor is still halfway.
 
 **How to avoid it:** choose a longer sampling time. Its price is only some microseconds. As a quick test: measure the same pin twice, one after the other. If the two values are very different, it was too short.
 :::
 
 ## A driver for an ADC [Core]
 
-QEMU has no ADC for our board. So we take simulated registers again. This ADC measures one channel at a time. One starts it, waits for a flag, and fetches the result:
+QEMU has no ADC for our board. So we take simulated registers again. The pin itself must be in the mode "analog", as you know from [GPIO](17-01-gpio.md). One chooses a channel, starts the ADC, waits for a flag, and fetches the result:
 
 ```c file=adc.h
 #ifndef ADC_H
@@ -150,7 +152,7 @@ static uint16_t voltages[16];                   /* what is at the pins */
 static int beats;
 static bool broken;
 
-/* A conversion takes 14 beats. */
+/* A measurement takes 14 beats: 2 for sampling, 12 for the questions. */
 void adc_hardware(struct adc *a)
 {
     if (broken || (a->control & ADC_START) == 0) {
@@ -186,7 +188,7 @@ one value read, one failure noticed
 
 The important thing about it is `PATIENCE`. If one writes `while (!finished) { }`, and the clock of the ADC is not switched on, the whole device stands still for ever. Every waiting loop in a driver needs a limit, and a way to tell others that it has failed.
 
-Usually, one does not let the core wait at all. A timer starts the measurement regularly, and an interrupt or DMA fetches the results. You will see this in [DMA](17-13-dma.md).
+Usually, one does not let the core wait at all. A timer starts the measurement regularly, and an interrupt fetches the result. In [DMA](17-13-dma.md), you will see an even better way.
 
 ## How often? [Core]
 
@@ -204,7 +206,7 @@ int main(void)
     for (int i = 0; i <= 10; i++) {
         double t = i / 10.0;
         int fast = (int)lround(10 * sin(TURN * 9 * t));
-        int slow = (int)lround(-10 * sin(TURN * 1 * t));
+        int slow = (int)lround(-10 * sin(TURN * 1 * t));     /* upside down */
 
         printf("%.1f s: 9 Hz gives %3d, 1 Hz gives %3d\n", t, fast, slow);
     }
@@ -226,23 +228,27 @@ int main(void)
 1.0 s: 9 Hz gives   0, 1 Hz gives   0
 ```
 
-Both columns are the same! If you measure a vibration of 9 Hz ten times per second, you see one of 1 Hz. It does not exist, and there is no way to find this out from the numbers afterwards. This is called **aliasing**: a fast signal appears under a false name. You know it from films, in which the wheels of a coach seem to turn slowly backwards.
+Both columns are the same! If you measure a vibration of 9 Hz ten times per second, you see one of 1 Hz (turned upside down). It does not exist, and there is no way to find this out from the numbers afterwards. This is called **aliasing**: a fast signal appears under a false name.
+
+Why 1? Between two measurements, the fast wave makes nearly a whole vibration, only a tenth is missing. So each time, you see it a tenth *earlier* than before. Its false frequency is the distance to the sampling rate: 10 - 9 = 1. And a vibration of exactly 10 Hz would always be at the same place when you look. You would see a constant value, so 0 Hz.
+
+You know this from films. A film takes 24 pictures per second. If the wheel of a car makes nearly a full turn between two pictures, it seems to turn slowly backwards.
 
 The rule against it: **measure at least more than twice as fast as the fastest vibration in the signal.** (This is the *sampling theorem* of Nyquist and Shannon.) People hear up to 20,000 Hz. So a CD needs more than 40,000 numbers per second, and 44,100 is enough.
 
-But what if there is something faster in it that you do not even want, such as interference from a motor? Then it appears as a false slow signal in your measurement. No program can remove it any more. So one needs a filter *before* the ADC, in the simplest case a resistor and a capacitor.
+But what if there is something faster in it that you do not even want, such as interference from a motor? Then it appears as a false slow signal in your measurement. No program can remove it any more. So one needs a filter *before* the ADC, in the simplest case a resistor and a capacitor. The capacitor needs time to be filled through the resistor, so quick changes hardly get through.
 
 ```quiz
-Q: You measure the voltage of a mains device 50 times per second. There is a hum of 50 Hz in it. What do you see?
+Q: You measure a temperature sensor 50 times per second. From the power lines in the wall, its signal has caught a small disturbance of 50 Hz. What do you see of the disturbance?
 - [ ] a vibration of 50 Hz :: For this, you would have to measure more than 100 times per second.
-- [x] a constant false offset :: Yes. You always hit the same place of the wave.
-- [ ] noise :: It is completely regular.
-why: The hum disappears under a false name: 0 Hz. It could be a wrong temperature that nobody can explain.
+- [x] The temperature is wrong by the same amount all the time :: Yes. You always hit the same place of the wave.
+- [ ] nothing, it is too fast :: It does not disappear. It gets a false name.
+why: 50 - 50 = 0 Hz. Nobody can explain this wrong temperature by looking at the numbers.
 ```
 
 ## Noise [Core]
 
-Even if nothing changes at the pin, the last bits jump: 931, 933, 930, 931, 947, 932. This is **noise**. A part of it comes from the ADC itself, and a part from the rest of the chip, which switches millions of times per second. So 12 bits in the manual are often only 10 that one can believe.
+Even if nothing changes at the pin, the last digits jump: 931, 933, 930, 931, 947, 932. This is **noise**. A part of it comes from the ADC itself, and a part from the rest of the chip, which switches millions of times per second. So 12 bits in the manual are often only 10 that one can believe.
 
 Three simple means help, and each one is good at something else:
 
@@ -297,7 +303,7 @@ spike: average 1525, median 932
 
 - The **average** calms small, even noise. But a single spike pulls it far away.
 - The **median** does not care about a single spike at all.
-- And for a continuous stream, there is a filter that needs only one variable, the **low-pass**: each new value moves the old one by a small part, for example an eighth.
+- And for a continuous stream, there is a filter that needs only one variable, the **low-pass**: the filtered value moves towards each new one, but only by a part of the distance, for example an eighth.
 
 ```c file=lowpass.c std=gnu17
 #include <stdio.h>
@@ -320,9 +326,11 @@ int main(void)
 800 800 900 987 1064 1131 1189 1241
 ```
 
+How does the line with `state` do this? `state` contains 8 times the filtered value. The filtered value is `state / 8`. The distance to the new value is `raw - state / 8`, and one should move by an eighth of it. But since `state` is 8 times as large, the movement is also 8 times as large, and this is the whole distance. So nothing has to be divided, and no fraction gets lost.
+
 The jump from 800 to 1600 arrives slowly. This is the price of every filter: **calm costs time.** After 6 steps, it has done only a little more than half. If you had to switch off a motor because of too much heat, this would perhaps be too late.
 
-::: mistake The alarm that hits the noise
+::: mistake The fan that cannot decide
 **What you see:** the fan is to go on at 40 degrees. At 39.9 to 40.1, it goes on and off several times per second.
 
 **Why:** the value is not exactly at the limit, but dances around it because of the noise. And each crossing switches.
@@ -331,25 +339,25 @@ The jump from 800 to 1600 arrives slowly. This is the price of every filter: **c
 :::
 
 ::: tip More bits out of noise
-If the noise is at least as large as one step, one can win resolution by measuring many times. Add up 16 measurements, and divide by 4: you get a number with 2 more bits, and they are real ones. (4 measurements for each additional bit.) This is called *oversampling*. Without noise, it does not work, because then the same number comes 16 times.
+If the noise is at least as large as one step, one can win resolution by measuring many times. Add up 16 measurements with 12 bits. The sum is up to 16 times as large, so it has 16 bits. But the noise is in it as well, and only 14 of them are worth anything. So divide by 4, and you have a number with 14 bits in place of 12. (Each additional bit needs 4 times as many measurements.) This is called *oversampling*. Without noise, it does not work, because then the same number comes 16 times.
 :::
 
 ## The way back: DAC [Core]
 
 A **DAC** (*digital-to-analog converter*) does the opposite: you write a number into a register, and the corresponding voltage appears at a pin. With 12 bits and 3.3 volts, 2048 gives 1.65 volts.
 
-With this, one can create a sound. One calculates the values of one vibration in advance, puts them into a table, and writes them to the DAC one after the other, driven by a timer:
+With this, one can create a sound. One calculates the values of one vibration in advance, and puts them into a table. A timer then comes regularly, and its handler writes the next value from the table to the DAC. This program calculates such a table, and draws it. (The time goes from top to bottom.)
 
 ```c file=sine.c std=gnu17 flags="-lm"
 #include <math.h>
 #include <stdio.h>
 
-enum { POINTS = 16, MIDDLE = 2048, SIZE = 2047 };
+enum { POINTS = 16, MIDDLE = 2048, HEIGHT = 2047 };
 
 int main(void)
 {
     for (int i = 0; i < POINTS; i++) {
-        int value = MIDDLE + (int)lround(SIZE * sin(6.283185307179586 * i / POINTS));
+        int value = MIDDLE + (int)lround(HEIGHT * sin(6.283185307179586 * i / POINTS));
 
         printf("%4d %*s\n", value, 1 + value / 100, "*");
     }
@@ -376,12 +384,12 @@ int main(void)
 1265             *
 ```
 
-A voltage below 0 is impossible, so the wave lies around the middle. For a note of 440 Hz with 16 points, the timer must come 7040 times per second. (From the points, one can also hear the steps between them, as a rough sound. A low-pass behind the pin smooths them.)
+A voltage below 0 is impossible, so the wave lies around the middle. For a note of 440 Hz with 16 points, there must be 16 x 440 = 7040 timer interrupts per second. (From the points, one can also hear the steps between them, as a rough sound. A low-pass behind the pin smooths them.)
 
 Many small chips have no DAC. There, one takes [PWM](17-05-pwm.md) with a resistor and a capacitor behind it.
 
 ::: in-firmware What to measure first
-Many ADCs have two hidden channels: a temperature sensor in the chip, and a fixed internal voltage, for example 1.21 volts. The second one is very useful. If you measure *it*, you learn how long your ruler is at the moment: `supply = 1210 mV x 4096 / raw`. So a device with a battery notices that the battery is getting weak, and can correct all other measurements.
+Many ADCs have two hidden channels: a temperature sensor in the chip, and a fixed internal voltage, for example 1.21 volts. This internal voltage is very useful, because it always stays the same, even if the supply changes. If the supply is the reference, the ADC gives `raw = 1210 mV x 4096 / supply`. Turned round, this is `supply = 1210 mV x 4096 / raw`. So by measuring the internal voltage, you learn how long your ruler is at the moment. So a device with a battery notices that the battery is getting weak, and can correct all other measurements.
 :::
 
 ::: wondering
@@ -415,9 +423,9 @@ int main(void)
 0 1500 3000
 ```
 
-In a factory, one measures these two points for each device, and stores them in the flash. Many chip makers have already done so for their ADC: the numbers are at a fixed address, and the manual says how to use them.
+In a factory, one measures these two points for each device, and stores them in its memory. Many chip makers have already done so for their ADC: the numbers are at a fixed address, and the manual says how to use them.
 
-What remains is not a straight line any more (*INL* and *DNL* in the data sheet). For this, one would need a table with many points.
+After this correction, a small error is still left, because the real curve is not a perfectly straight line. (In the data sheet, this is called *INL*.) To correct it as well, one would need a table with many points.
 
 ## Exercises [Core]
 
@@ -460,7 +468,7 @@ One step is 19.5 mV. The largest number, 255, stands for everything from 4980 mV
 :::
 
 ::: exercise 2 How full is the battery?
-The voltage of a battery (up to 4.2 V) is too high for the ADC (3.3 V). So two equal resistors halve it. Complete `battery_percent`. The ADC has 12 bits, and the reference is 3300 mV. At 3300 mV or less, the battery is empty (0), and at 4200 mV or more, it is full (100). In between, calculate evenly, and round down. First calculate the voltage of the battery in whole millivolts, rounded down.
+The voltage of a battery (up to 4.2 V) is too high for the ADC (3.3 V). So two equal resistors halve it. Complete `battery_percent`. The ADC has 12 bits, and the reference is 3300 mV. At 3300 mV or less, the battery is empty (0), and at 4200 mV or more, it is full (100). In between, the percentage grows in proportion to the voltage, rounded down. First calculate the voltage of the battery in whole millivolts, rounded down.
 
 ```c file=ex2-start.c std=gnu17 starter
 #include <stdint.h>
@@ -533,7 +541,7 @@ A real battery does not become empty evenly. It stays at about 3.7 volts for a l
 :::
 :::
 
-::: exercise 3 The average of the average
+::: exercise 3 The filter that never arrives
 This low-pass filter is to approach 1000, but it stops at 993. Repair `filter`, so that it reaches the end. The factor of 1/8 must remain.
 
 ```c file=ex3-start.c std=gnu17 starter
@@ -602,7 +610,7 @@ int main(void)
 ::: exercise 4 Comparing filters
 Write `ex4.c`. `./ex4 KIND N` reads whole numbers from standard input (one per line, 0 to 65535), and prints a filtered value for each one. KIND is `average` or `median`, N is the number of the last values that are used, 1 to 15 (for `median` only odd ones). At the beginning, when there are fewer than N values, it uses all that are there. With an even number of values, the median is the *lower* one of the two in the middle. The average is rounded to the nearest number.
 
-At the end, a line `largest step N`: the largest difference between two neighbouring results. Wrong use: `Usage: ex4 average|median N` on stderr and exit status 2. A wrong line: `line N: wrong` on stderr and 2.
+At the end, there is a line `largest jump M`: the largest difference between two results that follow each other (0 if there are fewer than two). Wrong use: `Usage: ex4 average|median N` on stderr and exit status 2. A line that is not exactly one such number: `line N: wrong` on stderr and 2.
 
 ::: hint
 Keep the last N values in an array that is written in a circle: `values[count % n] = new;`.
@@ -677,7 +685,7 @@ int main(int argc, char *argv[])
         }
         before = result;
     }
-    printf("largest step %d\n", largest);
+    printf("largest jump %d\n", largest);
     return 0;
 }
 ```
@@ -691,7 +699,7 @@ int main(int argc, char *argv[])
 101
 200
 200
-largest step 99
+largest jump 99
 ```
 
 ```output for=ex4.c stream=stdout args="average 3" input="100\n102\n4000\n101\n99\n200\n200\n200\n" exit=0
@@ -703,7 +711,7 @@ largest step 99
 133
 166
 200
-largest step 1300
+largest jump 1300
 ```
 
 ```output for=ex4.c args="median 4" input="" exit=2
@@ -717,9 +725,9 @@ The spike of 4000 does not appear at all with the median. With the average, it s
 ::: challenge 5 The number game in hardware
 Write `ex5.c`, a simulation of a SAR ADC. `./ex5 BITS REFERENCE` gets the resolution (1 to 16) and the reference voltage in millivolts (1 to 100,000). Standard input contains one voltage per line, in millivolts, as a decimal number from 0 to 1,000,000.
 
-For each voltage, the ADC tests one bit after the other, beginning with the highest one: it sets this bit in the result, calculates which voltage this would be (`result * REFERENCE / 2^BITS`), and keeps the bit if the voltage at the pin is at least as large. Print the steps as `1` (kept) and `0` (not kept), the result, and the error in millivolts, that is, the voltage minus the calculated one:
+For each voltage, the ADC tests one bit after the other, beginning with the highest one: it sets this bit in the result, calculates as a `double` which voltage this would be (result x REFERENCE / 2 to the power of BITS), and keeps the bit if the voltage at the pin is at least as large. Print the steps as `1` (kept) and `0` (not kept), the result, and the error in millivolts, that is, the voltage minus the calculated one:
 
-`1650.5 mV: 100000000000 = 2048, error 0.50 mV`
+`1650.5 mV: 100000000000 = 2048, error 0.50 mV` (for `./ex5 12 3300`)
 
 (The voltage is printed with one decimal place.) If the voltage is equal to the reference or larger, append ` (too large)`. At the end, `worst error N mV` with two decimal places, only from those that were not too large (0.00 if there was none).
 
@@ -851,7 +859,7 @@ why: And the caller must learn about the failure, for example by `false`.
 - `millivolts = raw x reference / 2^bits`. The reference is the ruler. If it moves, everything moves.
 - More than two measurements for each vibration, otherwise there are false slow waves. Fast interference must be filtered before the ADC.
 - Average: against small noise. Median: against spikes. Low-pass: for a stream, with one variable. All of them cost time.
-- Too short a sampling time mixes neighbouring channels.
+- If the sampling time is too short, a value still contains a part of the channel before.
 - DAC: number to voltage. A table and a timer make a sound out of it.
 
 | You see | Look at |

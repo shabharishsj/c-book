@@ -9,7 +9,7 @@ int main(void)
     for (int i = 0; i <= 10; i++) {
         double t = i / 10.0;
         int fast = (int)lround(10 * sin(TURN * 9 * t));
-        int slow = (int)lround(-10 * sin(TURN * 1 * t));
+        int slow = (int)lround(-10 * sin(TURN * 1 * t));     /* upside down */
 
         printf("%.1f s: 9 Hz gives %3d, 1 Hz gives %3d\n", t, fast, slow);
     }
