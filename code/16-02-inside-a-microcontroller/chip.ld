@@ -5,7 +5,7 @@ MEMORY {
 }
 ENTRY(reset)
 SECTIONS {
-    .text : { KEEP(*(.vectors)) *(.text*) *(.rodata*) } > rom
+    .text : { KEEP(*(.vectors)) *(.text*) *(.rodata*) . = ALIGN(4); } > rom
     .data : { . = ALIGN(4); data_begin = .; *(.data*) . = ALIGN(4); data_end = .; } > ram AT > rom
     data_source = LOADADDR(.data);
     .bss (NOLOAD) : { . = ALIGN(4); bss_begin = .; *(.bss*) *(COMMON) . = ALIGN(4); bss_end = .; } > ram
