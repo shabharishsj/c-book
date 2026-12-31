@@ -1,8 +1,8 @@
 # Progress
 
 ## Next step
-**Write 18-01 (The interrupt controller)**. Part 17 is finished. The startup.c with places for UART 0, both timers and the dual timer is in 17-03. QEMU: timer0 0x40000000 (NVIC 8), timer1 0x40001000 (NVIC 9), dual timer 0x40002000 (NVIC 10), UART0 0x40004000 (NVIC 0 receiving, 1 sending), watchdog 0x40008000 (not tried yet). Receiving needs a running timer such as SysTick, otherwise QEMU sleeps.
-(CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
+**Write 18-02 (Fast and safe handlers)**. nvic.h is in 18-01, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
 
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-01, the IRQ numbers of the PC, sound cards on 5 and 7, printer on 7: general knowledge. 12 and 6 cycles: manual of the Cortex-M3, general knowledge. All programs tried in QEMU, which has all 8 bits of priority.
 - 17-99, Warren Johnson, his classroom and the electric thermostat, patent 1883 (seen in a search): johnsoncontrols.com/about-us/history/our-founder, en.wikipedia.org/wiki/Warren_S._Johnson. The interruptions are told by the company itself.
 - 17-15, Harald Bluetooth, Jim Kardach and the name: general knowledge. CMD0 with 40 00 00 00 00 95, USB and BLE descriptors, PCIe BAR: general knowledge, the programs tried out on the PC.
 - 17-14, Tesla, February 2021, 134,951 cars, 8 GB eMMC (seen in a search): static.nhtsa.gov/odi/rcl/2021/RCLRPT-21V035-4682.PDF, cnbc.com/2021/02/02. Cycles and times of flash and EEPROM: general knowledge.
@@ -368,6 +369,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 18-01: saved cycles by tail-chaining and late arrival, and chips with fewer than 8 bits of priority, cannot be shown in QEMU.
 - 17-99: thermostat 12 ran only in QEMU. The buttons cannot be pressed there, so they were tested on the PC only.
 - 17-15: I2S, SDIO, USB, Ethernet on a chip, BLE and PCIe are only described. Only their data formats were tried on the PC.
 - 17-14: the store was tried only with a simulated flash on the PC.
@@ -649,6 +651,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | wear levelling | a visitors' book, always the next free line | a book has an end, the flash begins again | 17-14 |
 | six buses | a water pipe, a lorry, a waiter, the post, a call on the market square, a door | they are layered on top of each other | 17-15 |
 | part that may fail | (a rule, not an analogy) | - | 17-99 |
+| interrupt controller | the emergency room of a hospital, the nurse with the list | a nurse sees who suffers, the NVIC only knows your numbers | 18-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -870,6 +873,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-14 | EEPROM, FRAM, cycles, lifetime, wear levelling, entry, sequence number, store.h (`store_load`, `store_save`), fake flash with a power failure at every action, compare, wait until quiet, version number of the format, bank, [Deeper] keys, compaction, LittleFS |
 | 17-15 | I2S (BCK, WS, SD), SDIO, block, FatFs, USB (host, device, endpoint, descriptor, class, CDC, interface, configuration), Ethernet frame, MAC address, network stack, lwIP, BLE (advertising, TLV, service, characteristic, GATT), WLAN module, [Deeper] PCIe, configuration space, BAR, lane |
 | 17-99 | thermostat 12: `thermostat_step`, keeper.c (32 entries of 8 bytes in the EEPROM, version number, check number), buttons and saving after quiet in app.c, thermometer that may fail, interrupt of the UART in chip.c, `=21.5`, `=broken`, `!warmer` in sim.c; average current and lifetime of a battery |
+| 18-01 | pending, active, nvic.h (`nvic_enable`, `nvic_disable`, `nvic_trigger`, `nvic_forget`, `nvic_priority`), `ICER`, `ISPR`, `ICPR`, `IPR`, priority (smaller number wins), nesting, levels and missing lower bits, tail-chaining, late arrival, `BASEPRI`, `mrs`, `msr`, [Deeper] group, subpriority, `AIRCR`, [Expert] `ICSR`, `FAULTMASK`, sleep on exit |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1088,6 +1092,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-14 | never destroy the old one before the new one is complete; the best write is none at all | reading wears out the flash, or: it lasts for ever | true story with numbers: the worn-out screen computers |
 | 17-15 | who gives the beat, and how does one learn what is there; check every length | a mouse reports by itself | question: how many ways does a phone have to talk? |
 | 17-99 | extend a library by adding; for each part: limit, message, safe side | a sensor always answers | true story: the caretaker who came every hour |
+| 18-01 | the smaller number wins; pending is a note, not a counter; levels belong to the top bits | a high number is a high priority | broken program: the emergency stop that waits |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1390,7 +1395,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v12: simulated sensor and UART drivers
 
 ### Part 18: Embedded software design
-- 18-01-the-interrupt-controller | The interrupt controller | todo
+- 18-01-the-interrupt-controller | The interrupt controller | reviewed
 - 18-02-fast-and-safe-handlers | Fast and safe handlers | todo
 - 18-03-sharing-data-with-interrupts | Sharing data with interrupts | todo
 - 18-04-barriers-dma-and-cache | Barriers, DMA and cache | todo

@@ -792,11 +792,11 @@ Before finishing a chapter, check its text against its lines here and update the
 17-99 | reviewed | part project and mixed revision quiz
 
 ## Part 18: Embedded software design
-18-01 | todo | interrupts in full
-18-01 | todo | interrupt controller (NVIC)
-18-01 | todo | priorities
-18-01 | todo | nesting
-18-01 | todo | tail-chaining
+18-01 | reviewed | interrupts in full
+18-01 | reviewed | interrupt controller (NVIC)
+18-01 | reviewed | priorities
+18-01 | reviewed | nesting
+18-01 | reviewed | tail-chaining
 18-02 | todo | latency and jitter
 18-02 | todo | ISR rules
 18-02 | todo | deferring work
