@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 75">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profiling and optimising - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="20-06" data-slug="20-06-profiling-and-optimising">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 20: Good practice <i>/</i> <b>Profiling and optimising</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 20-06</p>
+<h1>Profiling and optimising</h1><span class="huge" aria-hidden="true">20</span></div>
+<p>This program belongs to a weather station. It takes 20,000 measured values, calculates how much they spread, smooths them, and writes a report. On the small, slow computer in the station, this takes 6 seconds. It should take at most 2. Where do you begin?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">station.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> READINGS <span class="t-num">20000</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> WINDOW     <span class="t-num">100</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> LINES     <span class="t-num">2000</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> readings[READINGS];          <span class="t-com">/* tenths of a degree */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> smooth[READINGS];
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">char</span> report[LINES * <span class="t-num">16</span>];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">make_readings</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">unsigned</span> <span class="t-key">int</span> x = <span class="t-num">1</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="18">        x = x * <span class="t-num">1103515245u</span> + <span class="t-num">12345u</span>;
+</span><span class="ln" data-n="19">        readings[i] = <span class="t-num">200</span> + (<span class="t-key">int</span>)(x &gt;&gt; <span class="t-num">16</span>) % <span class="t-num">50</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* How much do the values spread? With a square root at the end. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">spread</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">double</span> sum = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">double</span> squares = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">double</span> value = readings[i] / <span class="t-num">10.0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        sum += value;
+</span><span class="ln" data-n="33">        squares += value * value;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">double</span> average = sum / READINGS;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-fn">sqrt</span>(squares / READINGS - average * average);
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-com">/* Each value becomes the average of the last WINDOW values. */</span>
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">make_smooth</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="45">        <span class="t-key">int</span> from = i &gt;= WINDOW ? i - WINDOW + <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">        <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">        <span class="t-key">for</span> (<span class="t-key">int</span> k = from; k &lt;= i; k++) {
+</span><span class="ln" data-n="49">            sum += readings[k];
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        smooth[i] = sum / (i - from + <span class="t-num">1</span>);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-com">/* Adds a text at the end of the report. */</span>
+</span><span class="ln" data-n="56"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">append</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">char</span> *end = report;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">    <span class="t-key">while</span> (*end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="61">        end++;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="64">        *end = *text;
+</span><span class="ln" data-n="65">        end++;
+</span><span class="ln" data-n="66">        text++;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    *end = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="69">}
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">make_report</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="72">{
+</span><span class="ln" data-n="73">    <span class="t-key">char</span> line[<span class="t-num">32</span>];
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LINES; i++) {
+</span><span class="ln" data-n="76">        <span class="t-fn">snprintf</span>(line, <span class="t-key">sizeof</span> line, <span class="t-str">&quot;%d;%d\n&quot;</span>, i, smooth[i * (READINGS / LINES)]);
+</span><span class="ln" data-n="77">        <span class="t-fn">append</span>(line);
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">}
+</span><span class="ln" data-n="80"> 
+</span><span class="ln" data-n="81"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="82">{
+</span><span class="ln" data-n="83">    size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">    <span class="t-fn">make_readings</span>();
+</span><span class="ln" data-n="86">    <span class="t-key">double</span> s = <span class="t-fn">spread</span>();
+</span><span class="ln" data-n="87"> 
+</span><span class="ln" data-n="88">    <span class="t-fn">make_smooth</span>();
+</span><span class="ln" data-n="89">    <span class="t-fn">make_report</span>();
+</span><span class="ln" data-n="90">    <span class="t-key">while</span> (report[length] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="91">        length++;
+</span><span class="ln" data-n="92">    }
+</span><span class="ln" data-n="93">    <span class="t-fn">printf</span>(<span class="t-str">&quot;spread %.2f, report of %zu characters\n&quot;</span>, s, length);
+</span><span class="ln" data-n="94">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="95">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow station.c -o station -lm</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow station.c -o station -lm">Copy</button></div><div class="cmd"><code>./station</code><button type="button" class="copy" data-copy="./station">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>spread 1.44, report of 16890 characters</samp></pre></figure></div></div></div>
+<p>Choose one of the four, before you read on:</p>
+<ul>
+<li><code class="whole">spread</code>: 20,000 divisions with <code class="whole">double</code>, and a square root</li>
+<li><code class="whole">make_smooth</code>: two loops inside each other, so 20,000 times 100 steps</li>
+<li><code class="whole">append</code>: it copies a few characters</li>
+<li><code class="whole">make_report</code>: 2,000 calls of <code class="whole">snprintf</code>, which is known to be slow</li>
+</ul>
+<p>Most people choose <code class="whole">make_smooth</code> or <code class="whole">make_report</code>. Let us not guess, but look. There is a tool that counts how much work each function does. It is called <em>callgrind</em>, and belongs to Valgrind. (What the options mean comes later in this chapter.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -O2 -fno-inline station.c -lm -o station</kbd>
+<kbd>$ valgrind --tool=callgrind --callgrind-out-file=before.out ./station 2&gt;/dev/null</kbd>
+spread 1.44, report of 16890 characters
+<kbd>$ callgrind_annotate before.out | grep &#x27;%&#x27; | head -n 6 | cut -c 1-43</kbd>
+59,663,858 (100.0%)  PROGRAM TOTALS
+48,947,155 (82.04%)  station.c:append [/tmp
+ 8,380,204 (14.05%)  station.c:make_smooth 
+   392,084 ( 0.66%)  ./stdio-common/./stdio
+   318,175 ( 0.53%)  ./stdio-common/./stdio
+   280,009 ( 0.47%)  station.c:make_reading</samp></pre></figure>
+<p>Each line shows how many instructions of the processor a function has carried out, and their share of the whole. (The lines are cut off on the right. The ones with <code class="whole">stdio-common</code> are parts of <code class="whole">snprintf</code>.) More than 80 percent of the work is in <code class="whole">append</code>, the most harmless of the four. <code class="whole">snprintf</code> needs very little. And <code class="whole">spread</code> does not even appear among the first five. Everything that you could do there would gain less than half a percent.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Measure before you change anything, and again afterwards</li>
+<li>Find the expensive place with a profiler</li>
+<li>Calculate in advance what a change can gain at most</li>
+<li>Know the order in which to try improvements</li>
+<li>Measure on a chip that has no operating system</li>
+</ul>
+</section>
+
+<h2 id="why-is-the-harmless-one-so-slow">Why is the harmless one so slow?</h2>
+<p><code class="whole">append</code> adds a text at the end of the report. But it does not know where the end is. So it walks there, from the very first character. For the first line, this is quick. For the last one, it walks past nearly 17,000 characters. On average, it is half of that:</p>
+<p>2,000 calls × 8,500 characters ≈ 17 million steps, in order to write 17,000 characters.</p>
+<p>You know this pattern from <a href="06-12-building-and-splitting-strings.html">Building and splitting strings</a> and from <a href="14-01-counting-the-work.html">Counting the work</a>: twice as many lines mean four times as much work. <code class="whole">strcat</code> does the same. The cure is a single variable that remembers the end:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> size_t used;                     <span class="t-com">/* so many characters are in the report */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">append</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="6">        report[used] = *text;
+</span><span class="ln" data-n="7">        used++;
+</span><span class="ln" data-n="8">        text++;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    report[used] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+
+<p><code class="whole">faster.c</code> is the same program with this new <code class="whole">append</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -O2 -fno-inline faster.c -lm -o faster</kbd>
+<kbd>$ ./faster</kbd>
+spread 1.44, report of 16890 characters
+<kbd>$ valgrind --tool=callgrind --callgrind-out-file=after.out ./faster &gt; /dev/null 2&gt;&amp;1</kbd>
+<kbd>$ callgrind_annotate after.out | grep &#x27;%&#x27; | head -n 4 | cut -c 1-43</kbd>
+10,819,171 (100.0%)  PROGRAM TOTALS
+8,380,204 (77.46%)  faster.c:make_smooth [/
+  392,084 ( 3.62%)  ./stdio-common/./stdio-
+  318,175 ( 2.94%)  ./stdio-common/./stdio-</samp></pre></figure>
+<p>The output is still the same: this is the first thing to check after every optimisation. The whole program now needs less than a fifth of the instructions. If the time shrinks in the same way, 6 seconds become a little more than 1. The aim was 2. So you are finished.</p>
+<p>The list has a new first place, <code class="whole">make_smooth</code>. You could go on. But nobody has asked for it. (Later in this chapter, we do it all the same, for practice.)</p>
+
+<h2 id="measure-first">Measure first</h2>
+<p>The most important rule of this chapter has only two words: <strong>measure first</strong>. In detail, it is a circle:</p>
+
+<figure class="diagram flow" role="img" aria-label="Set a goal in numbers. Measure. Is it fast enough? If yes, stop. If not, find the most expensive place with a profiler, change one thing, check that the result is the same, and measure again."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Goal in numbers</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Measure</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Fast enough?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>Stop</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Profiler: which place?</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>Change ONE thing</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node still"><span>Same result? Then measure again</span></span></div></div></div></figure>
+<ul>
+<li><strong>A goal in numbers.</strong> &quot;Faster&quot; is not a goal. &quot;The report must be ready in 50 ms&quot; is one. Without it, you never know when to stop.</li>
+<li><strong>Only one change at a time.</strong> If you change three things and it is faster, you do not know which one it was. Perhaps two of them made it slower.</li>
+<li><strong>Keep it only if it helps.</strong> Many clever changes gain nothing. Then take them out again. They only make the program harder to read.</li>
+</ul>
+
+<h3 id="the-stopwatch">The stopwatch</h3>
+<p>For the whole program, <code class="whole">time ./station</code> is enough: the shell starts it, and then prints how long it took. Look at the line <code class="whole">real</code>. For one part, take the time in the program itself. A single measurement is worth little: the computer does a hundred other things at the same time. So measure many times, and look at the <em>smallest</em> value. Disturbances can only make it slower, never faster.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">stopwatch.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> VALUES <span class="t-num">100000</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> ROUNDS    <span class="t-num">200</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> values[VALUES];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">long</span> result;            <span class="t-com">/* somebody &quot;uses&quot; the result */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">now_us</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> timespec t;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">timespec_get</span>(&amp;t, TIME_UTC);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> (<span class="t-key">double</span>)t.tv_sec * <span class="t-num">1e6</span> + (<span class="t-key">double</span>)t.tv_nsec / <span class="t-num">1e3</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">sum_of</span>(<span class="t-key">const</span> <span class="t-key">int</span> *v, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="23">        sum += v[i] % <span class="t-num">7</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">double</span> best = <span class="t-num">1e9</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">double</span> worst = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; VALUES; i++) {
+</span><span class="ln" data-n="34">        values[i] = i;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; ROUNDS; round++) {
+</span><span class="ln" data-n="37">        <span class="t-key">double</span> start = <span class="t-fn">now_us</span>();
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        result = <span class="t-fn">sum_of</span>(values, VALUES);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-key">double</span> needed = <span class="t-fn">now_us</span>() - start;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        best = needed &lt; best ? needed : best;
+</span><span class="ln" data-n="44">        worst = needed &gt; worst ? needed : worst;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;best %.0f us, worst %.0f us\n&quot;</span>, best, worst);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow stopwatch.c -o stopwatch</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow stopwatch.c -o stopwatch">Copy</button></div><div class="cmd"><code>./stopwatch</code><button type="button" class="copy" data-copy="./stopwatch">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>best 126 us, worst 252 us</samp></pre></figure></div></div></div>
+<p>The program does exactly the same 200 times. Look at the distance between the best and the worst time. If you had measured only once before a change, and once after it, you might have compared a good moment with a bad one. (<code class="whole">timespec_get</code> can also jump if somebody sets the clock. On Linux, <code>clock_gettime(CLOCK_MONOTONIC, ...)</code> from <a href="15-12-clocks-and-serial-ports.html">Clocks</a> is better.)</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The traffic jam</span></p><p>Every morning, you need 60 minutes to work: 5 minutes to the motorway, 50 minutes in a jam in front of one bridge, and 5 minutes in the city. You can buy a faster car. You can take a short cut in the city. It gains two minutes. Only the bridge counts.</p>
+<p>And if the bridge gets a second lane, the jam is gone, and suddenly the traffic light in the city is the slowest place. So after every change, look again where you are waiting.</p>
+<p><strong>Where this breaks down:</strong> in a jam, you see that you are standing still. A program looks equally busy everywhere. You need an instrument to see where the time goes.</p>
+</section>
+
+<h2 id="the-profiler">The profiler</h2>
+<p>A <strong>profiler</strong> is a tool that shows how much each function contributes. There are two kinds:</p>
+<table>
+<thead>
+<tr>
+  <th>Kind</th>
+  <th>How</th>
+  <th>Examples</th>
+  <th>Good</th>
+  <th>Bad</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>counting</strong></td>
+  <td>runs the program step by step and counts every instruction</td>
+  <td><code class="whole">callgrind</code></td>
+  <td>exact, nearly the same numbers in each run</td>
+  <td>the program becomes about 50 times slower, and it counts instructions, not time</td>
+</tr>
+<tr>
+  <td><strong>sampling</strong></td>
+  <td>looks many times per second at which line the program is right now</td>
+  <td><code class="whole">perf</code></td>
+  <td>hardly slows it down, real time</td>
+  <td>only a statistic: it needs a run of some seconds</td>
+</tr>
+</tbody>
+</table>
+<p>You have already seen callgrind, a part of Valgrind. Three things belong to a good measurement:</p>
+<ul>
+<li><strong><code class="whole">-O2</code></strong>, because you want to know about the program that you deliver. Without optimisation, other places are slow.</li>
+<li><strong><code class="whole">-g</code></strong>, so that the tool knows the names and the lines.</li>
+<li><strong><code class="whole">-fno-inline</code></strong> only for looking. Otherwise GCC puts small functions into their callers, and they disappear from the list. This changes the program a little. So use it for finding the place, and not for the final measurement of the time.</li>
+</ul>
+<p><code class="whole">--callgrind-out-file</code> is the name of the file for the result, and <code class="whole">callgrind_annotate</code> turns it into a readable list. The first column is the number of instructions, and <code class="whole">PROGRAM TOTALS</code> is everything together. callgrind can also show the count for each single line of the source:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ callgrind_annotate --auto=yes before.out | grep -E &#x27;end\+\+|\*end !=&#x27; | cut -c 1-60</kbd>
+32,557,210 (54.57%)      while (*end != &#x27;\0&#x27;) {
+16,276,605 (27.28%)          end++;
+    16,890 ( 0.03%)          end++;</samp></pre></figure>
+<p>Nearly everything is in the two lines of the loop that looks for the end. (The third line, with only 16,890, is the <code class="whole">end++</code> in the loop that copies.) For large programs, <code class="whole">kcachegrind</code> shows the same data as a picture.</p>
+<p>The second one, <code class="whole">perf</code>, belongs to Linux. The first command runs the program and collects the samples, also with the callers of each function (<code class="whole">-g</code>). The second one shows a list of the functions, like the one above, but with the share of the <em>time</em>:</p>
+
+<figure class="term"><figcaption>Terminal <span class="flag flag-bad">NOT TESTED: perf needs a counter in the processor and a fitting package for the kernel. Neither was available under WSL</span></figcaption><pre tabindex="0"><samp><kbd>$ perf record -g ./station</kbd>
+<kbd>$ perf report</kbd></samp></pre></figure>
+<p>An older tool is <code class="whole">gprof</code>: build with <code class="whole">-pg</code>, run the program, and <code class="whole">gprof ./station gmon.out</code> shows a table. For our short program, it shows only zeros: it looks a hundred times per second, and the whole program needs only a few milliseconds.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Without any tool</span></p><p>If a program is <em>really</em> slow, start it in GDB, and press Ctrl+C at any moment. <code class="whole">bt</code> shows where it is. Do this five times. If it is in the same function four times, you have found it. This is a profiler with five samples, and mostly, it is enough.</p>
+</section>
+
+<h2 id="what-can-it-gain-at-most">What can it gain at most?</h2>
+<p>Before you invest a day, calculate. Suppose a part takes 14 percent of the time. (For <code class="whole">make_smooth</code>, it was 14 percent of the instructions. For a rough calculation, this is good enough.) You make it ten times faster. What is gained?</p>
+<p>Of 100 ms, 86 stay as they are. The 14 become 1.4. Together: 87.4 ms. After all this work, the program needs 87 percent of the old time. And even if this part took <em>no time at all</em>, 86 ms would be left.</p>
+<p>This is <strong>Amdahl's law</strong>, named after Gene Amdahl, who described it in 1967: the part that you do <em>not</em> improve sets the limit. As a formula, with p for the share of the part (here 0.14) and f for how many times faster it becomes (here 10):</p>
+<p>new time = (1 - p) + p / f, if the old time is 1</p>
+<p>The <strong>speedup</strong> is the old time divided by the new one, so 1 / new time. Here it is 1 / 0.874 = 1.14.</p>
+<table>
+<thead>
+<tr>
+  <th>Share p</th>
+  <th>2 times faster</th>
+  <th>10 times faster</th>
+  <th>infinitely fast</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>82 % (<code class="whole">append</code>)</td>
+  <td>1.7</td>
+  <td>3.8</td>
+  <td>5.6</td>
+</tr>
+<tr>
+  <td>14 % (<code class="whole">make_smooth</code>)</td>
+  <td>1.08</td>
+  <td>1.14</td>
+  <td>1.16</td>
+</tr>
+<tr>
+  <td>1 %</td>
+  <td>1.005</td>
+  <td>1.009</td>
+  <td>1.01</td>
+</tr>
+</tbody>
+</table>
+<p>That is why one starts at the top of the list, and why one can stop early.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function takes 5 percent of the time. A colleague spends a week on it, and it is now 100 times faster. How much faster is the program?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>About 100 times</span><span class="fb" hidden>Only this one part is.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>About 5 times</span><span class="fb" hidden>95 percent have not changed.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>About 1.05 times</span><span class="fb" hidden>Yes. Even if it took no time at all, 95 percent would be left.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The part that you do not improve sets the limit.</p></details></fieldset>
+
+<h2 id="the-ladder-of-improvements">The ladder of improvements</h2>
+<p>You have found the place. What do you do there? Try these steps from top to bottom. The upper ones gain most, and often even make the program simpler.</p>
+<ol>
+<li><strong>Do not do it at all.</strong> Does anybody need this result? In our program, 20,000 smooth values are calculated, but the report shows only every tenth one. The other 18,000 are thrown away.</li>
+<li><strong>Do it less often.</strong> Calculate something once <em>before</em> the loop, and not in every round. Store a result that is needed again.</li>
+<li><strong>Choose a better way.</strong> Another algorithm or another data structure: the remembered end, a <a href="14-07-hash-table.html">hash table</a> in place of a search through everything.</li>
+<li><strong>Go through memory in order.</strong> Neighbours are already in the <a href="07-08-virtual-memory-and-cache.html">cache</a>. An array beats a linked list nearly always.</li>
+<li><strong>Let the compiler do it.</strong> <code class="whole">-O2</code> in place of <code class="whole">-O0</code> is often two or three times faster, for free. After that, <code class="whole">-O3</code> or <code class="whole">-march=native</code>, but measure.</li>
+<li><strong>Only then the small tricks:</strong> fewer divisions, fewer branches, special instructions. They gain 10 or 30 percent, and cost readability.</li>
+</ol>
+<p>Here is step 3 for <code class="whole">make_smooth</code>. At each position, it adds up 100 values. But the next sum differs from the last one in only two values: one is new, and one drops out. So one does not begin again, but takes the old sum with it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">smooth.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> READINGS <span class="t-num">20000</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> WINDOW     <span class="t-num">100</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> readings[READINGS];
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> slow[READINGS];
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> fast[READINGS];
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">smooth_slow</span>(<span class="t-key">int</span> *out)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">int</span> from = i &gt;= WINDOW ? i - WINDOW + <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">        <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        <span class="t-key">for</span> (<span class="t-key">int</span> k = from; k &lt;= i; k++) {
+</span><span class="ln" data-n="19">            sum += readings[k];
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        out[i] = sum / (i - from + <span class="t-num">1</span>);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* The sum moves along: one value comes in, one goes out. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">smooth_fast</span>(<span class="t-key">int</span> *out)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="31">        sum += readings[i];
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (i &gt;= WINDOW) {
+</span><span class="ln" data-n="33">            sum -= readings[i - WINDOW];
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">        out[i] = sum / (i &lt; WINDOW ? i + <span class="t-num">1</span> : WINDOW);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-com">/* The best of 50 runs, in microseconds. */</span>
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">best_us</span>(<span class="t-key">void</span> (*function)(<span class="t-key">int</span> *), <span class="t-key">int</span> *out)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">double</span> best = <span class="t-num">1e9</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; <span class="t-num">50</span>; round++) {
+</span><span class="ln" data-n="45">        <span class="t-key">struct</span> timespec a;
+</span><span class="ln" data-n="46">        <span class="t-key">struct</span> timespec b;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">        <span class="t-fn">timespec_get</span>(&amp;a, TIME_UTC);
+</span><span class="ln" data-n="49">        <span class="t-fn">function</span>(out);
+</span><span class="ln" data-n="50">        <span class="t-fn">timespec_get</span>(&amp;b, TIME_UTC);
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">        <span class="t-key">double</span> needed = (<span class="t-key">double</span>)(b.tv_sec - a.tv_sec) * <span class="t-num">1e6</span>
+</span><span class="ln" data-n="53">                        + (<span class="t-key">double</span>)(b.tv_nsec - a.tv_nsec) / <span class="t-num">1e3</span>;
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        best = needed &lt; best ? needed : best;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READINGS; i++) {
+</span><span class="ln" data-n="63">        readings[i] = <span class="t-num">200</span> + i * <span class="t-num">37</span> % <span class="t-num">50</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    <span class="t-key">double</span> t_slow = <span class="t-fn">best_us</span>(smooth_slow, slow);
+</span><span class="ln" data-n="67">    <span class="t-key">double</span> t_fast = <span class="t-fn">best_us</span>(smooth_fast, fast);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-fn">printf</span>(<span class="t-str">&quot;same result: %s\n&quot;</span>, <span class="t-fn">memcmp</span>(slow, fast, <span class="t-key">sizeof</span> slow) == <span class="t-num">0</span> ? <span class="t-str">&quot;yes&quot;</span> : <span class="t-str">&quot;NO&quot;</span>);
+</span><span class="ln" data-n="70">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.0f us, now %.0f us\n&quot;</span>, t_slow, t_fast);
+</span><span class="ln" data-n="71">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="72">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow smooth.c -o smooth</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow smooth.c -o smooth">Copy</button></div><div class="cmd"><code>./smooth</code><button type="button" class="copy" data-copy="./smooth">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>same result: yes
+1629 us, now 33 us</samp></pre></figure></div></div></div>
+<p>(The programs of this book are recorded without <code class="whole">-O2</code>, so these are not the times of a finished product. But both functions were built in the same way, and here we only want to compare them. On your computer, the numbers will be different.) The first line is as important as the second one. An optimisation that changes the result is a mistake. So keep the slow, simple version in the test, and compare.</p>
+<p>The slow version adds up to 100 values for each position, and the fast one adds one and subtracts one. So you might expect it to be 50 or 100 times faster. How close it comes depends on everything else that happens in each round, such as the division. That is normal. Counting steps tells you which way wins for many values. How much it is, only the measurement tells you.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The sentence that everybody quotes</span></p><p>&quot;Premature optimization is the root of all evil.&quot; (<em>Premature</em> means &quot;too early&quot;.) You will hear this sentence often, mostly from people who do not want to think about speed at all. It comes from Donald Knuth, from an article of 1974.</p>
+<p>But the sentence is only half of the thought. He was speaking of the small gains, in about 97 percent of the program: forget them. And directly after it, he says that one should not miss the chance in the remaining critical 3 percent. A good programmer looks at this part very carefully, but only <em>after</em> it has been found. His advice was that every compiler should show programmers which parts of their programs cost most. For he had seen again and again that their guesses were wrong.</p>
+</section>
+
+<h2 id="on-the-chip">On the chip</h2>
+<p>On a microcontroller, there is no Valgrind, and mostly no clock with nanoseconds. But there are three good ways:</p>
+<p><strong>1. Count cycles.</strong> Every Cortex-M has the timer SysTick, which counts down with the clock of the processor. Read it before and after. (Larger ones also have the register <code class="whole">DWT-&gt;CYCCNT</code>, which counts up.)</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">cycles.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> TICK_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E010</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> TICK_RELOAD  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E014</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> TICK_NOW     (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E018</span>)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> TICK_MASK <span class="t-num">0x00FFFFFFu</span>           <span class="t-com">/* it has 24 bits */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t input = <span class="t-num">100</span>;
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t output;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* 1 + 2 + 3 + ... + input */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> uint32_t <span class="t-fn">with_loop</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">1</span>; i &lt;= input; i++) {
+</span><span class="ln" data-n="20">        sum += i;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> uint32_t <span class="t-fn">with_formula</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    uint32_t n = input;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> n * (n + <span class="t-num">1</span>) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* How many ticks does it take? At most 16 million. (The mask makes the</span>
+</span><span class="ln" data-n="33"><span class="t-com">   subtraction right, also if the timer began again at the top in between.) */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> uint32_t <span class="t-fn">cycles_of</span>(uint32_t (*function)(<span class="t-key">void</span>))
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    uint32_t start = TICK_NOW;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    output = <span class="t-fn">function</span>();
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> (start - TICK_NOW) &amp; TICK_MASK;      <span class="t-com">/* it counts down */</span>
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">static</span> uint32_t <span class="t-fn">nothing</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    TICK_RELOAD = TICK_MASK;
+</span><span class="ln" data-n="50">    TICK_CONTROL = <span class="t-num">5</span>;                           <span class="t-com">/* on, clock of the processor */</span>
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    uint32_t empty = <span class="t-fn">cycles_of</span>(nothing);        <span class="t-com">/* the measuring costs something, too */</span>
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;loop&quot;</span>, <span class="t-fn">cycles_of</span>(with_loop) - empty);
+</span><span class="ln" data-n="55">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;formula&quot;</span>, <span class="t-fn">cycles_of</span>(with_formula) - empty);
+</span><span class="ln" data-n="56">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=gnu17 -mcpu=cortex-m3 -mthumb -O2 -ffreestanding \</kbd>
+<kbd>&gt;     -nostdlib -T placement.ld startup.c say.c cycles.c -lgcc -o cycles.elf</kbd>
+<kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio \</kbd>
+<kbd>&gt;     -semihosting -icount shift=5 -kernel cycles.elf</kbd>
+loop 405
+formula 3</samp></pre></figure>
+<p>Both calculate the sum of the numbers from 1 to 100. Look only at the relation of the two numbers, and not at their size. QEMU does not imitate the real duration of an instruction. With <code class="whole">-icount</code>, each one takes the same time, and the clock of the timer does not fit it exactly. On the real chip, these would be cycles. There, a division takes longer than an addition, and reading from a slow flash also costs time. The method is the same, but only the real hardware knows the real numbers. (<code class="whole">startup.c</code>, <code class="whole">say.c</code> and <code class="whole">placement.ld</code> are the files from <a href="17-03-timers.html">Timers</a>.)</p>
+<p>Two details are worth copying: the measuring itself costs some cycles, so one subtracts an empty run. And input and output are <code class="whole">volatile</code>, so that the compiler does not calculate everything in advance.</p>
+<p><strong>2. A pin and an oscilloscope.</strong> Switch a pin on at the beginning of the function, and off at its end. The width of the pulse is the duration, with all interrupts in between. This hardly costs anything, and you even see how much it <em>varies</em>. (See <a href="19-12-hardware-debugging.html">Hardware debugging</a>.)</p>
+<p><strong>3. Take samples.</strong> Halt the chip a few times with the debugger, and look where it is. Or let a timer interrupt write down the program counter each time. This is again the profiler with samples.</p>
+<p>On a chip, time is often not the only scarce thing. The same rule, measure first, holds for <strong>memory</strong> (<code class="whole">size</code>, the map file, <code class="whole">nm --size-sort</code>) and for <strong>energy</strong>. In a device with a battery, the question is not how fast it calculates, but how long it can <em>sleep</em>. If it calculates for 1 ms and sends by radio for 50 ms, then a faster calculation gains nearly nothing. Sending less often gains nearly everything.</p>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The measurement that measures nothing</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">nothing.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    clock_t start = <span class="t-fn">clock</span>();
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">100000000</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">double</span> x = i * <span class="t-num">0.5</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        (<span class="t-key">void</span>)(x * x);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.0f ms\n&quot;</span>, <span class="t-num">1000.0</span> * (<span class="t-key">double</span>)(<span class="t-fn">clock</span>() - start) / CLOCKS_PER_SEC);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic nothing.c -o nothing</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic nothing.c -o nothing">Copy</button></div><div class="cmd"><code>./nothing</code><button type="button" class="copy" data-copy="./nothing">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output when built with -O2 <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>0 ms</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a hundred million multiplications in 0 ms. (Built with <code class="whole">-O2</code>.)</p>
+<p><strong>Why:</strong> nobody uses the results. So the compiler has removed the whole loop, and it is allowed to do so (<a href="09-02-what-the-optimiser-may-do.html">What the optimiser may do</a>). Many &quot;surprising&quot; comparisons on the internet have this mistake.</p>
+<p><strong>Fixed:</strong> store the result in a <code class="whole">volatile</code> variable, as in <code class="whole">stopwatch.c</code>, or print it.</p>
+<p><strong>How to avoid it:</strong> if a number is too good to be true, look into the assembly with <code class="whole">gcc -O2 -S</code>, or double the work. If the time does not double as well, you are not measuring what you think.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Measured with <code class="whole">-O0</code>.</strong> This is another program than the one that you deliver. Tricks that help there are often done by GCC itself at <code class="whole">-O2</code>.</li>
+<li><strong>Test data that is too small or too tidy.</strong> With 10 values, everything is fast. And a modern processor guesses in advance how an <code class="whole">if</code> will turn out. With sorted data, it guesses nearly always right, and is much faster than with real, mixed data. So take data as in real life.</li>
+<li><strong>Faster, but wrong.</strong> <code class="whole">-Ofast</code> and <code class="whole">-ffast-math</code> allow GCC to break rules for floating-point numbers. Then <code class="whole">isnan</code> may no longer work. Only with a good reason.</li>
+<li><strong>Unreadable for 2 percent.</strong> Write down in the comment what was measured: &quot;table in place of <code class="whole">sin</code>: 340 in place of 2100 cycles, 3 May&quot;. If you cannot give such a number, take the trick out again.</li>
+<li><strong>Only the average.</strong> For a control loop, the <em>worst</em> time counts. One late reaction in an hour is a failure (<a href="19-01-what-real-time-means.html">What real time means</a>).</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Should I write slowly on purpose, and optimise later?</strong> No. Choose a sensible algorithm and a good data structure from the beginning. This costs nothing, and is hard to change later. What you leave for later are the tricks.</p>
+<p><strong>Is C not fast anyway?</strong> C gives you the <em>possibility</em>. You have just seen a C program that wasted 80 percent of its work. A good algorithm in a slow language beats a bad one in C as soon as there is enough data.</p>
+<p><strong>What do I do if all functions take about the same time?</strong> Then there is no quick win. Think about the whole plan: does all this have to happen? At the same time? On this chip? Sometimes, the honest answer is a faster chip for 40 cents more.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="let-the-compiler-learn-from-a-real-run">Let the compiler learn from a real run</h2><span class="tag">Deeper</span></summary><p>GCC guesses which branch is taken more often, and which loop is long. But it can also use a measurement. This is called <strong>profile-guided optimisation</strong>. It has three steps: build with <code class="whole">-fprofile-generate</code>, run the program with typical data, and build again with <code class="whole">-fprofile-use</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -fprofile-generate station.c -lm -o station</kbd>
+<kbd>$ ./station</kbd>
+spread 1.44, report of 16890 characters
+<kbd>$ ls *.gcda</kbd>
+station.gcda
+<kbd>$ gcc -std=c17 -O2 -fprofile-use station.c -lm -o station</kbd>
+<kbd>$ ./station</kbd>
+spread 1.44, report of 16890 characters</samp></pre></figure>
+<p>The file <code class="whole">.gcda</code> contains how often each part was run. In the second build, GCC puts the frequent parts close together, and the rare ones out of the way. Large programs such as compilers, browsers and Python are built like this. They often gain about 10 percent, without one changed line. For our <code class="whole">append</code>, it does not help: it makes the wrong way a little faster, but it does not find a better one.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="why-times-differ-from-run-to-run">Why times differ from run to run</h2><span class="tag">Expert</span></summary><p>Even with nothing else running, the times vary. Some reasons:</p>
+<ul>
+<li><strong>The clock of the processor changes.</strong> It becomes faster for a short time, and slower when it gets warm. So always measure A and B alternately, and not first all A and then all B.</li>
+<li><strong>The addresses change.</strong> With each start, Linux puts the stack and the libraries in another place, for security. So sometimes, two arrays want the same place in the cache and push each other out, and sometimes not. Even a longer environment variable can move the stack, and with it the speed. In 2009, a group around Todd Mytkowicz showed that such chance effects can be larger than the gain that one wanted to prove.</li>
+<li><strong>The first run is slower</strong>, because files and pages of memory have to be fetched. Decide whether you want to know the first or the tenth run.</li>
+</ul>
+<p>For small differences, below about 5 percent, you therefore need many <em>starts</em> of the program, and not only many rounds in one start. Compare the best times of all these starts, and also how far they are apart. Or count instructions, as callgrind does: this number hardly varies, but it does not know about the cache.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/20-06/</code>, and check them from there with
+<code>python3 ../../tools/try.py 20-06 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then do it less often</span></h3><p>This program counts the letters <code class="whole">a</code> in a long text. <code class="whole">length_of</code> does the same as <code class="whole">strlen</code>, but also counts its own steps. What does the program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">long</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">length_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)       <span class="t-com">/* like strlen, but it counts */</span>
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (text[length] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="11">        steps++;
+</span><span class="ln" data-n="12">        length++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> text[<span class="t-num">1001</span>];
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">memset</span>(text, <span class="t-str">&#x27;a&#x27;</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="23">    text[<span class="t-num">1000</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-fn">length_of</span>(text); i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (text[i] == <span class="t-str">&#x27;a&#x27;</span>) {
+</span><span class="ln" data-n="26">            count++;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d letters, %ld steps\n&quot;</span>, count, steps);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 letters, 1001000 steps</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change one or two lines in <code class="whole">main</code>, so that it prints <code class="whole">1000 letters, 1000 steps</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>How often is the condition of a <code class="whole">for</code> loop evaluated? Step 2 of the ladder.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">long</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">length_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)       <span class="t-com">/* like strlen, but it counts */</span>
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (text[length] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="11">        steps++;
+</span><span class="ln" data-n="12">        length++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> text[<span class="t-num">1001</span>];
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">memset</span>(text, <span class="t-str">&#x27;a&#x27;</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="23">    text[<span class="t-num">1000</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    size_t length = <span class="t-fn">length_of</span>(text);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (text[i] == <span class="t-str">&#x27;a&#x27;</span>) {
+</span><span class="ln" data-n="29">            count++;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d letters, %ld steps\n&quot;</span>, count, steps);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 letters, 1000 steps</samp></pre></figure></div></div></div>
+<p>The condition is evaluated 1001 times: for each of the 1000 letters, and once more at the end. With 1000 steps each, this is 1,001,000. For the real <code class="whole">strlen</code>, GCC can sometimes take the call out of the loop by itself, but only if it is certain that the text does not change.</p>
+</details><p>Save your program as <code>my-work/20-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 20-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 20-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="20-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the calculator for Amdahl's law</span></h3><p>Complete <code class="whole">speedup</code>. <code class="whole">share</code> is the part of the time that is improved (0.0 to 1.0), and <code class="whole">factor</code> says how many times faster it becomes. Save the program as <code class="whole">ex2.c</code>. It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">82% of the time,  2 times faster: 1.69
+</span><span class="ln" data-n="2">82% of the time, 10 times faster: 3.82
+</span><span class="ln" data-n="3">14% of the time, 10 times faster: 1.14
+</span><span class="ln" data-n="4">50% of the time,  2 times faster: 1.33
+</span><span class="ln" data-n="5">at most for 82%: 5.56
+</span></code></pre></figure>
+<p>The last line answers: what if the part took no time at all? Complete <code class="whole">limit</code> for it.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">speedup</span>(<span class="t-key">double</span> share, <span class="t-key">double</span> factor)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> share * factor;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">limit</span>(<span class="t-key">double</span> share)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> share;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="18">        <span class="t-key">double</span> share;
+</span><span class="ln" data-n="19">        <span class="t-key">double</span> factor;
+</span><span class="ln" data-n="20">    } cases[] = {{<span class="t-num">0.82</span>, <span class="t-num">2.0</span>}, {<span class="t-num">0.82</span>, <span class="t-num">10.0</span>}, {<span class="t-num">0.14</span>, <span class="t-num">10.0</span>}, {<span class="t-num">0.5</span>, <span class="t-num">2.0</span>}};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%2.0f%% of the time, %2.0f times faster: %.2f\n&quot;</span>, cases[i].share * <span class="t-num">100.0</span>,
+</span><span class="ln" data-n="24">               cases[i].factor, <span class="t-fn">speedup</span>(cases[i].share, cases[i].factor));
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;at most for 82%%: %.2f\n&quot;</span>, <span class="t-fn">limit</span>(<span class="t-num">0.82</span>));
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Take 1.0 as the old time. The new time is what stays, plus the improved part divided by the factor.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">speedup</span>(<span class="t-key">double</span> share, <span class="t-key">double</span> factor)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> new_time = (<span class="t-num">1.0</span> - share) + share / factor;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> <span class="t-num">1.0</span> / new_time;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">limit</span>(<span class="t-key">double</span> share)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">1.0</span> / (<span class="t-num">1.0</span> - share);
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="18">        <span class="t-key">double</span> share;
+</span><span class="ln" data-n="19">        <span class="t-key">double</span> factor;
+</span><span class="ln" data-n="20">    } cases[] = {{<span class="t-num">0.82</span>, <span class="t-num">2.0</span>}, {<span class="t-num">0.82</span>, <span class="t-num">10.0</span>}, {<span class="t-num">0.14</span>, <span class="t-num">10.0</span>}, {<span class="t-num">0.5</span>, <span class="t-num">2.0</span>}};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%2.0f%% of the time, %2.0f times faster: %.2f\n&quot;</span>, cases[i].share * <span class="t-num">100.0</span>,
+</span><span class="ln" data-n="24">               cases[i].factor, <span class="t-fn">speedup</span>(cases[i].share, cases[i].factor));
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;at most for 82%%: %.2f\n&quot;</span>, <span class="t-fn">limit</span>(<span class="t-num">0.82</span>));
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>82% of the time,  2 times faster: 1.69
+82% of the time, 10 times faster: 3.82
+14% of the time, 10 times faster: 1.14
+50% of the time,  2 times faster: 1.33
+at most for 82%: 5.56</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/20-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 20-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 20-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="20-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Faster, but wrong</span></h3><p>A colleague has made <code class="whole">is_prime</code> faster. It needs far fewer steps, but the number of primes is wrong. It should find as many as the slow one. Repair <code class="whole">fast_is_prime</code>, without testing more divisors than necessary. Save the program as <code class="whole">ex3.c</code>. It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">slow: 1229 primes, 5775222 steps
+</span><span class="ln" data-n="2">fast: 1229 primes, 55958 steps
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">long</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">slow_is_prime</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (n &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> d = <span class="t-num">2</span>; d &lt; n; d++) {
+</span><span class="ln" data-n="12">        steps++;
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (n % d == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* Even numbers at once, then only odd divisors up to the root. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fast_is_prime</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (n % <span class="t-num">2</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> d = <span class="t-num">3</span>; d * d &lt; n; d += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="27">        steps++;
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (n % d == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">bool</span> (*is_prime)(<span class="t-key">int</span>))
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> primes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">0</span>; n &lt; <span class="t-num">10000</span>; n++) {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (<span class="t-fn">is_prime</span>(n)) {
+</span><span class="ln" data-n="42">            primes++;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d primes, %ld steps\n&quot;</span>, name, primes, steps);
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-fn">count</span>(<span class="t-str">&quot;slow&quot;</span>, slow_is_prime);
+</span><span class="ln" data-n="51">    <span class="t-fn">count</span>(<span class="t-str">&quot;fast&quot;</span>, fast_is_prime);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Compare both functions for small numbers: 0, 1, 2, 3, 9, 25. Where do they differ?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>There are three mistakes: 1 is not a prime, 2 is one, and 9 = 3 × 3 is not.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">long</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">slow_is_prime</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (n &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> d = <span class="t-num">2</span>; d &lt; n; d++) {
+</span><span class="ln" data-n="12">        steps++;
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (n % d == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* Even numbers at once, then only odd divisors up to the root. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fast_is_prime</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (n &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (n % <span class="t-num">2</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> n == <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> d = <span class="t-num">3</span>; d * d &lt;= n; d += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="30">        steps++;
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (n % d == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">bool</span> (*is_prime)(<span class="t-key">int</span>))
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> primes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">0</span>; n &lt; <span class="t-num">10000</span>; n++) {
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (<span class="t-fn">is_prime</span>(n)) {
+</span><span class="ln" data-n="45">            primes++;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d primes, %ld steps\n&quot;</span>, name, primes, steps);
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-fn">count</span>(<span class="t-str">&quot;slow&quot;</span>, slow_is_prime);
+</span><span class="ln" data-n="54">    <span class="t-fn">count</span>(<span class="t-str">&quot;fast&quot;</span>, fast_is_prime);
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>slow: 1229 primes, 5775222 steps
+fast: 1229 primes, 55958 steps</samp></pre></figure></div></div></div>
+<p>The slow version was worth its weight in gold here: without it, nobody would have known that 1229 is right.</p>
+</details><p>Save your program as <code>my-work/20-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 20-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 20-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="20-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a small profiler for your own programs, <code class="whole">ex4.c</code>. In it, parts of a program have names, and it adds up how much time was spent in each part. The time is played, so that the output is always the same: <code class="whole">static long now;</code>, and the &quot;work&quot; is a function <code class="whole">work(long ticks)</code> that only adds to <code class="whole">now</code>.</p>
+<ul>
+<li><code class="whole">profile_enter(&quot;name&quot;)</code> starts a part, and <code class="whole">profile_leave()</code> ends the last one that was started. Parts can be inside each other, up to 8 deep. If the same name comes again, its time is added to the old one.</li>
+<li>The time counts only for the <em>innermost</em> part that is open.</li>
+<li><code class="whole">profile_print()</code> prints all parts, the most expensive first (with equal times, the one that was entered first), with the time, and the percentage of the sum of all times. There are at most 10 different names.</li>
+</ul>
+<p><code class="whole">main</code> runs this: enter <code class="whole">read</code>, work 10, leave. Then three times: enter <code class="whole">calculate</code>, work 5, enter <code class="whole">root</code>, work 20, leave, work 5, leave. Then enter <code class="whole">print</code>, work 10, leave. The output:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">root           60  54%
+</span><span class="ln" data-n="2">calculate      30  27%
+</span><span class="ln" data-n="3">read           10   9%
+</span><span class="ln" data-n="4">print          10   9%
+</span></code></pre></figure>
+<p>The format is <code class="whole">&quot;%-10s%7ld%4ld%%\n&quot;</code>. The percentages are whole numbers, and are cut off.</p>
+
+<details class="hint"><summary>Hint</summary><p>Remember <code class="whole">last</code>, the moment of the last change. With each <code class="whole">enter</code> and <code class="whole">leave</code>, the time since <code class="whole">last</code> belongs to the place that was open until now.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A stack of indexes says which place is open. For the output, sort a copy, or look for the largest that has not been printed yet, again and again.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MAX_PLACES <span class="t-num">10</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> MAX_DEPTH   <span class="t-num">8</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> place {
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> time;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> is_printed;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> place places[MAX_PLACES];
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> place_count;
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> open[MAX_DEPTH];     <span class="t-com">/* indexes in places */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> depth;
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">long</span> last;               <span class="t-com">/* the last change */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">long</span> now;                <span class="t-com">/* the played time */</span>
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(<span class="t-key">long</span> ticks)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    now += ticks;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-com">/* The time since the last change belongs to the innermost open place. */</span>
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">account</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (depth &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        places[open[depth - <span class="t-num">1</span>]].time += now - last;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    last = now;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find_or_add</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; place_count; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(places[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">assert</span>(place_count &lt; MAX_PLACES);
+</span><span class="ln" data-n="44">    places[place_count] = (<span class="t-key">struct</span> place){.name = name};
+</span><span class="ln" data-n="45">    place_count++;
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> place_count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">profile_enter</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-fn">assert</span>(depth &lt; MAX_DEPTH);
+</span><span class="ln" data-n="52">    <span class="t-fn">account</span>();
+</span><span class="ln" data-n="53">    open[depth] = <span class="t-fn">find_or_add</span>(name);
+</span><span class="ln" data-n="54">    depth++;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">profile_leave</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-fn">assert</span>(depth &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="60">    <span class="t-fn">account</span>();
+</span><span class="ln" data-n="61">    depth--;
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">profile_print</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; place_count; i++) {
+</span><span class="ln" data-n="69">        total += places[i].time;
+</span><span class="ln" data-n="70">        places[i].is_printed = <span class="t-key">false</span>;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">for</span> (<span class="t-key">int</span> line = <span class="t-num">0</span>; line &lt; place_count; line++) {
+</span><span class="ln" data-n="73">        <span class="t-key">struct</span> place *best = NULL;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; place_count; i++) {
+</span><span class="ln" data-n="76">            <span class="t-key">if</span> (!places[i].is_printed &amp;&amp; (best == NULL || places[i].time &gt; best-&gt;time)) {
+</span><span class="ln" data-n="77">                best = &amp;places[i];
+</span><span class="ln" data-n="78">            }
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">        best-&gt;is_printed = <span class="t-key">true</span>;
+</span><span class="ln" data-n="81">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-10s%7ld%4ld%%\n&quot;</span>, best-&gt;name, best-&gt;time,
+</span><span class="ln" data-n="82">               total &gt; <span class="t-num">0</span> ? best-&gt;time * <span class="t-num">100</span> / total : <span class="t-num">0</span>);
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">}
+</span><span class="ln" data-n="85"> 
+</span><span class="ln" data-n="86"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="87">{
+</span><span class="ln" data-n="88">    <span class="t-fn">profile_enter</span>(<span class="t-str">&quot;read&quot;</span>);
+</span><span class="ln" data-n="89">    <span class="t-fn">work</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="90">    <span class="t-fn">profile_leave</span>();
+</span><span class="ln" data-n="91">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="92">        <span class="t-fn">profile_enter</span>(<span class="t-str">&quot;calculate&quot;</span>);
+</span><span class="ln" data-n="93">        <span class="t-fn">work</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="94">        <span class="t-fn">profile_enter</span>(<span class="t-str">&quot;root&quot;</span>);
+</span><span class="ln" data-n="95">        <span class="t-fn">work</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="96">        <span class="t-fn">profile_leave</span>();
+</span><span class="ln" data-n="97">        <span class="t-fn">work</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="98">        <span class="t-fn">profile_leave</span>();
+</span><span class="ln" data-n="99">    }
+</span><span class="ln" data-n="100">    <span class="t-fn">profile_enter</span>(<span class="t-str">&quot;print&quot;</span>);
+</span><span class="ln" data-n="101">    <span class="t-fn">work</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="102">    <span class="t-fn">profile_leave</span>();
+</span><span class="ln" data-n="103">    <span class="t-fn">profile_print</span>();
+</span><span class="ln" data-n="104">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="105">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>root           60  54%
+calculate      30  27%
+read           10   9%
+print          10   9%</samp></pre></figure></div></div></div>
+<p>If you replace <code class="whole">now</code> by a real clock or by the cycle counter of a chip, you can really use it.</p>
+</details><p>Save your program as <code>my-work/20-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 20-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 20-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="20-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Remember what was calculated</span></h3><p>How many ways are there to climb a staircase with <code class="whole">n</code> steps, if you can take 1, 2 or 3 steps at a time? For n &gt; 3, the answer is ways(n - 1) + ways(n - 2) + ways(n - 3). For 1, 2 and 3 steps, there are 1, 2 and 4 ways.</p>
+<ol>
+<li>Write <code class="whole">slow_ways</code> with recursion, directly from this rule.</li>
+<li>Write <code class="whole">fast_ways</code>, also with recursion, which stores each result in a table and uses it if it is already there.</li>
+<li>Count the calls of each. Print the result, the calls of the slow one, and after &quot;now&quot; the calls of the fast one, for 5, 20 and 30 steps. Then calculate only with the fast one for 60 steps. Save the program as <code class="whole">ex5.c</code>:</li>
+</ol>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"> 5: 13 ways, 7 calls, now 7
+</span><span class="ln" data-n="2">20: 121415 ways, 69748 calls, now 52
+</span><span class="ln" data-n="3">30: 53798080 ways, 30905041 calls, now 82
+</span><span class="ln" data-n="4">60: 4680045560037375 ways, now 172 calls
+</span></code></pre></figure>
+<p>(The numbers of calls depend on how you write it. Count at the beginning of each function, and let 1, 2 and 3 return at once, without the table.)</p>
+
+<details class="hint"><summary>Hint</summary><p>The table stands outside of the functions: <code>static long long known[MAX_STEPS + 1];</code>. 0 means &quot;not known yet&quot;.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Empty the table before each measurement, with <code class="whole">memset</code>. Otherwise, the second run finds everything already there.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> MAX_STEPS <span class="t-num">60</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">long</span> calls;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> known[MAX_STEPS + <span class="t-num">1</span>];      <span class="t-com">/* 0: not known yet */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> <span class="t-fn">slow_ways</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    calls++;
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (n &lt;= <span class="t-num">2</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> n;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (n == <span class="t-num">3</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">4</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-fn">slow_ways</span>(n - <span class="t-num">1</span>) + <span class="t-fn">slow_ways</span>(n - <span class="t-num">2</span>) + <span class="t-fn">slow_ways</span>(n - <span class="t-num">3</span>);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> <span class="t-fn">fast_ways</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    calls++;
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (n &lt;= <span class="t-num">2</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> n;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (n == <span class="t-num">3</span>) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-num">4</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (known[n] == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        known[n] = <span class="t-fn">fast_ways</span>(n - <span class="t-num">1</span>) + <span class="t-fn">fast_ways</span>(n - <span class="t-num">2</span>) + <span class="t-fn">fast_ways</span>(n - <span class="t-num">3</span>);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> known[n];
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">int</span> steps[] = {<span class="t-num">5</span>, <span class="t-num">20</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="41">        calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">long</span> <span class="t-key">long</span> ways = <span class="t-fn">slow_ways</span>(steps[i]);
+</span><span class="ln" data-n="44">        <span class="t-key">long</span> slow_calls = calls;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">        <span class="t-fn">memset</span>(known, <span class="t-num">0</span>, <span class="t-key">sizeof</span> known);
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (<span class="t-fn">fast_ways</span>(steps[i]) != ways) {
+</span><span class="ln" data-n="49">            <span class="t-fn">printf</span>(<span class="t-str">&quot;DIFFERENT\n&quot;</span>);
+</span><span class="ln" data-n="50">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%2d: %lld ways, %ld calls, now %ld\n&quot;</span>, steps[i], ways, slow_calls, calls);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    <span class="t-fn">memset</span>(known, <span class="t-num">0</span>, <span class="t-key">sizeof</span> known);
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-key">long</span> <span class="t-key">long</span> ways = <span class="t-fn">fast_ways</span>(<span class="t-num">60</span>);
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-fn">printf</span>(<span class="t-str">&quot;60: %lld ways, now %ld calls\n&quot;</span>, ways, calls);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp> 5: 13 ways, 7 calls, now 7
+20: 121415 ways, 69748 calls, now 52
+30: 53798080 ways, 30905041 calls, now 82
+60: 4680045560037375 ways, now 172 calls</samp></pre></figure></div></div></div>
+<p>For 60 steps, the slow version would need nearly 3 thousand million million calls. At a thousand million calls per second, this takes about a month. The fast one needs 172. This way of remembering results is called <em>memoisation</em>. It is step 2 of the ladder: do not do the same thing twice.</p>
+</details><p>Save your program as <code>my-work/20-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 20-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 20-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="20-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your program is too slow. What do you do first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Rewrite the inner loop in assembly</span><span class="fb" hidden>Perhaps it takes one percent of the time.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Measure where the time goes</span><span class="fb" hidden>Yes. Your guess is probably wrong, like that of everybody else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Switch on <code class="whole">-O3</code></span><span class="fb" hidden>This is quickly tried, but it did not find the walk to the end of the text.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In <code class="whole">station.c</code>, the harmless function took more than 80 percent.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one take the smallest of many times, and not the average?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Disturbances by other programs only ever make it slower</span><span class="fb" hidden>Yes. The smallest one is closest to the truth.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because it looks better in the report</span><span class="fb" hidden>It should be true, and not look good.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The average cannot be calculated</span><span class="fb" hidden>It can, but it contains all disturbances.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For a control loop, on the other hand, the largest one is the interesting one.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which improvement should you try first at the expensive place?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Replace divisions by shifts</span><span class="fb" hidden>This is the lowest step of the ladder.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>A larger cache</span><span class="fb" hidden>You cannot program one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Ask whether the work is necessary at all, or so often</span><span class="fb" hidden>Yes. What you do not do costs nothing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>From top to bottom: not at all, less often, better way, memory, compiler, tricks.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A loop with a hundred million rounds needs 0 ms. What has happened?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The computer is very fast</span><span class="fb" hidden>At 5 thousand million instructions per second, this would still be 20 ms.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The compiler has removed it, because nobody uses the result</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">clock</code> is broken</span><span class="fb" hidden>It is right: nothing was done.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If the time does not grow with the work, you are measuring something else.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What can callgrind <em>not</em> tell you?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Which function carries out the most instructions</span><span class="fb" hidden>This is exactly what it shows.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Which line is expensive</span><span class="fb" hidden>With <code class="whole">-g</code>, it shows this, too.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>How many milliseconds the program really takes on your processor</span><span class="fb" hidden>Yes. It counts instructions. Not all of them take the same time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For real time, use a stopwatch or <code class="whole">perf</code>.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Measure first. Set a goal in numbers, change one thing, check the result, measure again, and stop when it is enough.</li>
+<li>Measure the program that you deliver, with <code class="whole">-O2</code>, many times, and take the smallest value.</li>
+<li>A profiler shows the expensive place. It is mostly not where you think.</li>
+<li>Amdahl: what you do not improve sets the limit.</li>
+<li>The ladder: not at all, less often, a better way, memory in order, the compiler, and only then tricks.</li>
+<li>On the chip: count cycles, watch a pin, take samples. Memory and energy count, too.</li>
+<li>Keep the slow version in the test.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>time of the whole program</td>
+  <td><code class="whole">time ./program</code></td>
+</tr>
+<tr>
+  <td>instructions per function</td>
+  <td><code>valgrind --tool=callgrind ./program</code></td>
+</tr>
+<tr>
+  <td>show the result</td>
+  <td><code>callgrind_annotate callgrind.out.*</code></td>
+</tr>
+<tr>
+  <td>samples in real time</td>
+  <td><code class="whole">perf record -g ./program</code>, then <code class="whole">perf report</code></td>
+</tr>
+<tr>
+  <td>cycles on a Cortex-M</td>
+  <td>SysTick, or <code class="whole">DWT-&gt;CYCCNT</code></td>
+</tr>
+<tr>
+  <td>keep a result alive</td>
+  <td>a <code class="whole">volatile</code> variable</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now improve your own program. But in most jobs, you will not begin with your own one. On the first day, somebody shows you 200,000 lines that others have written. The next chapter is about how to find your way in them.</p>
+
+<label class="tick read"><input type="checkbox" data-read="20-06-profiling-and-optimising"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="20-05-automatic-testing.html"><small>Previous</small>Automatic testing</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

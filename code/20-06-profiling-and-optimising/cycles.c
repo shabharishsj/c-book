@@ -8,30 +8,29 @@
 
 #define TICK_MASK 0x00FFFFFFu           /* it has 24 bits */
 
-static volatile uint32_t input = 1000;
+static volatile uint32_t input = 100;
 static volatile uint32_t output;
 
-static uint32_t with_division(void)
+/* 1 + 2 + 3 + ... + input */
+static uint32_t with_loop(void)
 {
     uint32_t sum = 0;
 
-    for (uint32_t i = 0; i < 100; i++) {
-        sum += input / 10u;
+    for (uint32_t i = 1; i <= input; i++) {
+        sum += i;
     }
     return sum;
 }
 
-static uint32_t with_shift(void)
+static uint32_t with_formula(void)
 {
-    uint32_t sum = 0;
+    uint32_t n = input;
 
-    for (uint32_t i = 0; i < 100; i++) {
-        sum += input >> 3;
-    }
-    return sum;
+    return n * (n + 1) / 2;
 }
 
-/* How many cycles does it take? At most 16 million. */
+/* How many ticks does it take? At most 16 million. (The mask makes the
+   subtraction right, also if the timer began again at the top in between.) */
 static uint32_t cycles_of(uint32_t (*function)(void))
 {
     uint32_t start = TICK_NOW;
@@ -52,6 +51,6 @@ int main(void)
 
     uint32_t empty = cycles_of(nothing);        /* the measuring costs something, too */
 
-    say_number("division", cycles_of(with_division) - empty);
-    say_number("shift", cycles_of(with_shift) - empty);
+    say_number("loop", cycles_of(with_loop) - empty);
+    say_number("formula", cycles_of(with_formula) - empty);
 }

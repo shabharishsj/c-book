@@ -883,8 +883,8 @@ Before finishing a chapter, check its text against its lines here and update the
 20-04 | reviewed | fakes, stubs and mocks
 20-05 | reviewed | hardware-in-the-loop testing
 20-05 | reviewed | CI
-20-06 | todo | profiling and optimisation
-20-06 | todo | measure first
+20-06 | reviewed | profiling and optimisation
+20-06 | reviewed | measure first
 20-07 | todo | reading other people's code
 20-07 | todo | a map-first method
 20-08 | todo | what to learn next
