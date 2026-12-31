@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polling, interrupts or DMA? - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-05" data-slug="18-05-polling-interrupts-or-dma">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Polling, interrupts or DMA?</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-05</p>
+<h1>Polling, interrupts or DMA?</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>In 1996, two engineers, Jeffrey Mogul and K. K. Ramakrishnan, described a strange behaviour of network computers. These machines received packets of data at one end, and passed them on at the other. If more packets came, the machine passed on more. That is what one expects. But from a certain amount on, it passed on <em>fewer</em> the more arrived. And at some point, it did not pass on anything at all, although it was working at full speed.</p>
+<p>What was it working on? On interrupts. It went like this:</p>
+<ol>
+<li>Each packet that arrived reported an interrupt. The handler took the packet, and put it into a queue.</li>
+<li>The program that passed the packets on ran only when no interrupt was waiting.</li>
+<li>With more and more packets, the handlers needed more and more of the time. Less was left for passing on.</li>
+<li>In the end, the next interrupt came before the last handler was finished. The queue was full, new packets were thrown away, and the program that would have emptied the queue never got its turn.</li>
+</ol>
+<p>They called this <em>receive livelock</em>. The computer is not standing still, it is even very busy. But nothing gets done.</p>
+<p>This program calculates it for a small machine. A handler needs 20 microseconds per packet, and passing it on 30:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">livelock.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { TIME = <span class="t-num">1000</span>, HANDLER = <span class="t-num">20</span>, WORK = <span class="t-num">30</span> };         <span class="t-com">/* microseconds */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> arriving = <span class="t-num">10</span>; arriving &lt;= <span class="t-num">50</span>; arriving += <span class="t-num">10</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">int</span> left = TIME - arriving * HANDLER;           <span class="t-com">/* handlers come first */</span>
+</span><span class="ln" data-n="9">        <span class="t-key">int</span> possible = left / WORK;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d arrive per millisecond, %d passed on\n&quot;</span>, arriving,
+</span><span class="ln" data-n="12">               possible &lt; arriving ? possible : arriving);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic livelock.c -o livelock</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic livelock.c -o livelock">Copy</button></div><div class="cmd"><code>./livelock</code><button type="button" class="copy" data-copy="./livelock">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 arrive per millisecond, 10 passed on
+20 arrive per millisecond, 20 passed on
+30 arrive per millisecond, 13 passed on
+40 arrive per millisecond, 6 passed on
+50 arrive per millisecond, 0 passed on</samp></pre></figure></details></section></div></div></div>
+<p>So an interrupt is not always the better choice, only because it is more modern. There are three ways to get data into a program. In this chapter, you learn how to choose, with numbers. And then we build the frame around it, in which most small devices live: one loop, and a clock.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Compare polling, interrupts and DMA by their cost</li>
+<li>Calculate how much of the core each way needs</li>
+<li>Write a main loop in which no job holds up the others</li>
+<li>Use one clock for all times, without the usual mistakes</li>
+<li>Say when such a loop is no longer enough</li>
+</ul>
+</section>
+
+<h2 id="three-ways-three-prices">Three ways, three prices</h2>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Post for the office</span></p><p><strong>Polling:</strong> you go to the letter box yourself, whenever you have a moment. This is cheap if you pass it anyway. But nobody tells you how long a letter has been lying there.</p>
+<p><strong>Interrupt:</strong> the postman rings at your door for each letter. You know about it at once. But with 500 letters a day, you do nothing except open the door.</p>
+<p><strong>DMA:</strong> the postman has a key, and puts everything onto your desk. He rings only once, when the tray is full. You have to prepare the tray for him, and for a single letter, this is not worth the trouble.</p>
+<p><strong>Where this breaks down:</strong> a letter waits for as long as you like. In a device, the letter box often has room for only one letter, and the next one destroys the one before.</p>
+</section>
+<p>What does each way cost? These numbers are typical for a small chip. Yours will be a little different, but not by a factor of ten:</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Cost</th>
+  <th>When it comes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>polling</td>
+  <td>about 10 cycles per <em>look</em>, also if there is nothing</td>
+  <td>at the next look</td>
+</tr>
+<tr>
+  <td>interrupt</td>
+  <td>about 60 cycles per <em>event</em>: save, handler, restore</td>
+  <td>after a few microseconds</td>
+</tr>
+<tr>
+  <td>DMA</td>
+  <td>about 300 cycles per <em>block</em>: set up, one interrupt at the end</td>
+  <td>when the block is full</td>
+</tr>
+</tbody>
+</table>
+<p>With a clock of 25 MHz, this program calculates how much of the core is used up. For polling, it looks twice as often as events come, so that none is lost. A DMA block has 64 values:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">costs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { CLOCK = <span class="t-num">25000000</span>, LOOK = <span class="t-num">10</span>, INTERRUPT = <span class="t-num">60</span>, BLOCK_COST = <span class="t-num">300</span>, BLOCK = <span class="t-num">64</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> source {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> per_second;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">percent</span>(<span class="t-key">double</span> cycles_per_second)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> cycles_per_second / CLOCK * <span class="t-num">100</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> source sources[] = {
+</span><span class="ln" data-n="18">        {<span class="t-str">&quot;button&quot;</span>, <span class="t-num">10</span>}, {<span class="t-str">&quot;serial port 115200&quot;</span>, <span class="t-num">11520</span>}, {<span class="t-str">&quot;sound 48 kHz&quot;</span>, <span class="t-num">48000</span>},
+</span><span class="ln" data-n="19">        {<span class="t-str">&quot;display over SPI&quot;</span>, <span class="t-num">1250000</span>}
+</span><span class="ln" data-n="20">    };
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-20s %8s %10s %8s\n&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;polling&quot;</span>, <span class="t-str">&quot;interrupt&quot;</span>, <span class="t-str">&quot;DMA&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> sources / <span class="t-key">sizeof</span> sources[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="24">        <span class="t-key">double</span> n = sources[i].per_second;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-20s %7.2f%% %9.2f%% %7.2f%%\n&quot;</span>, sources[i].name, <span class="t-fn">percent</span>(<span class="t-num">2</span> * n * LOOK),
+</span><span class="ln" data-n="27">               <span class="t-fn">percent</span>(n * INTERRUPT), <span class="t-fn">percent</span>(n / BLOCK * BLOCK_COST));
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic costs.c -o costs</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic costs.c -o costs">Copy</button></div><div class="cmd"><code>./costs</code><button type="button" class="copy" data-copy="./costs">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>                      polling  interrupt      DMA
+button                  0.00%      0.00%    0.00%
+serial port 115200      0.92%      2.76%    0.22%
+sound 48 kHz            3.84%     11.52%    0.90%
+display over SPI      100.00%    300.00%   23.44%</samp></pre></figure></div></div></div>
+<p>What to notice:</p>
+<ul>
+<li>For the button, it does not matter at all. All three are nearly nothing. So take the simplest one: polling.</li>
+<li>With the serial port, polling looks cheapest. But this counts only if you really look 23,000 times per second, so every 43 microseconds. No main loop that also draws a display can promise that. So here, the interrupt is better: it costs 3 percent, and in return nobody has to hurry.</li>
+<li>With sound, 12 percent for interrupts is already painful. DMA needs less than 1.</li>
+<li>With the display, an interrupt for each byte needs three times as much time as there is. Only DMA is possible, or polling with a core that does nothing else in the meantime.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="May it wait for one round of the main loop? If yes: polling. If no: do more than a few thousand come per second? If no: interrupt. If yes: are they blocks? If yes: DMA. If no: interrupt with a queue, or a faster chip."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>May it wait for one round of the loop?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>polling</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>More than about 20,000 per second?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>interrupt</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Many values in a row?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>DMA</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>timer hardware, or a faster chip</span></span></div></div></div></figure>
+
+<h3 id="the-mixture">The mixture</h3>
+<p>And the solution of the two engineers? They mixed the ways. The <em>first</em> packet reports with an interrupt. Its handler switches this interrupt off, and only says &quot;there is something to do&quot;. The program then fetches packets by polling until none are left, but at most a fixed number, so that others get their turn. Only then is the interrupt switched on again. Under low load, one has the short reaction of an interrupt. Under high load, there is no interrupt at all any more. Linux still receives network packets in this way today, under the name NAPI.</p>
+<p>On a small chip, you have the same if a DMA collects the characters of a serial port, and one interrupt reports the pause at the end of the message. You know this from <a href="17-13-dma.html">DMA</a>.</p>
+
+<h2 id="one-loop-for-everything">One loop for everything</h2>
+<p>Whatever way the data come in, somebody has to work with them. In small devices, this is a single endless loop in <code class="whole">main</code>. It is called the <strong>super loop</strong>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">board_start</span>();
+</span><span class="ln" data-n="2"><span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="3">    <span class="t-fn">read_commands</span>();
+</span><span class="ln" data-n="4">    <span class="t-fn">measure</span>();
+</span><span class="ln" data-n="5">    <span class="t-fn">control</span>();
+</span><span class="ln" data-n="6">    <span class="t-fn">draw_display</span>();
+</span><span class="ln" data-n="7">    <span class="t-fn">board_sleep</span>();
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+<p>There is no operating system, and nothing runs at the same time, except for the interrupt handlers. This has a great advantage: two functions of the loop never interrupt each other. So between them, there are no races, and no locks. Millions of devices work in this way.</p>
+<p>It works well as long as one rule is kept: <strong>nobody waits.</strong> Each function looks at whether it has something to do, does it quickly, and returns. The longest time for one complete round is the time that a command, a button or an alarm has to wait in the worst case.</p>
+<p>Your thermostat has been built in this way since Part 16. <code class="whole">app_round</code> asks four questions, and does one small piece of work for each.</p>
+
+<h3 id="a-table-of-jobs">A table of jobs</h3>
+<p>With many jobs, the questions &quot;is it due?&quot; are always the same. So we write them only once, and put the jobs into a table:</p>
+
+<figure class="code"><figcaption><span class="file">jobs.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> JOBS_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> JOBS_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="8">    <span class="t-key">void</span> (*run)(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9">    uint32_t period;                    <span class="t-com">/* in ms */</span>
+</span><span class="ln" data-n="10">    uint32_t last;                      <span class="t-com">/* when it was due for the last time */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Runs every job that is due, once. Returns how many. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">jobs_round</span>(<span class="t-key">struct</span> job *jobs, size_t count, uint32_t now);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">jobs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;jobs.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">jobs_round</span>(<span class="t-key">struct</span> job *jobs, size_t count, uint32_t now)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> runs = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">struct</span> job *j = &amp;jobs[i];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (now - j-&gt;last &lt; j-&gt;period) {
+</span><span class="ln" data-n="11">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">        j-&gt;last += j-&gt;period;
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (now - j-&gt;last &gt;= j-&gt;period) {
+</span><span class="ln" data-n="15">            j-&gt;last = now;              <span class="t-com">/* far behind: do not catch up */</span>
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">        j-&gt;<span class="t-fn">run</span>();
+</span><span class="ln" data-n="18">        runs++;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> runs;
+</span><span class="ln" data-n="21">}
+</span></code></pre></figure>
+<p><code class="whole">j-&gt;last += j-&gt;period</code> keeps the rhythm, even if a job is a little late. You know this from <a href="16-13-interrupt-basics.html">Interrupt basics</a>. New is the second <code class="whole">if</code>. Suppose that the loop was blocked for a whole second. A job with a period of 10 ms would then have to be made up for a hundred times, directly one after the other. For drawing a display, this is nonsense. So a job that is behind by more than one period begins anew from here. (If each run counts, for example with a clock, leave these three lines out.)</p>
+<p>Now three jobs on the board. The display is slow: it needs 40 milliseconds. We measure how late the control job can be:</p>
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">loop.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;jobs.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ms;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t latest;                         <span class="t-com">/* the largest delay of control */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    ms++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">busy</span>(uint32_t duration)             <span class="t-com">/* plays work */</span>
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t start = ms;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (ms - start &lt; duration) {
+</span><span class="ln" data-n="19">        <span class="t-com">/* the core is busy */</span>
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">control</span>(<span class="t-key">void</span>)                       <span class="t-com">/* every 10 ms */</span>
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">static</span> uint32_t due = <span class="t-num">10</span>;
+</span><span class="ln" data-n="26">    uint32_t late = ms - due;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    latest = late &gt; latest &amp;&amp; late &lt; <span class="t-num">1000</span> ? late : latest;
+</span><span class="ln" data-n="29">    due = ms / <span class="t-num">10</span> * <span class="t-num">10</span> + <span class="t-num">10</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-pre">#ifdef</span> IN_PIECES
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* one of 8 lines, 5 ms each */</span>
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">static</span> <span class="t-key">int</span> line;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">busy</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="38">    line = (line + <span class="t-num">1</span>) % <span class="t-num">8</span>;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> / <span class="t-num">8</span> };
+</span><span class="ln" data-n="41"><span class="t-pre">#else</span>
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* all 8 lines at once */</span>
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-fn">busy</span>(<span class="t-num">40</span>);
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> };
+</span><span class="ln" data-n="47"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">struct</span> job jobs[] = {{control, <span class="t-num">10</span>, <span class="t-num">0</span>}, {display, DISPLAY_PERIOD, <span class="t-num">0</span>}};
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="54">    <span class="t-key">while</span> (ms &lt; <span class="t-num">2000</span>) {
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (<span class="t-fn">jobs_round</span>(jobs, <span class="t-num">2</span>, ms) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">            __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;wfi&quot;</span>);
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;control was late by at most (ms):&quot;</span>, latest);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build loop.c jobs.c -o loop.elf</kbd>
+<kbd>$ board -kernel loop.elf</kbd>
+control was late by at most (ms): 30
+<kbd>$ build -DIN_PIECES loop.c jobs.c -o pieces.elf</kbd>
+<kbd>$ board -kernel pieces.elf</kbd>
+control was late by at most (ms): 0</samp></pre></figure>
+<p>In the first version, the display draws all 8 lines at once. During this time, the control has to wait. It is due 10 milliseconds after its last run, but gets its turn only after 40. So it is 30 milliseconds late. In the second version, each call draws only <em>one</em> line, and remembers in a <code class="whole">static</code> variable where it has to go on. All in all, the same amount of work is done, 40 milliseconds in every 200. But now nobody has to wait for longer than 5. (That it is even 0 here is luck: each piece happens to end exactly when the control is due again.)</p>
+<p>This is the most important technique for a super loop: <strong>cut long work into pieces, and remember the place.</strong> A function that remembers where it stopped is a <em>state machine</em>. The <span class="soon" title="This chapter is not written yet">next chapter</span> is about how to write these properly.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">One small delay</span></p><p><strong>What you see:</strong> a device reacts to its buttons only sometimes. This has been so since a new sensor was added.</p>
+<p><strong>Why:</strong> the driver of the sensor contains <code class="whole">delay_ms(750)</code>, because the sensor needs 750 milliseconds for a measurement. The example of the maker did it like this. During this time, the whole loop stands still.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)                      <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-fn">sensor_start</span>();
+</span><span class="ln" data-n="4">    <span class="t-fn">delay_ms</span>(<span class="t-num">750</span>);
+</span><span class="ln" data-n="5">    temperature = <span class="t-fn">sensor_read</span>();
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p><strong>How to avoid it:</strong> start, remember the time, return. In each later round, ask whether the time is over:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">static</span> <span class="t-key">bool</span> running;
+</span><span class="ln" data-n="4">    <span class="t-key">static</span> uint32_t started;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (!running) {
+</span><span class="ln" data-n="7">        <span class="t-fn">sensor_start</span>();
+</span><span class="ln" data-n="8">        started = <span class="t-fn">board_ms</span>();
+</span><span class="ln" data-n="9">        running = <span class="t-key">true</span>;
+</span><span class="ln" data-n="10">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">board_ms</span>() - started &gt;= <span class="t-num">750</span>) {
+</span><span class="ln" data-n="11">        temperature = <span class="t-fn">sensor_read</span>();
+</span><span class="ln" data-n="12">        running = <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+<p><code class="whole">delay_ms</code> belongs only into the start of the device, before the loop begins.</p>
+</section>
+
+<h2 id="one-clock-for-all">One clock for all</h2>
+<p>Nearly every device has one variable that counts milliseconds, and SysTick increases it. This is called the <strong>time base</strong>. With it, you can build everything that has to do with time: periods, delays, limits. No job needs a hardware timer of its own.</p>
+<p>The most useful tool besides the periods is the <em>time limit</em> (timeout). Never wait for hardware without one:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">timeout.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> timeout {
+</span><span class="ln" data-n="6">    uint32_t start;
+</span><span class="ln" data-n="7">    uint32_t duration;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> timeout <span class="t-fn">timeout_begin</span>(uint32_t now, uint32_t duration)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> (<span class="t-key">struct</span> timeout){.start = now, .duration = duration};
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">timeout_over</span>(<span class="t-key">const</span> <span class="t-key">struct</span> timeout *t, uint32_t now)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> now - t-&gt;start &gt;= t-&gt;duration;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    uint32_t ms = <span class="t-num">0u</span> - <span class="t-num">3</span>;                       <span class="t-com">/* overflows during the waiting */</span>
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> timeout answer = <span class="t-fn">timeout_begin</span>(ms, <span class="t-num">5</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> waited = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (!<span class="t-fn">timeout_over</span>(&amp;answer, ms)) {
+</span><span class="ln" data-n="27">        ms++;                                   <span class="t-com">/* here plays the time */</span>
+</span><span class="ln" data-n="28">        waited++;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;gave up after %d ms, the clock shows %u\n&quot;</span>, waited, (<span class="t-key">unsigned</span>)ms);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic timeout.c -o timeout</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic timeout.c -o timeout">Copy</button></div><div class="cmd"><code>./timeout</code><button type="button" class="copy" data-copy="./timeout">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>gave up after 5 ms, the clock shows 2</samp></pre></figure></div></div></div>
+<p>The clock has overflowed during the waiting, and the result is right all the same, because only the <em>difference</em> is compared.</p>
+<p>How often should the time base tick? 1000 times per second is usual. With a handler of 60 cycles at 25 MHz, this costs 0.24 percent. With 100,000 ticks per second, it would be a quarter of the core. So if you need microseconds, do not let the clock tick faster, but look at a running counter, as with the stopwatch in <a href="17-03-timers.html">Timers</a>.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Every 100 milliseconds, with a remainder</span></p><p><strong>What you see:</strong> a job should run every 100 ms. Sometimes it runs three times in a row, and sometimes a whole second is missing.</p>
+<p><strong>Why:</strong> the condition looks elegant, but it is wrong in two ways:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">modulo.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* The time at which each round of the main loop begins. */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t rounds[] = {<span class="t-num">99</span>, <span class="t-num">100</span>, <span class="t-num">100</span>, <span class="t-num">100</span>, <span class="t-num">101</span>, <span class="t-num">180</span>, <span class="t-num">220</span>, <span class="t-num">299</span>, <span class="t-num">301</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> rounds / <span class="t-key">sizeof</span> rounds[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (rounds[i] % <span class="t-num">100</span> == <span class="t-num">0</span>) {             <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="11">            <span class="t-fn">printf</span>(<span class="t-str">&quot;runs at %u\n&quot;</span>, (<span class="t-key">unsigned</span>)rounds[i]);
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic modulo.c -o modulo</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic modulo.c -o modulo">Copy</button></div><div class="cmd"><code>./modulo</code><button type="button" class="copy" data-copy="./modulo">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>runs at 100
+runs at 100
+runs at 100</samp></pre></figure></div></div></div>
+<p>If the rounds are short, the loop comes by several times within the same millisecond. If a round is long, it jumps over the exact moment: at 200 and at 300, nobody was looking.</p>
+<p><strong>How to avoid it:</strong> compare differences: <code class="whole">now - last &gt;= 100</code>. This also works if you come late.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Measure the longest round</span></p><p>Put these lines into every super loop, and show the number in a status command:</p>
+<p><code>round = now - before; if (round &gt; longest) { longest = round; }</code></p>
+<p>If it is normally 3 milliseconds, and 80 after the next change, you know at once that somebody has built in a waiting loop.</p>
+</section>
+
+<h2 id="when-is-the-loop-no-longer-enough">When is the loop no longer enough?</h2>
+<p>A super loop reaches its limits when two things come together: work that is <em>long</em>, and other work that is <em>urgent</em>, and the long work cannot be cut up well. Think of a library that decrypts a message, and only returns after 200 milliseconds.</p>
+<p>There are these ways out, from the cheapest to the most expensive:</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>cut the long work into pieces</td>
+  <td>draw one line per round</td>
+</tr>
+<tr>
+  <td>let hardware do it</td>
+  <td>DMA for the display, PWM for the motor</td>
+</tr>
+<tr>
+  <td>do the urgent work in a handler</td>
+  <td>control in the interrupt of a timer, as in <a href="18-02-fast-and-safe-handlers.html">Fast and safe handlers</a></td>
+</tr>
+<tr>
+  <td>let several tasks run beside each other</td>
+  <td>an RTOS, see Part 19</td>
+</tr>
+</tbody>
+</table>
+<p>Many people reach for the last one at once. But with it come all the problems that a super loop does not have: races between tasks, a stack for each one, priorities. For a device with five simple jobs, the loop is easier to understand and easier to test.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where does the control belong?</span></p><p>With a motor, the control has to run exactly 10,000 times per second. No main loop can do this. So there is a division that you will find in nearly every such device: the fast and exact part runs in the handler of a timer, with a high priority, and is very short. Everything else, such as commands, display and storing, runs in the super loop. The two talk through a few variables, with the means from <a href="18-03-sharing-data-with-interrupts.html">Sharing data with interrupts</a>.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does a super loop not waste power, because it always runs?</strong> Not if it sleeps with <code class="whole">wfi</code> when no job was due. Then the core wakes at each tick, looks, and goes on sleeping.</p>
+<p><strong>In which order should the jobs be in the table?</strong> The most urgent one first. If several are due at once, the first one is served first. But it cannot interrupt a job that is already running.</p>
+<p><strong>Is polling not bad style?</strong> No. For slow things, it is the best choice: simple, easy to test, no races. It is bad only if you look too rarely, or wait in a loop.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="microseconds-from-the-same-clock">Microseconds from the same clock</h2><span class="tag">Deeper</span></summary><p>SysTick knows more than milliseconds: its register <code class="whole">VALUE</code> counts the cycles within the present one. Put together, both give a time with an accuracy of a microsecond, without any other timer. But there are two pieces that belong together, so there is a race. We read again until it fits:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t <span class="t-fn">micros</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    uint32_t m;
+</span><span class="ln" data-n="4">    uint32_t cycles;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="7">        m = ms;
+</span><span class="ln" data-n="8">        cycles = SYSTICK_LOAD - SYSTICK_VALUE;
+</span><span class="ln" data-n="9">    } <span class="t-key">while</span> (m != ms);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> m * <span class="t-num">1000</span> + cycles / <span class="t-num">25</span>;      <span class="t-com">/* 25 cycles per microsecond */</span>
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+<p>This works in <code class="whole">main</code>. In a handler that is more important than SysTick, or while interrupts are locked, it does not: <code class="whole">ms</code> cannot go on there, although <code class="whole">VALUE</code> has already begun again. Then the time jumps back by a millisecond. Professional libraries also look at whether SysTick is <em>pending</em> (bit 26 in <code class="whole">ICSR</code>, <code class="whole">0xE000ED04</code>), and add the missing millisecond themselves.</p>
+<p>The result overflows after 71 minutes. For differences, this does not matter, as always with unsigned numbers.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-05/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who runs when?</span></h3><p>What does this program print? The loop makes a round at each of the times in <code class="whole">rounds</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> uint32_t rounds[] = {<span class="t-num">0</span>, <span class="t-num">40</span>, <span class="t-num">55</span>, <span class="t-num">100</span>, <span class="t-num">170</span>, <span class="t-num">175</span>, <span class="t-num">200</span>};
+</span><span class="ln" data-n="7">    uint32_t last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> rounds / <span class="t-key">sizeof</span> rounds[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="10">        uint32_t now = rounds[i];
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (now - last &gt;= <span class="t-num">50</span>) {
+</span><span class="ln" data-n="13">            last += <span class="t-num">50</span>;
+</span><span class="ln" data-n="14">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, (<span class="t-key">unsigned</span>)now);
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What changes if you write <code class="whole">last = now</code> instead of <code class="whole">last += 50</code>?</p>
+
+<details class="hint"><summary>Hint</summary><p>Write down <code class="whole">last</code> after each round.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>55 100 170 200</samp></pre></figure>
+<p>The rhythm is 50, 100, 150, 200. At 170, the run for 150 is made, and at 200 the next one, only 30 later. With <code class="whole">last = now</code>, it would be 55, 170 and then nothing more: at 100, only 45 have passed since 55. The delays add up.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A blinking pattern without waiting</span></h3><p>A lamp should show a pattern: 1 for 100 ms, 0 for 200 ms, 1 for 100 ms, 0 for 600 ms, and then from the beginning. Complete <code class="whole">blink_update</code>. It gets the present time, and returns the level. It must never wait. The test calls it every 50 ms.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> blink {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> uint32_t *durations;                  <span class="t-com">/* 1, 0, 1, 0, ... */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> place;
+</span><span class="ln" data-n="8">    uint32_t since;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">blink_update</span>(<span class="t-key">struct</span> blink *b, uint32_t now)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)b;
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)now;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">static</span> <span class="t-key">const</span> uint32_t durations[] = {<span class="t-num">100</span>, <span class="t-num">200</span>, <span class="t-num">100</span>, <span class="t-num">600</span>};
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> blink b = {.durations = durations, .count = <span class="t-num">4</span>};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (uint32_t now = <span class="t-num">0</span>; now &lt; <span class="t-num">1300</span>; now += <span class="t-num">50</span>) {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">blink_update</span>(&amp;b, now));
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>If <code class="whole">now - since</code> has reached the duration at <code class="whole">place</code>: go on by one place, and increase <code class="whole">since</code> by this duration. An even place means 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> blink {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> uint32_t *durations;                  <span class="t-com">/* 1, 0, 1, 0, ... */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> place;
+</span><span class="ln" data-n="8">    uint32_t since;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">blink_update</span>(<span class="t-key">struct</span> blink *b, uint32_t now)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (now - b-&gt;since &gt;= b-&gt;durations[b-&gt;place]) {
+</span><span class="ln" data-n="14">        b-&gt;since += b-&gt;durations[b-&gt;place];
+</span><span class="ln" data-n="15">        b-&gt;place = (b-&gt;place + <span class="t-num">1</span>) % b-&gt;count;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> b-&gt;place % <span class="t-num">2</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">static</span> <span class="t-key">const</span> uint32_t durations[] = {<span class="t-num">100</span>, <span class="t-num">200</span>, <span class="t-num">100</span>, <span class="t-num">600</span>};
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> blink b = {.durations = durations, .count = <span class="t-num">4</span>};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (uint32_t now = <span class="t-num">0</span>; now &lt; <span class="t-num">1300</span>; now += <span class="t-num">50</span>) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">blink_update</span>(&amp;b, now));
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>11000011000000000000110000</samp></pre></figure></div></div></div>
+<p>With a second <code class="whole">struct blink</code>, a second lamp blinks in its own rhythm, and neither knows of the other. With <code class="whole">delay_ms</code>, this would be hardly possible.</p>
+</details><p>Save your program as <code>my-work/18-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Sometimes three, sometimes none</span></h3><p>This program should print exactly one line for each full 100 ms, so 12 lines. The rounds are of different lengths. Repair the condition.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    uint32_t step = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (now &lt; <span class="t-num">1200</span>) {
+</span><span class="ln" data-n="11">        step = (step * <span class="t-num">7</span> + <span class="t-num">3</span>) % <span class="t-num">31</span>;             <span class="t-com">/* rounds of 0 to 30 ms */</span>
+</span><span class="ln" data-n="12">        now += step;
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (now % <span class="t-num">100</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            count++;
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %u\n&quot;</span>, count, (<span class="t-key">unsigned</span>)(now / <span class="t-num">100</span>));
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>You need a variable <code class="whole">last</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    uint32_t last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    uint32_t step = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (now &lt; <span class="t-num">1200</span>) {
+</span><span class="ln" data-n="12">        step = (step * <span class="t-num">7</span> + <span class="t-num">3</span>) % <span class="t-num">31</span>;             <span class="t-com">/* rounds of 0 to 30 ms */</span>
+</span><span class="ln" data-n="13">        now += step;
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (now - last &gt;= <span class="t-num">100</span>) {
+</span><span class="ln" data-n="15">            last += <span class="t-num">100</span>;
+</span><span class="ln" data-n="16">            count++;
+</span><span class="ln" data-n="17">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %u\n&quot;</span>, count, (<span class="t-key">unsigned</span>)(now / <span class="t-num">100</span>));
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1: 1
+2: 2
+3: 3
+4: 4
+5: 5
+6: 6
+7: 7
+8: 8
+9: 9
+10: 10
+11: 11
+12: 12</samp></pre></figure></div></div></div>
+<p><code class="whole">last += 100</code>, and not <code class="whole">last = now</code>: otherwise, a few milliseconds would be lost each time, and in the end a whole line.</p>
+</details><p>Save your program as <code>my-work/18-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The adviser</span></h3><p>Write <code class="whole">ex4.c</code>, which recommends a way for each data source. <code class="whole">./ex4 CLOCK ROUND</code> gets the clock of the chip in Hz and the longest round of the main loop in milliseconds. Each line of standard input is a source: <code class="whole">NAME PER_SECOND ROOM</code>: how many events there are per second, and how many the hardware can store before one is lost.</p>
+<ul>
+<li>If not more than ROOM events come during one round: <code class="whole">polling</code>. (Calculate <code>PER_SECOND * ROUND / 1000</code> with <code class="whole">double</code>.)</li>
+<li>Otherwise, if interrupts with 60 cycles each need at most 10 percent of the clock: <code class="whole">interrupt</code>, with the percentage.</li>
+<li>Otherwise: <code class="whole">DMA</code>.</li>
+</ul>
+<p>For <code class="whole">./ex4 25000000 20</code> and the lines <code class="whole">button 10 1</code>, <code class="whole">uart 11520 1</code>, <code class="whole">sound 48000 4</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">button: polling
+</span><span class="ln" data-n="2">uart: interrupt (2.8%)
+</span><span class="ln" data-n="3">sound: DMA
+</span></code></pre></figure>
+<p>CLOCK is from 1,000,000 to 1,000,000,000, ROUND from 1 to 10,000, PER_SECOND from 1 to 100,000,000, ROOM from 1 to 100,000. NAME has at most 15 characters. Wrong use: <code class="whole">Usage: ex4 CLOCK ROUND</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write one function that reads a whole number within limits. You need it twice for the arguments.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { CYCLES = <span class="t-num">60</span>, LIMIT = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> least, <span class="t-key">long</span> most, <span class="t-key">long</span> *value)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    *value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *value &gt;= least &amp;&amp; *value &lt;= most;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="18">    <span class="t-key">long</span> clock = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">long</span> round = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">1000000</span>, <span class="t-num">1000000000</span>, &amp;clock)
+</span><span class="ln" data-n="23">        || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">1</span>, <span class="t-num">10000</span>, &amp;round)) {
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 CLOCK ROUND\n&quot;</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="28">        <span class="t-key">char</span> name[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">        <span class="t-key">long</span> per_second = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">long</span> room = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">        number++;
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%15s %ld %ld %1s&quot;</span>, name, &amp;per_second, &amp;room, rest) != <span class="t-num">3</span>
+</span><span class="ln" data-n="35">            || per_second &lt; <span class="t-num">1</span> || per_second &gt; <span class="t-num">100000000</span> || room &lt; <span class="t-num">1</span> || room &gt; <span class="t-num">100000</span>) {
+</span><span class="ln" data-n="36">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">double</span> in_a_round = (<span class="t-key">double</span>)per_second * (<span class="t-key">double</span>)round / <span class="t-num">1000</span>;
+</span><span class="ln" data-n="41">        <span class="t-key">double</span> percent = (<span class="t-key">double</span>)per_second * CYCLES / (<span class="t-key">double</span>)clock * <span class="t-num">100</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (in_a_round &lt;= (<span class="t-key">double</span>)room) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: polling\n&quot;</span>, name);
+</span><span class="ln" data-n="45">        } <span class="t-key">else</span> <span class="t-key">if</span> (percent &lt;= LIMIT) {
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: interrupt (%.1f%%)\n&quot;</span>, name, percent);
+</span><span class="ln" data-n="47">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="48">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: DMA\n&quot;</span>, name);
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 25000000 20</code><button type="button" class="copy" data-copy="./ex4 25000000 20">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 25000000 20)</span></figcaption><pre tabindex="0"><samp>button: polling
+uart: interrupt (2.8%)
+sound: DMA
+keyboard: polling</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 200000000 1)</span></figcaption><pre tabindex="0"><samp>sound: interrupt (1.4%)
+uart: polling</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 25000000; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 CLOCK ROUND</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 25000000 20; exit status 2)</span></figcaption><pre tabindex="0"><samp>x 0 1
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>The second test shows how much the answer depends on the chip. With a faster clock, interrupts are enough for the sound. And if the serial port has room for 16 characters, polling every millisecond suffices.</p>
+</details><p>Save your program as <code>my-work/18-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The machine that does nothing</span></h3><p>Simulate the network computer from the beginning of this chapter, and the cure. <code class="whole">./ex5 HANDLER WORK QUEUE</code> gets the time for the handler and for passing on one packet, in microseconds, and the size of the queue. Each line of standard input is a millisecond, with the number of packets that arrive in it (0 to 1000).</p>
+<p><em>With interrupts</em>, each millisecond goes like this:</p>
+<ol>
+<li>For each arriving packet, a handler runs. At most <code class="whole">1000 / HANDLER</code> fit into the millisecond. The others are lost.</li>
+<li>The packets from the handlers are put into the queue. If it is full, they are lost.</li>
+<li>In the time that is left, packets from the queue are passed on, WORK microseconds each. Only complete ones count.</li>
+</ol>
+<p><em>With polling</em>, there are no handlers. The arriving packets go directly into the queue (the hardware puts them there), and if it is full, they are lost at no cost. Then up to <code class="whole">1000 / WORK</code> are passed on.</p>
+<p>Both begin with an empty queue. For each millisecond, print <code>ms 1: 50 arrive, interrupts 0, polling 33</code>: how many were passed on in each case. At the end, the totals. For <code class="whole">./ex5 20 30 40</code> and the single line <code class="whole">50</code>, all in all:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">ms 1: 50 arrive, interrupts 0, polling 33
+</span><span class="ln" data-n="2">interrupts: 0 passed on, 10 lost, 40 waiting
+</span><span class="ln" data-n="3">polling: 33 passed on, 10 lost, 7 waiting
+</span></code></pre></figure>
+<p>HANDLER and WORK are from 1 to 1000, QUEUE from 1 to 1000. Wrong use: <code>Usage: ex5 HANDLER WORK QUEUE</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>One structure for each of the two machines: waiting, done, lost. And one function <code class="whole">smaller(a, b)</code>, which you need everywhere.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { TIME = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> machine {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> waiting;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> done;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> lost;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">smaller</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> a &lt; b ? a : b;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put</span>(<span class="t-key">struct</span> machine *m, <span class="t-key">int</span> packets, <span class="t-key">int</span> queue)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> fit = <span class="t-fn">smaller</span>(packets, queue - m-&gt;waiting);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    m-&gt;waiting += fit;
+</span><span class="ln" data-n="23">    m-&gt;lost += packets - fit;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">pass_on</span>(<span class="t-key">struct</span> machine *m, <span class="t-key">int</span> time, <span class="t-key">int</span> work)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> done = <span class="t-fn">smaller</span>(m-&gt;waiting, time / work);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    m-&gt;waiting -= done;
+</span><span class="ln" data-n="31">    m-&gt;done += done;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> done;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> least, <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="38">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    *value = (<span class="t-key">int</span>)n;
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> end != text &amp;&amp; (*end == <span class="t-str">&#x27;\0&#x27;</span> || *end == <span class="t-str">&#x27;\n&#x27;</span>) &amp;&amp; n &gt;= least &amp;&amp; n &lt;= <span class="t-num">1000</span>;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">report</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">struct</span> machine *m)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d passed on, %d lost, %d waiting\n&quot;</span>, name, m-&gt;done, m-&gt;lost, m-&gt;waiting);
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">struct</span> machine interrupts = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="52">    <span class="t-key">struct</span> machine polling = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="53">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="54">    <span class="t-key">int</span> handler = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    <span class="t-key">int</span> work = <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">int</span> queue = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">    <span class="t-key">int</span> ms = <span class="t-num">0</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (argc != <span class="t-num">4</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">1</span>, &amp;handler) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">1</span>, &amp;work)
+</span><span class="ln" data-n="60">        || !<span class="t-fn">parse</span>(argv[<span class="t-num">3</span>], <span class="t-num">1</span>, &amp;queue)) {
+</span><span class="ln" data-n="61">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 HANDLER WORK QUEUE\n&quot;</span>);
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="65">        <span class="t-key">int</span> arriving = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">        <span class="t-key">int</span> handled = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">        <span class="t-key">int</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">int</span> b = <span class="t-num">0</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">        ms++;
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (!<span class="t-fn">parse</span>(line, <span class="t-num">0</span>, &amp;arriving)) {
+</span><span class="ln" data-n="72">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, ms);
+</span><span class="ln" data-n="73">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="74">        }
+</span><span class="ln" data-n="75">        handled = <span class="t-fn">smaller</span>(arriving, TIME / handler);
+</span><span class="ln" data-n="76">        interrupts.lost += arriving - handled;
+</span><span class="ln" data-n="77">        <span class="t-fn">put</span>(&amp;interrupts, handled, queue);
+</span><span class="ln" data-n="78">        a = <span class="t-fn">pass_on</span>(&amp;interrupts, TIME - handled * handler, work);
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">        <span class="t-fn">put</span>(&amp;polling, arriving, queue);
+</span><span class="ln" data-n="81">        b = <span class="t-fn">pass_on</span>(&amp;polling, TIME, work);
+</span><span class="ln" data-n="82">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ms %d: %d arrive, interrupts %d, polling %d\n&quot;</span>, ms, arriving, a, b);
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-fn">report</span>(<span class="t-str">&quot;interrupts&quot;</span>, &amp;interrupts);
+</span><span class="ln" data-n="85">    <span class="t-fn">report</span>(<span class="t-str">&quot;polling&quot;</span>, &amp;polling);
+</span><span class="ln" data-n="86">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 20 30 40</code><button type="button" class="copy" data-copy="./ex5 20 30 40">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20 30 40)</span></figcaption><pre tabindex="0"><samp>ms 1: 10 arrive, interrupts 10, polling 10
+ms 2: 20 arrive, interrupts 20, polling 20
+ms 3: 30 arrive, interrupts 13, polling 30
+ms 4: 50 arrive, interrupts 0, polling 33
+ms 5: 50 arrive, interrupts 0, polling 33
+ms 6: 50 arrive, interrupts 0, polling 33
+ms 7: 0 arrive, interrupts 33, polling 7
+ms 8: 0 arrive, interrupts 7, polling 0
+interrupts: 83 passed on, 127 lost, 0 waiting
+polling: 166 passed on, 44 lost, 0 waiting</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20 30 10)</span></figcaption><pre tabindex="0"><samp>ms 1: 50 arrive, interrupts 0, polling 10
+interrupts: 0 passed on, 40 lost, 10 waiting
+polling: 10 passed on, 40 lost, 0 waiting</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20 30; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 HANDLER WORK QUEUE</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20 30 40; exit status 2)</span></figcaption><pre tabindex="0"><samp>10
+ms 1: 10 arrive, interrupts 10, polling 10
+1001
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>Look at milliseconds 4 to 6 in the first test. The machine with interrupts works at full speed, and achieves nothing. With polling, it reaches its best value just then. It also loses packets, because more come than it can do. But it throws them away <em>before</em> it has put any work into them. This is the real lesson of the story: if you have to refuse something, refuse it early.</p>
+</details><p>Save your program as <code>my-work/18-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A door contact should be checked. Within half a second is enough. The main loop needs at most 20 ms per round. What do you take?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>an interrupt, because it is faster</span><span class="fb" hidden>Nobody needs it, and it brings bouncing and races with it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>polling in the main loop</span><span class="fb" hidden>Yes. 20 ms is far below half a second.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>DMA</span><span class="fb" hidden>For a single bit, there is nothing to transfer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Take the simplest one that is fast enough.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>50,000 values per second come from an ADC. One interrupt costs 60 cycles, the clock is 25 MHz. How much of the core do the interrupts need?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>0.12 percent</span><span class="fb" hidden>Off by a factor of 100.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>12 percent</span><span class="fb" hidden>Yes. 3 million of 25 million cycles.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>60 percent</span><span class="fb" hidden>These are the cycles per interrupt.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Events per second x cycles per event / clock.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the most important rule in a super loop?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>No function waits</span><span class="fb" hidden>Yes. Each one looks, does a piece, and returns.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The display comes last</span><span class="fb" hidden>The order is much less important.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Every job has the same period</span><span class="fb" hidden>Different ones are normal.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The longest round is the delay of everything else.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>if (ms % 1000 == 0) blink();</code> in the main loop. What is wrong with it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">%</code> is too slow for a chip</span><span class="fb" hidden>A few cycles do not matter here.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>nothing, if <code class="whole">ms</code> is <code class="whole">volatile</code></span><span class="fb" hidden>It would still be hit several times, or not at all.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The loop can come by several times in this millisecond, or never</span><span class="fb" hidden>Yes. Take <code class="whole">now - last &gt;= 1000</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Compare differences, not exact moments.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why did the network computer pass on less when more packets arrived?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The cable was too slow</span><span class="fb" hidden>The packets did arrive.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The handlers used up the time in which the packets should have been passed on</span><span class="fb" hidden>Yes. In the end, only handlers were running.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The packets became larger</span><span class="fb" hidden>Their number is what counts here.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An interrupt always comes first, whether it is useful or not.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Polling costs per look, an interrupt per event, DMA per block.</li>
+<li>Slow and patient: polling. Rare and urgent: interrupt. Many in a row: DMA.</li>
+<li>Too many interrupts can use up the whole core. A mixture helps: interrupt for the first one, then polling.</li>
+<li>Super loop: no function waits. Cut long work into pieces, and remember the place.</li>
+<li>One time base with milliseconds for all periods and limits. Compare <code class="whole">now - last</code>, never <code class="whole">ms % n == 0</code>.</li>
+<li>Measure the longest round.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Calculation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>how much of the core?</td>
+  <td>events per second x cycles / clock</td>
+</tr>
+<tr>
+  <td>does polling lose anything?</td>
+  <td>events per round &gt; room in the hardware</td>
+</tr>
+<tr>
+  <td>how late can a job be?</td>
+  <td>the longest other job</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The display remembers in a <code class="whole">static</code> variable which line comes next, and the sensor whether a measurement is running. With each such memory, <code class="whole">if</code> upon <code class="whole">if</code> creeps into the code. There is a form in which even complicated procedures stay readable. It has a famous history, which begins with a pilot's button: <span class="soon" title="This chapter is not written yet">State machines</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-05-polling-interrupts-or-dma"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-04-barriers-dma-and-cache.html"><small>Previous</small>Barriers, DMA and cache</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

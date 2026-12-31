@@ -803,9 +803,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-03 | reviewed | critical sections
 18-03 | reviewed | race conditions
 18-03 | reviewed | volatile is not atomic
-18-04 | todo | memory barriers
-18-04 | todo | DMA and cache issues
-18-04 | todo | double buffering
+18-04 | reviewed | memory barriers
+18-04 | reviewed | DMA and cache issues
+18-04 | reviewed | double buffering
 18-05 | todo | polling vs interrupt vs DMA
 18-05 | todo | super loop
 18-05 | todo | SysTick as a time base
