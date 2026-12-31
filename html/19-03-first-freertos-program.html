@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First FreeRTOS program - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-03" data-slug="19-03-first-freertos-program">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>First FreeRTOS program</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-03</p>
+<h1>First FreeRTOS program</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>In the last chapter, you wrote a scheduler with about 150 lines. Here is how a task looks with it, and how the same task looks with FreeRTOS, a system that is used in a huge number of devices:</p>
+<table>
+<thead>
+<tr>
+  <th>Your scheduler</th>
+  <th>FreeRTOS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>task_create(&amp;t, run_valve, stack, 128, 3)</code></td>
+  <td><code>xTaskCreate(run_valve, &quot;valve&quot;, 128, NULL, 3, &amp;t)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">task_sleep(10)</code></td>
+  <td><code class="whole">vTaskDelay(10)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">task_sleep_until(due)</code></td>
+  <td><code>xTaskDelayUntil(&amp;due, 10)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">ticks_now()</code></td>
+  <td><code class="whole">xTaskGetTickCount()</code></td>
+</tr>
+<tr>
+  <td><code class="whole">tasks_start()</code></td>
+  <td><code class="whole">vTaskStartScheduler()</code></td>
+</tr>
+<tr>
+  <td><code class="whole">choose</code>, called by PendSV</td>
+  <td><code class="whole">vTaskSwitchContext</code>, called by PendSV</td>
+</tr>
+</tbody>
+</table>
+<p>You already know what is behind each of these lines. So this chapter is not about new magic. It is about getting a real RTOS to run on our board: which files it needs, what one has to tell it about the chip, and what its strange names mean. At the end, valve, buttons and display run under FreeRTOS, and the numbers will look familiar.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Know the few files that belong to the kernel of FreeRTOS</li>
+<li>Write a <code class="whole">FreeRTOSConfig.h</code> for our board, and explain each line</li>
+<li>Create tasks and hand each one its own data</li>
+<li>Say in which state a task is, and why</li>
+<li>Know what Zephyr is, and when one takes which system</li>
+</ul>
+</section>
+
+<h2 id="get-the-source">Get the source</h2>
+<p>FreeRTOS is free software with the MIT licence. You may use it in your own products, also commercial ones. It is not installed like a program. It is source code that you compile together with your own.</p>
+<p>You find it at <code class="whole">https://www.freertos.org</code>, or on GitHub under the name <code class="whole">FreeRTOS/FreeRTOS-LTS</code>. LTS means <em>long term support</em>: for two years, such a version gets corrections, but no changes that could break your program. This chapter was tested with the version 202604-LTS. Its kernel has the number 11.3.1.</p>
+<p>Unpack it into the folder of the book, so that the new folder is called <code class="whole">FreeRTOS-LTS</code>. It has over 100 megabytes, because it also contains libraries for networks and all supported processors. We need only this part of it:</p>
+
+<figure class="diagram layers" role="img" aria-label="The files that we need from the FreeRTOS kernel: tasks.c with the scheduler, list.c with the linked lists, queue.c with queues, port.c for the Cortex-M3 with pendsv, and heap_4.c for the memory."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>tasks.c</b><span>the scheduler: creating, sleeping, choosing</span><span>your <code class="whole">mini.c</code></span></div><div class="layer"><b>list.c</b><span>linked lists of tasks: who is ready, who sleeps until when</span><span>your array <code class="whole">tasks</code></span></div><div class="layer"><b>queue.c</b><span>tools with which tasks exchange data, from chapter 19-05 on</span></div><div class="layer"><b>portable/GCC/ARM_CM3/port.c</b><span>everything that depends on the core and the compiler</span><span>your <code class="whole">pendsv</code></span></div><div class="layer"><b>portable/MemMang/heap_4.c</b><span>hands out memory for stacks</span><span>your <code class="whole">static</code> arrays</span></div></div></div></figure>
+<p>The core of an operating system is called its <strong>kernel</strong>, here as with Linux. This kernel is only a handful of C files. The part that depends on the processor is called the <strong>port</strong>. There are ports for some 40 kinds of processors. If you change from a Cortex-M3 to a RISC-V chip, you take another <code class="whole">port.c</code>, and your tasks stay as they are.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">One person, one kernel</span></p><p>FreeRTOS was started around 2003 by Richard Barry, and for more than ten years, a small company of his took care of it. The idea was a kernel that is so small that one person can read and understand it, with a strict quality like that of commercial systems, but free of charge.</p>
+<p>It spread to nearly every kind of microcontroller, because makers of chips put it into their examples. In 2017, the project went to Amazon, which wanted to connect small devices to its cloud. Barry went along and continued to work on it. With this step, the licence also became simpler: since then, it is the MIT licence.</p>
+<p>The kernel has stayed small all the same. You can really read <code class="whole">tasks.c</code>. A large part of its lines are comments.</p>
+</section>
+
+<h2 id="tell-it-about-the-chip">Tell it about the chip</h2>
+<p>FreeRTOS cannot know how fast your chip is, or how much memory you want to give away. It asks for a header file with the name <code class="whole">FreeRTOSConfig.h</code>, and <em>you</em> have to write it. This is ours:</p>
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">FreeRTOSConfig.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> FREERTOS_CONFIG_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> FREERTOS_CONFIG_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* The chip */</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> configCPU_CLOCK_HZ                      <span class="t-num">25000000</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> configTICK_RATE_HZ                      <span class="t-num">1000</span>        <span class="t-com">/* one tick is 1 ms */</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> configTICK_TYPE_WIDTH_IN_BITS           TICK_TYPE_WIDTH_32_BITS
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> configKERNEL_INTERRUPT_PRIORITY         <span class="t-num">255</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> configMAX_SYSCALL_INTERRUPT_PRIORITY    <span class="t-num">64</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* The scheduler */</span>
+</span><span class="ln" data-n="12"><span class="t-pre">#define</span> configUSE_PREEMPTION                    <span class="t-num">1</span>
+</span><span class="ln" data-n="13"><span class="t-pre">#define</span> configUSE_TIME_SLICING                  <span class="t-num">1</span>
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> configMAX_PRIORITIES                    <span class="t-num">5</span>           <span class="t-com">/* 0 to 4 */</span>
+</span><span class="ln" data-n="15"><span class="t-pre">#define</span> configMAX_TASK_NAME_LEN                 <span class="t-num">12</span>
+</span><span class="ln" data-n="16"><span class="t-pre">#define</span> configUSE_IDLE_HOOK                     <span class="t-num">0</span>
+</span><span class="ln" data-n="17"><span class="t-pre">#define</span> configUSE_TICK_HOOK                     <span class="t-num">0</span>
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Memory */</span>
+</span><span class="ln" data-n="20"><span class="t-pre">#define</span> configMINIMAL_STACK_SIZE                <span class="t-num">128</span>         <span class="t-com">/* words, not bytes */</span>
+</span><span class="ln" data-n="21"><span class="t-pre">#define</span> configTOTAL_HEAP_SIZE                   <span class="t-num">8192</span>        <span class="t-com">/* bytes */</span>
+</span><span class="ln" data-n="22"><span class="t-pre">#define</span> configSUPPORT_DYNAMIC_ALLOCATION        <span class="t-num">1</span>
+</span><span class="ln" data-n="23"><span class="t-pre">#define</span> configSUPPORT_STATIC_ALLOCATION         <span class="t-num">0</span>
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* Which functions are wanted */</span>
+</span><span class="ln" data-n="26"><span class="t-pre">#define</span> INCLUDE_vTaskDelay                      <span class="t-num">1</span>
+</span><span class="ln" data-n="27"><span class="t-pre">#define</span> INCLUDE_xTaskDelayUntil                 <span class="t-num">1</span>
+</span><span class="ln" data-n="28"><span class="t-pre">#define</span> INCLUDE_vTaskSuspend                    <span class="t-num">1</span>
+</span><span class="ln" data-n="29"><span class="t-pre">#define</span> INCLUDE_eTaskGetState                   <span class="t-num">1</span>
+</span><span class="ln" data-n="30"><span class="t-pre">#define</span> INCLUDE_vTaskDelete                     <span class="t-num">1</span>
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* If FreeRTOS finds something wrong, it calls this. */</span>
+</span><span class="ln" data-n="33"><span class="t-key">void</span> <span class="t-fn">rtos_failed</span>(<span class="t-key">const</span> <span class="t-key">char</span> *file, <span class="t-key">int</span> line);
+</span><span class="ln" data-n="34"><span class="t-pre">#define</span> <span class="t-fn">configASSERT</span>(x) <span class="t-key">do</span> { <span class="t-key">if</span> (!(x)) { <span class="t-fn">rtos_failed</span>(__FILE__, __LINE__); } } <span class="t-key">while</span> (<span class="t-num">0</span>)
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-com">/* The names in our startup.c */</span>
+</span><span class="ln" data-n="37"><span class="t-pre">#define</span> vPortSVCHandler     svc
+</span><span class="ln" data-n="38"><span class="t-pre">#define</span> xPortPendSVHandler  pendsv
+</span><span class="ln" data-n="39"><span class="t-pre">#define</span> xPortSysTickHandler systick
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>It is long, but each line is a simple statement:</p>
+<table>
+<thead>
+<tr>
+  <th>Line</th>
+  <th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">configCPU_CLOCK_HZ</code></td>
+  <td>our core runs with 25 MHz. FreeRTOS sets up SysTick with it</td>
+</tr>
+<tr>
+  <td><code class="whole">configTICK_RATE_HZ</code></td>
+  <td>1000 ticks per second, so one tick is one millisecond</td>
+</tr>
+<tr>
+  <td><code>configTICK_TYPE_WIDTH_IN_BITS</code></td>
+  <td>the counter for the ticks has 32 bits</td>
+</tr>
+<tr>
+  <td><code>configKERNEL_INTERRUPT_PRIORITY</code></td>
+  <td>SysTick and PendSV get the priority 255. For the NVIC, this largest number is the least important one, as in our <code class="whole">mini.c</code></td>
+</tr>
+<tr>
+  <td><code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code></td>
+  <td>says which of our own interrupt handlers may call FreeRTOS. We have none yet, so ignore it until chapter 19-07</td>
+</tr>
+<tr>
+  <td><code class="whole">configUSE_PREEMPTION</code></td>
+  <td>1: preemptive. With 0, it would be cooperative</td>
+</tr>
+<tr>
+  <td><code class="whole">configUSE_TIME_SLICING</code></td>
+  <td>1: tasks with the same priority take turns in every tick</td>
+</tr>
+<tr>
+  <td><code class="whole">configMAX_PRIORITIES</code></td>
+  <td>5: the priorities go from 0 (the idle task) to 4. <strong>The larger number is more important</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">configMAX_TASK_NAME_LEN</code></td>
+  <td>a task has a name of at most 11 characters, plus the null character</td>
+</tr>
+<tr>
+  <td><code class="whole">configUSE_IDLE_HOOK</code>, <code class="whole">configUSE_TICK_HOOK</code></td>
+  <td>a <em>hook</em> is a function of yours that FreeRTOS calls at a certain moment, here in the idle task or in each tick. 0: we have none</td>
+</tr>
+<tr>
+  <td><code class="whole">configMINIMAL_STACK_SIZE</code></td>
+  <td>the stack of the idle task, in <em>words</em></td>
+</tr>
+<tr>
+  <td><code class="whole">configTOTAL_HEAP_SIZE</code></td>
+  <td>so many <em>bytes</em> FreeRTOS may hand out for stacks and other things</td>
+</tr>
+<tr>
+  <td><code>configSUPPORT_DYNAMIC_ALLOCATION</code>, <code class="whole">..._STATIC_...</code></td>
+  <td>FreeRTOS takes the memory for tasks from its own heap. The other way comes at the end of this chapter</td>
+</tr>
+<tr>
+  <td><code class="whole">INCLUDE_...</code></td>
+  <td>which functions are compiled at all. What you do not need takes no flash</td>
+</tr>
+</tbody>
+</table>
+<p>Pay attention to two things. The sizes of stacks are counted in words of 4 bytes, but the size of the heap in bytes. And the priorities of the tasks are the other way round from those of the interrupts in the NVIC, where 0 is the most important one.</p>
+<p>The last three lines are for the vector table. The port has three handlers: for SVC (it starts the first task), for PendSV (it changes tasks) and for SysTick (the tick). In our <code class="whole">startup.c</code>, they are called <code class="whole">svc</code>, <code class="whole">pendsv</code> and <code class="whole">systick</code>. <code class="whole">port.c</code> includes our <code class="whole">FreeRTOSConfig.h</code>. So when it is compiled, the preprocessor replaces its name <code class="whole">vPortSVCHandler</code> by <code class="whole">svc</code> everywhere. The function of FreeRTOS is then really called <code class="whole">svc</code>, and it takes the place of the default handler in <code class="whole">startup.c</code>.</p>
+
+<h3 id="configassert-the-most-useful-line">configASSERT: the most useful line</h3>
+<p><code class="whole">configASSERT(x)</code> is an <code class="whole">assert</code> for the kernel. FreeRTOS uses it in hundreds of places to check whether <em>you</em> are using it correctly. Our version calls this function:</p>
+
+<figure class="code"><figcaption><span class="file">rtos.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">rtos_failed</span>(<span class="t-key">const</span> <span class="t-key">char</span> *file, <span class="t-key">int</span> line)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">say</span>(<span class="t-str">&quot;FreeRTOS complains: &quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">say</span>(file);
+</span><span class="ln" data-n="8">    <span class="t-fn">say_number</span>(<span class="t-str">&quot; line&quot;</span>, (uint32_t)line);
+</span><span class="ln" data-n="9">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+<p>Never leave it out during development. Without it, a wrong priority or a call at the wrong place is a crash some minutes later. With it, you get a file and a line. And above this line in the source, there is nearly always a comment that explains the mistake.</p>
+
+<h2 id="the-first-program">The first program</h2>
+
+<figure class="code"><figcaption><span class="file">first.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_fast</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)context;                              <span class="t-com">/* not needed here */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="9">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;fast&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="10">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">100</span>));
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_slow</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;  slow&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="19">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">250</span>));
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">stop</span>();                                     <span class="t-com">/* only for our experiments */</span>
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_fast, <span class="t-str">&quot;fast&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">2</span>, NULL) != pdPASS
+</span><span class="ln" data-n="27">        || <span class="t-fn">xTaskCreate</span>(run_slow, <span class="t-str">&quot;slow&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="28">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="32">    <span class="t-fn">say</span>(<span class="t-str">&quot;the scheduler could not start\n&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre></figure>
+<p>To build it, all files must go to the compiler. This is no longer a command for typing, so we write it into a small script. It gets the name of the program, and builds it together with the kernel:</p>
+
+<figure class="code"><figcaption><span class="file">build.sh</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">set -e
+</span><span class="ln" data-n="2">KERNEL=${FREERTOS:-../../FreeRTOS-LTS/FreeRTOS/FreeRTOS-Kernel}
+</span><span class="ln" data-n="3">PORT=$KERNEL/portable/GCC/ARM_CM3
+</span><span class="ln" data-n="4">name=$1
+</span><span class="ln" data-n="5">shift
+</span><span class="ln" data-n="6">arm-none-eabi-gcc -std=gnu17 -mcpu=cortex-m3 -mthumb -Os -g -Wall -Wextra \
+</span><span class="ln" data-n="7">    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+</span><span class="ln" data-n="8">    -nostartfiles --specs=nano.specs --specs=nosys.specs -T placement.ld \
+</span><span class="ln" data-n="9">    -I. -isystem <span class="t-str">&quot;$KERNEL/include&quot;</span> -isystem <span class="t-str">&quot;$PORT&quot;</span> \
+</span><span class="ln" data-n="10">    $name.c startup.c say.c rtos.c <span class="t-str">&quot;$@&quot;</span> \
+</span><span class="ln" data-n="11">    <span class="t-str">&quot;$KERNEL/tasks.c&quot;</span> <span class="t-str">&quot;$KERNEL/queue.c&quot;</span> <span class="t-str">&quot;$KERNEL/list.c&quot;</span> <span class="t-str">&quot;$PORT/port.c&quot;</span> <span class="t-str">&quot;$KERNEL/portable/MemMang/heap_4.c&quot;</span> \
+</span><span class="ln" data-n="12">    -o $name.elf
+</span></code></pre></figure>
+<p><code class="whole">$1</code> is the name of the program. <code class="whole">shift</code> removes it, so that <code class="whole">&quot;$@&quot;</code> contains only what comes behind it, for example further files. <code class="whole">$KERNEL</code> is the folder with the source. <code class="whole">${FREERTOS:-...}</code> means: if there is an environment variable with the name FREERTOS, take it, otherwise the path that fits if you work in <code class="whole">my-work/19-03/</code>. <code class="whole">-isystem</code> is like <code class="whole">-I</code>, but the compiler shows no warnings for these headers, because they are not ours. <code class="whole">--specs=nano.specs</code> adds the small C library, because the kernel uses <code class="whole">memset</code> and <code class="whole">memcpy</code>.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh first</kbd>
+<kbd>$ board -kernel first.elf</kbd>
+fast 0
+  slow 0
+fast 100
+fast 200
+  slow 250
+fast 300
+fast 400
+fast 500
+  slow 500
+fast 600
+fast 700</samp></pre></figure>
+<p>Two tasks, two rhythms, and none of the two knows anything about the other. At 0, both want to run. <code class="whole">fast</code> has the larger priority and comes first. At 500, both are due again, and the order is the same.</p>
+<p>Now line by line, what is new:</p>
+<p><strong><code>static void run_fast(void *context)</code>.</strong> The function of a task gets one parameter of the type <code class="whole">void *</code>. You know this from callbacks: it can be the address of anything. Here, we do not need it.</p>
+<p><strong><code>vTaskDelay(pdMS_TO_TICKS(100))</code>.</strong> FreeRTOS counts everything in ticks, not in milliseconds. The macro <code class="whole">pdMS_TO_TICKS</code> converts. With our 1000 ticks per second, both are the same. But if somebody later sets 100 ticks per second to save power, the program still sleeps for the right time.</p>
+<p><strong><code class="whole">xTaskCreate(...)</code></strong> has six parameters:</p>
+<table>
+<thead>
+<tr>
+  <th>Parameter</th>
+  <th>In our example</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>function</td>
+  <td><code class="whole">run_fast</code></td>
+  <td>where the task begins</td>
+</tr>
+<tr>
+  <td>name</td>
+  <td><code class="whole">&quot;fast&quot;</code></td>
+  <td>only for you and for the debugger</td>
+</tr>
+<tr>
+  <td>stack</td>
+  <td><code class="whole">128</code></td>
+  <td>words, so 512 bytes</td>
+</tr>
+<tr>
+  <td>parameter</td>
+  <td><code class="whole">NULL</code></td>
+  <td>is given to the function as <code class="whole">context</code></td>
+</tr>
+<tr>
+  <td>priority</td>
+  <td><code class="whole">2</code></td>
+  <td>larger is more important</td>
+</tr>
+<tr>
+  <td>handle</td>
+  <td><code class="whole">NULL</code></td>
+  <td>the address of a variable of the type <code class="whole">TaskHandle_t</code>. <code class="whole">xTaskCreate</code> writes a <em>handle</em> into it, a kind of ticket. With it, other functions know later which task you mean. <code class="whole">NULL</code>: not needed</td>
+</tr>
+</tbody>
+</table>
+<p>It returns <code class="whole">pdPASS</code> if everything went well. FreeRTOS takes the memory for the stack from its heap, so it can run out. Therefore, always check the result, as with <code class="whole">malloc</code>.</p>
+<p><strong><code class="whole">vTaskStartScheduler()</code></strong> starts the most important task, and <code class="whole">main</code> is over with it. Normally, this function never returns. There is one exception: if there is not enough memory for the idle task, it gives up and returns. Then the next line prints a message.</p>
+
+<h3 id="the-strange-names">The strange names</h3>
+<p>The small letters at the beginning tell you what a function returns:</p>
+<table>
+<thead>
+<tr>
+  <th>Prefix</th>
+  <th>Meaning</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">v</code></td>
+  <td>returns nothing (<code class="whole">void</code>)</td>
+  <td><code class="whole">vTaskDelay</code></td>
+</tr>
+<tr>
+  <td><code class="whole">x</code></td>
+  <td>returns a <code class="whole">BaseType_t</code> or another type of FreeRTOS</td>
+  <td><code class="whole">xTaskCreate</code></td>
+</tr>
+<tr>
+  <td><code class="whole">e</code></td>
+  <td>returns a value of an <code class="whole">enum</code></td>
+  <td><code class="whole">eTaskGetState</code></td>
+</tr>
+<tr>
+  <td><code class="whole">pv</code></td>
+  <td>returns a <code class="whole">void *</code></td>
+  <td><code class="whole">pvPortMalloc</code></td>
+</tr>
+</tbody>
+</table>
+<p>Behind it, there is often the name of the file, <code class="whole">Task</code> or <code class="whole">Queue</code>. Names with <code class="whole">pd</code> or <code class="whole">config</code> at the beginning are not functions but macros, for fixed values and settings: <code class="whole">pdPASS</code>, <code class="whole">pdTRUE</code>, <code class="whole">configASSERT</code>.</p>
+<p><code class="whole">BaseType_t</code> is the type that the processor handles best, here a 32-bit number, and <code class="whole">UBaseType_t</code> is the same without a sign. <code class="whole">TickType_t</code> is the type for times. You need not copy this style in your own code. It is a habit from a time when editors could not show types.</p>
+
+<h2 id="states-of-a-task">States of a task</h2>
+<p>In our <code class="whole">mini.c</code>, a task was asleep or not. FreeRTOS knows four states:</p>
+<ul>
+<li><strong>Running</strong>: this is the task that the processor executes at the moment. There is always exactly one.</li>
+<li><strong>Ready</strong>: it could run, but a more important one (or one with the same priority) is running.</li>
+<li><strong>Blocked</strong>: it waits for something, either for a time or for an event, and does not want to run before. <code class="whole">vTaskDelay</code> brings a task into this state.</li>
+<li><strong>Suspended</strong>: somebody has taken it out of the game with <code class="whole">vTaskSuspend</code>. No time and no event wakes it, only <code class="whole">vTaskResume</code>.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="States of a task. Ready becomes running when the scheduler chooses it. Running becomes ready when a more important task is ready, blocked when it waits for a time or an event, and suspended with vTaskSuspend. Blocked and suspended become ready again."><div aria-hidden="true"><div class="tree"><span class="node still"><span>Ready</span></span><div class="down"></div><span class="node "><span>Running</span></span><ul><li><span class="node still"><span>Ready</span></span><div class="down"></div><span class="node jump"><span><i>↑ see above:</i> Running</span></span></li><li><span class="node "><span>Blocked</span></span><div class="down"></div><span class="node jump"><span><i>↑ see above:</i> Ready</span></span></li><li><span class="node "><span>Suspended</span></span><div class="down"></div><span class="node jump"><span><i>↑ see above:</i> Ready</span></span></li></ul></div></div></figure>
+<p>There is no arrow from <em>blocked</em> to <em>running</em>. When the time has come, a task only becomes ready. Whether it really runs is decided by the scheduler. If a more important one is running, it has to wait on.</p>
+<p>This program looks at the states of two tasks. One of them is always busy, the other one nearly always asleep:</p>
+
+<figure class="code"><figcaption><span class="file">states.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> TaskHandle_t worker;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> TaskHandle_t waiter;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *who, TaskHandle_t task)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {
+</span><span class="ln" data-n="11">        [eRunning] = <span class="t-str">&quot;running\n&quot;</span>, [eReady] = <span class="t-str">&quot;ready\n&quot;</span>, [eBlocked] = <span class="t-str">&quot;blocked\n&quot;</span>,
+</span><span class="ln" data-n="12">        [eSuspended] = <span class="t-str">&quot;suspended\n&quot;</span>, [eDeleted] = <span class="t-str">&quot;deleted\n&quot;</span>
+</span><span class="ln" data-n="13">    };
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">say</span>(who);
+</span><span class="ln" data-n="16">    <span class="t-fn">say</span>(names[<span class="t-fn">eTaskGetState</span>(task)]);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_worker</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="23">        <span class="t-com">/* always busy */</span>
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_waiter</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="31">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">1000</span>));
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_watcher</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="38">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">10</span>));              <span class="t-com">/* let the other two begin */</span>
+</span><span class="ln" data-n="39">    <span class="t-fn">show</span>(<span class="t-str">&quot;watcher: &quot;</span>, <span class="t-fn">xTaskGetCurrentTaskHandle</span>());
+</span><span class="ln" data-n="40">    <span class="t-fn">show</span>(<span class="t-str">&quot;worker:  &quot;</span>, worker);
+</span><span class="ln" data-n="41">    <span class="t-fn">show</span>(<span class="t-str">&quot;waiter:  &quot;</span>, waiter);
+</span><span class="ln" data-n="42">    <span class="t-fn">vTaskSuspend</span>(worker);
+</span><span class="ln" data-n="43">    <span class="t-fn">show</span>(<span class="t-str">&quot;worker:  &quot;</span>, worker);
+</span><span class="ln" data-n="44">    <span class="t-fn">vTaskResume</span>(worker);
+</span><span class="ln" data-n="45">    <span class="t-fn">show</span>(<span class="t-str">&quot;worker:  &quot;</span>, worker);
+</span><span class="ln" data-n="46">    <span class="t-fn">vTaskDelete</span>(worker);
+</span><span class="ln" data-n="47">    <span class="t-fn">show</span>(<span class="t-str">&quot;worker:  &quot;</span>, worker);
+</span><span class="ln" data-n="48">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_worker, <span class="t-str">&quot;worker&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, &amp;worker) != pdPASS
+</span><span class="ln" data-n="54">        || <span class="t-fn">xTaskCreate</span>(run_waiter, <span class="t-str">&quot;waiter&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">2</span>, &amp;waiter) != pdPASS
+</span><span class="ln" data-n="55">        || <span class="t-fn">xTaskCreate</span>(run_watcher, <span class="t-str">&quot;watcher&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="56">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="57">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh states</kbd>
+<kbd>$ board -kernel states.elf</kbd>
+watcher: running
+worker:  ready
+waiter:  blocked
+worker:  suspended
+worker:  ready
+worker:  deleted</samp></pre></figure>
+<p>A task that asks about <em>itself</em> always gets &quot;running&quot;. Otherwise, it could not ask. <code class="whole">worker</code> never sleeps, but at this moment, it cannot run, because the watcher is running. So it is ready.</p>
+<p>Here you can also see what the handle is good for. <code class="whole">main</code> gives <code class="whole">&amp;worker</code> to <code class="whole">xTaskCreate</code>, which stores the handle of the new task there. Later, <code class="whole">vTaskSuspend(worker)</code> says which task is meant.</p>
+<p>At the end, the watcher deletes the worker with <code class="whole">vTaskDelete</code>. A deleted task never runs again, and its memory is given back. &quot;Deleted&quot; is only what one can still see for a short time, until this has happened.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Players at the edge of the field</span></p><p>Think of a sport in which only <em>one</em> player per team is on the field. The players on the bench who are warmed up and can go in at once are <em>ready</em>. Somebody at the doctor is <em>blocked</em>: they come back when the treatment is finished, not when the coach wants it. Somebody who was sent off by the coach is <em>suspended</em>, and waits until the coach calls them again. The scheduler is the coach, and always sends in the best player who is ready.</p>
+<p><strong>Where this breaks down:</strong> a coach also thinks about who is tired. The scheduler of FreeRTOS always takes the most important one who is ready, even if all others never play.</p>
+</section>
+
+<h2 id="the-valve-for-the-third-time">The valve, for the third time</h2>
+<p>Valve, buttons and display do the same three things: wait for the next time, work, note the response time. So one function is enough for all three. Each task gets its own data through the parameter:</p>
+
+<figure class="code"><figcaption><span class="file">three.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;deadline.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { STACK_WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* What a task has to do. One such structure for each task. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="13">    uint32_t period;                            <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="14">    uint32_t work;                              <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> deadline deadline;
+</span><span class="ln" data-n="16">};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">struct</span> job jobs[] = {
+</span><span class="ln" data-n="19">    {.name = <span class="t-str">&quot;valve&quot;</span>, .period = <span class="t-num">10</span>, .work = <span class="t-num">1</span>, .deadline = {.limit = <span class="t-num">5</span>}},
+</span><span class="ln" data-n="20">    {.name = <span class="t-str">&quot;buttons&quot;</span>, .period = <span class="t-num">50</span>, .work = <span class="t-num">2</span>, .deadline = {.limit = <span class="t-num">50</span>}},
+</span><span class="ln" data-n="21">    {.name = <span class="t-str">&quot;display&quot;</span>, .period = <span class="t-num">200</span>, .work = <span class="t-num">30</span>, .deadline = {.limit = <span class="t-num">200</span>}}
+</span><span class="ln" data-n="22">};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-com">/* Busy for about so many milliseconds of its own time. Measured in QEMU. */</span>
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t ms)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">volatile</span> uint32_t i = <span class="t-num">0</span>; i &lt; ms * <span class="t-num">4600</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-com">/* busy */</span>
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* All three tasks run this function. Each one gets its own job. */</span>
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_job</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> job *job = context;
+</span><span class="ln" data-n="36">    TickType_t due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="39">        <span class="t-fn">xTaskDelayUntil</span>(&amp;due, <span class="t-fn">pdMS_TO_TICKS</span>(job-&gt;period));  <span class="t-com">/* also moves due */</span>
+</span><span class="ln" data-n="40">        <span class="t-fn">work</span>(job-&gt;work);
+</span><span class="ln" data-n="41">        <span class="t-fn">deadline_done</span>(&amp;job-&gt;deadline, due, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_report</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="48">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">1100</span>));
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="50">        <span class="t-fn">say</span>(jobs[i].name);
+</span><span class="ln" data-n="51">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;: worst&quot;</span>, jobs[i].deadline.worst);
+</span><span class="ln" data-n="52">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;  late&quot;</span>, jobs[i].deadline.late);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">bool</span> ok = <span class="t-fn">xTaskCreate</span>(run_report, <span class="t-str">&quot;report&quot;</span>, STACK_WORDS, NULL, <span class="t-num">4</span>, NULL) == pdPASS;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {               <span class="t-com">/* priorities 3, 2, 1 */</span>
+</span><span class="ln" data-n="62">        ok = ok &amp;&amp; <span class="t-fn">xTaskCreate</span>(run_job, jobs[i].name, STACK_WORDS, &amp;jobs[i], (UBaseType_t)(<span class="t-num">3</span> - i),
+</span><span class="ln" data-n="63">                               NULL) == pdPASS;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (!ok) {
+</span><span class="ln" data-n="66">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="67">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="70">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="71">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh three</kbd>
+<kbd>$ board -kernel three.elf</kbd>
+valve: worst 1
+  late 0
+buttons: worst 3
+  late 0
+display: worst 37
+  late 0</samp></pre></figure>
+<p>These are the same numbers as with your own scheduler: 1, 3 and 37 milliseconds. FreeRTOS does nothing else.</p>
+<p>(Always compare the result of <code class="whole">xTaskCreate</code> with <code class="whole">pdPASS</code>, and do not write <code class="whole">if (xTaskCreate(...))</code>. If there is no memory, it returns −1, and for an <code class="whole">if</code>, this is true as well.)</p>
+<p>Look at <code class="whole">run_job</code>. Three tasks execute the same function at the same time. This is no problem. The <em>code</em> is in the flash only once, but each task has its own stack, and so its own <code class="whole">job</code> and <code class="whole">due</code>.</p>
+<p><code>xTaskDelayUntil(&amp;due, period)</code> sleeps until <code class="whole">due + period</code>, and also writes the new time into <code class="whole">due</code>. So the period stays exact, however long the work takes. This is the right function for everything that should happen regularly. <code class="whole">vTaskDelay</code> is for pauses. Here, <code class="whole">due</code> begins with 0, and the task sleeps <em>first</em>. So the valve works for the first time at 10.</p>
+
+<h2 id="where-does-the-memory-come-from">Where does the memory come from?</h2>
+<p>Each <code class="whole">xTaskCreate</code> takes two pieces from the heap of FreeRTOS: the stack, and a structure in which the kernel remembers the task. This structure is called the <strong>task control block</strong>, or <strong>TCB</strong>. It is what <code class="whole">struct task</code> was in <code class="whole">mini.c</code>, with a few more members.</p>
+<p>This program creates tasks until there is no memory left. Our heap has 8192 bytes:</p>
+
+<figure class="code"><figcaption><span class="file">full.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_nothing</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="9">        <span class="t-fn">vTaskDelay</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    uint32_t tasks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (<span class="t-fn">xTaskCreate</span>(run_nothing, <span class="t-str">&quot;nothing&quot;</span>, <span class="t-num">256</span>, NULL, <span class="t-num">1</span>, NULL) == pdPASS) {
+</span><span class="ln" data-n="18">        tasks++;
+</span><span class="ln" data-n="19">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;free&quot;</span>, <span class="t-fn">xPortGetFreeHeapSize</span>());
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;tasks created&quot;</span>, tasks);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh full</kbd>
+<kbd>$ board -kernel full.elf</kbd>
+free 7064
+free 5952
+free 4840
+free 3728
+free 2616
+free 1504
+free 392
+tasks created 7</samp></pre></figure>
+<p>From line to line, 1112 bytes are gone: 1024 for the 256 words of the stack, and 88 for the TCB and for small entries in which the heap notes the size of each piece. (At the very beginning, another 16 bytes are lost, with which the heap marks its end.) The eighth task did not find enough room in the last 392 bytes, and <code class="whole">xTaskCreate</code> said so. Even with the seven, the scheduler could not start: the idle task needs about 600 bytes itself. If you do not look at the result, the task is simply missing, and nobody tells you.</p>
+<p>The file <code class="whole">heap_4.c</code> is one of five. You choose one of them by compiling it:</p>
+<table>
+<thead>
+<tr>
+  <th>File</th>
+  <th>What it can do</th>
+  <th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">heap_1.c</code></td>
+  <td>only hand out, never take back</td>
+  <td>all tasks are created at the start, and live forever. The simplest and safest one</td>
+</tr>
+<tr>
+  <td><code class="whole">heap_2.c</code></td>
+  <td>take back, but does not join free pieces</td>
+  <td>old, only for old projects</td>
+</tr>
+<tr>
+  <td><code class="whole">heap_3.c</code></td>
+  <td>calls <code class="whole">malloc</code> and <code class="whole">free</code> of the C library</td>
+  <td>rarely</td>
+</tr>
+<tr>
+  <td><code class="whole">heap_4.c</code></td>
+  <td>take back, and join neighbours</td>
+  <td>the usual choice</td>
+</tr>
+<tr>
+  <td><code class="whole">heap_5.c</code></td>
+  <td>like 4, but with several separate areas of RAM</td>
+  <td>chips with divided memory</td>
+</tr>
+</tbody>
+</table>
+<p>In <a href="18-09-memory-without-malloc.html">Memory without malloc</a>, you learned why a device should not ask for memory all the time. This is still true. Creating everything once at the start and checking each result is fine.</p>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The parameter is already gone</span></p><p>The task should get a number. The author puts it into a local variable:</p>
+
+<figure class="code"><figcaption><span class="file">local.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_counter</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t *number = context;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;my number is&quot;</span>, *number);
+</span><span class="ln" data-n="10">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">10</span>));
+</span><span class="ln" data-n="11">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* BROKEN - do not copy: number lives on the stack of this function. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">create</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t number = <span class="t-num">7</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_counter, <span class="t-str">&quot;counter&quot;</span>, <span class="t-num">128</span>, &amp;number, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="20">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-fn">create</span>();
+</span><span class="ln" data-n="27">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh local</kbd>
+<kbd>$ board -kernel local.elf</kbd>
+my number is 536870912</samp></pre></figure>
+<p><strong>What you see:</strong> a strange number in place of 7. On another day, it may even be right.</p>
+<p><strong>Why:</strong> <code class="whole">xTaskCreate</code> does not start the task. It only notes the <em>address</em>. The task runs later, after <code class="whole">vTaskStartScheduler</code>. By then, <code class="whole">create</code> has long returned, and its stack has been used for other things. The task reads through a dangling pointer. This is undefined behaviour.</p>
+<p>The data must live as long as the task. With <code class="whole">static</code>, they do:</p>
+
+<figure class="code"><figcaption><span class="file">kept.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_counter</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t *number = context;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;my number is&quot;</span>, *number);
+</span><span class="ln" data-n="10">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">10</span>));
+</span><span class="ln" data-n="11">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* number is static, so it lives as long as the program. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">create</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">static</span> uint32_t number = <span class="t-num">7</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_counter, <span class="t-str">&quot;counter&quot;</span>, <span class="t-num">128</span>, &amp;number, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="20">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-fn">create</span>();
+</span><span class="ln" data-n="27">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh kept</kbd>
+<kbd>$ board -kernel kept.elf</kbd>
+my number is 7</samp></pre></figure>
+<p><strong>How to avoid it:</strong> give a task only addresses of <code class="whole">static</code> or global data. Be careful with loops: <code class="whole">&amp;i</code> is the same address for all tasks. In <code class="whole">three.c</code>, each task got the address of its own element, <code class="whole">&amp;jobs[i]</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Nothing happens at all</span></p><p><strong>What you see:</strong> the program is built without a message. Each task runs once, up to its first <code class="whole">vTaskDelay</code>. Then the board says nothing more. In the debugger, it is in <code class="whole">unexpected</code> in <code class="whole">startup.c</code>.</p>
+<p><strong>Why:</strong> the line with <code class="whole">xPortSysTickHandler</code> is missing in <code class="whole">FreeRTOSConfig.h</code>. The kernel has its handler, but it is not in the vector table. At the first tick, the default handler is called, and it never returns.</p>
+<p>If one of the other two lines is missing, you get a message: &quot;FreeRTOS complains&quot;, with a line in <code class="whole">port.c</code>. This version checks SVC and PendSV at the start with <code class="whole">configASSERT</code>. It does not check SysTick, because one may also use another timer for the tick. With an older version, or without <code class="whole">configASSERT</code>, the board stays silent in these cases, too.</p>
+<p><strong>How to avoid it:</strong> put all three <code class="whole">#define</code> lines into <code class="whole">FreeRTOSConfig.h</code>. If a new project stands still, first ask the debugger where it is.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li><code class="whole">vTaskDelay(5)</code> with 100 ticks per second: these are 50 milliseconds, not 5. Always use <code class="whole">pdMS_TO_TICKS</code>.</li>
+<li><code class="whole">pdMS_TO_TICKS(5)</code> with 100 ticks per second: this is 0, and the task does not sleep at all.</li>
+<li>A stack size in bytes instead of words: four times too large, and the heap is empty soon.</li>
+<li>A priority of 5 or more with <code class="whole">configMAX_PRIORITIES</code> 5. <code class="whole">configASSERT</code> reports it.</li>
+<li>Work in <code class="whole">main</code> after <code class="whole">vTaskStartScheduler()</code>. It never comes to this.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look things up in the source</span></p><p>For most questions about FreeRTOS, the quickest answer is in the headers. <code class="whole">include/task.h</code> has a comment above each function, with all parameters and a small example. <code>grep -n &quot;xTaskDelayUntil&quot; include/task.h</code> takes you there.</p>
+</section>
+
+<h2 id="zephyr-and-others">Zephyr and others</h2>
+<p>FreeRTOS is not the only RTOS. The most important alternative today is <strong>Zephyr</strong>. It is free software as well (Apache 2.0 licence), and it is looked after by the Linux Foundation, together with many makers of chips.</p>
+<p>The two follow different ideas. FreeRTOS is a <em>kernel</em>. It can switch tasks, and gives them tools for working together. Drivers, file systems and Bluetooth come from somewhere else, mostly from the maker of the chip. Zephyr is a <em>whole system</em>: kernel, drivers for hundreds of boards, network, Bluetooth, file system, and its own tools for building.</p>
+<p>A task is called a <em>thread</em> in Zephyr. This is what the first program would look like:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* NOT TESTED: Zephyr is not installed for this book. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;zephyr/kernel.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_fast</span>(<span class="t-key">void</span> *a, <span class="t-key">void</span> *b, <span class="t-key">void</span> *c)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="7">        <span class="t-fn">printk</span>(<span class="t-str">&quot;fast %u\n&quot;</span>, <span class="t-fn">k_uptime_get_32</span>());
+</span><span class="ln" data-n="8">        <span class="t-fn">k_msleep</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-fn">K_THREAD_DEFINE</span>(fast, <span class="t-num">1024</span>, run_fast, NULL, NULL, NULL, <span class="t-num">7</span>, <span class="t-num">0</span>, <span class="t-num">0</span>);
+</span></code></pre></figure>
+<p>You recognise everything: a function with an endless loop, a stack size (here in bytes), a priority (7), and sleeping. But in Zephyr, the <em>smaller</em> number is more important, as in the NVIC. So always look this up before you take over priorities from another system.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>FreeRTOS</th>
+  <th>Zephyr</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>What you get</td>
+  <td>a kernel of a few files</td>
+  <td>a complete system with drivers</td>
+</tr>
+<tr>
+  <td>Starting is</td>
+  <td>quick: some files and one header</td>
+  <td>longer: own tools, own description of the hardware (the <em>devicetree</em>, a text file)</td>
+</tr>
+<tr>
+  <td>Changing the chip</td>
+  <td>new drivers from the new maker</td>
+  <td>often only another board name, if everything is supported</td>
+</tr>
+<tr>
+  <td>Good for</td>
+  <td>small devices, existing projects</td>
+  <td>new devices with a network, Bluetooth and several boards</td>
+</tr>
+</tbody>
+</table>
+<p>There are more: ThreadX (today Eclipse ThreadX), RIOT, NuttX, and commercial ones such as VxWorks and QNX, or embOS. If you understand tasks, states, queues and locks, you find your way in each of them within a few days. Only the names change.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The maker already has a version for you</span></p><p>If you work with the tools of a chip maker, such as STM32CubeIDE or ESP-IDF, FreeRTOS is already included. A click creates the project with a finished <code class="whole">FreeRTOSConfig.h</code>. On an ESP32, it even runs from the beginning: your program begins with a function <code class="whole">app_main</code> in place of <code class="whole">main</code>, and this is already a task.</p>
+<p>This is convenient. But look at the configuration all the same. Is <code class="whole">configASSERT</code> defined? How large is the heap? How many ticks per second are there? Is the check for full stacks switched on? Such questions are easy to answer now, because you have done it by hand once.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is <code class="whole">main</code> a task?</strong> No. It only prepares everything. When the scheduler starts, <code class="whole">main</code> is left behind, as with our own one. FreeRTOS even begins with an empty main stack again, and the handlers use it. So local variables of <code class="whole">main</code> are lost, too. In <code class="whole">local.c</code>, this is one of the reasons for the strange number.</p>
+<p><strong>Where is the idle task?</strong> <code class="whole">vTaskStartScheduler</code> creates it. This is why the heap must also have room for its stack and its TCB.</p>
+<p><strong>Why do the texts of the two tasks not get mixed up?</strong> Pure luck. <code class="whole">say</code> takes very little time here, and the two tasks wake up at different times. When both print at 0, <code class="whole">fast</code> is finished first, because it is more important. If two tasks print at the same moment, the lines do get mixed up. How to prevent this is the subject of <span class="soon" title="This chapter is not written yet">Locks and priority inversion</span>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="without-a-heap">Without a heap</h2><span class="tag">Deeper</span></summary><p>For devices with strict rules, even a heap that is only used at the start is not welcome. With <code>configSUPPORT_STATIC_ALLOCATION</code> set to 1, you can bring all the memory yourself:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> StaticTask_t valve_block;                <span class="t-com">/* the TCB */</span>
+</span><span class="ln" data-n="2"><span class="t-key">static</span> StackType_t valve_stack[<span class="t-num">128</span>];
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-fn">xTaskCreateStatic</span>(run_valve, <span class="t-str">&quot;valve&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, valve_stack, &amp;valve_block);
+</span></code></pre></figure>
+<p>This is nearly exactly our <code class="whole">task_create</code>. It cannot fail for lack of memory: if the RAM is not enough, the linker says so on your PC, and not the device at the customer's. In return, you have to provide the memory of the idle task, too, in a function with the name <code>vApplicationGetIdleTaskMemory</code>. If <em>all</em> objects are created in this way, no <code class="whole">heap_x.c</code> is needed at all.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-03/</code>. In addition, change the programs of this chapter and run them in the emulator: it is the best practice.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Milliseconds and ticks</span></h3><p>What does this program print? This device has only 100 ticks per second.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> configTICK_RATE_HZ <span class="t-num">100</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> <span class="t-fn">pdMS_TO_TICKS</span>(ms) ((ms) * configTICK_RATE_HZ / <span class="t-num">1000</span>)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">int</span> times[] = {<span class="t-num">1000</span>, <span class="t-num">250</span>, <span class="t-num">25</span>, <span class="t-num">10</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">int</span> ticks = <span class="t-fn">pdMS_TO_TICKS</span>(times[i]);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: %d ticks, sleeps for %d ms\n&quot;</span>, times[i], ticks, ticks * <span class="t-num">10</span>);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Which two of the five times does this device not get right? And what would have to be changed?</p>
+
+<details class="hint"><summary>Hint</summary><p>Integer division cuts off everything after the point.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 ms: 100 ticks, sleeps for 1000 ms
+250 ms: 25 ticks, sleeps for 250 ms
+25 ms: 2 ticks, sleeps for 20 ms
+10 ms: 1 ticks, sleeps for 10 ms
+5 ms: 0 ticks, sleeps for 0 ms</samp></pre></figure>
+<p>25 milliseconds become 20, and 5 milliseconds become nothing at all. A task with <code>vTaskDelay(pdMS_TO_TICKS(5))</code> in its loop would never sleep here, and all less important ones would starve. Either the tick must be faster (<code class="whole">configTICK_RATE_HZ</code> 1000), or for such short times, one takes a timer of the hardware.</p>
+<p>(With <code class="whole">vTaskDelay(n)</code>, the real pause is between n - 1 and n ticks, because the first tick can come at once. So for &quot;at least 10 ms&quot;, one takes one tick more.)</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">From state to state</span></h3><p>Complete <code class="whole">next_state</code>. It says which state a task has after an event. The events are the arrows of the drawing in this chapter:</p>
+<table>
+<thead>
+<tr>
+  <th>Event</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CHOSEN</code></td>
+  <td>the scheduler has chosen the task</td>
+</tr>
+<tr>
+  <td><code class="whole">DISPLACED</code></td>
+  <td>a more important task has taken the processor away</td>
+</tr>
+<tr>
+  <td><code class="whole">DELAY</code></td>
+  <td>the task has called <code class="whole">vTaskDelay</code></td>
+</tr>
+<tr>
+  <td><code class="whole">TIME_OVER</code></td>
+  <td>the time of its <code class="whole">vTaskDelay</code> has come</td>
+</tr>
+<tr>
+  <td><code class="whole">SUSPEND</code>, <code class="whole">RESUME</code></td>
+  <td>somebody has called <code class="whole">vTaskSuspend</code> or <code class="whole">vTaskResume</code> for this task</td>
+</tr>
+</tbody>
+</table>
+<p>If the event does not fit the state, the state stays the same. In one point, the drawing is not complete: <code class="whole">SUSPEND</code> works in <em>every</em> state, not only for a running task.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> state { READY, RUNNING, BLOCKED, SUSPENDED };
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> event { CHOSEN, DISPLACED, DELAY, TIME_OVER, SUSPEND, RESUME };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">enum</span> state <span class="t-fn">next_state</span>(<span class="t-key">enum</span> state state, <span class="t-key">enum</span> event event)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)event;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> state;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;ready&quot;</span>, <span class="t-str">&quot;running&quot;</span>, <span class="t-str">&quot;blocked&quot;</span>, <span class="t-str">&quot;suspended&quot;</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">enum</span> event events[] = {CHOSEN, DISPLACED, CHOSEN, DELAY, CHOSEN, TIME_OVER,
+</span><span class="ln" data-n="17">                                 SUSPEND, TIME_OVER, RESUME, CHOSEN};
+</span><span class="ln" data-n="18">    <span class="t-key">enum</span> state state = READY;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="21">        state = <span class="t-fn">next_state</span>(state, events[i]);
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, names[state]);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write a <code class="whole">switch</code> over the events, and check in each case whether the present state fits.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> state { READY, RUNNING, BLOCKED, SUSPENDED };
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> event { CHOSEN, DISPLACED, DELAY, TIME_OVER, SUSPEND, RESUME };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">enum</span> state <span class="t-fn">next_state</span>(<span class="t-key">enum</span> state state, <span class="t-key">enum</span> event event)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">switch</span> (event) {
+</span><span class="ln" data-n="9">    <span class="t-key">case</span> CHOSEN:
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> state == READY ? RUNNING : state;
+</span><span class="ln" data-n="11">    <span class="t-key">case</span> DISPLACED:
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> state == RUNNING ? READY : state;
+</span><span class="ln" data-n="13">    <span class="t-key">case</span> DELAY:
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> state == RUNNING ? BLOCKED : state;
+</span><span class="ln" data-n="15">    <span class="t-key">case</span> TIME_OVER:
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> state == BLOCKED ? READY : state;
+</span><span class="ln" data-n="17">    <span class="t-key">case</span> SUSPEND:
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> SUSPENDED;
+</span><span class="ln" data-n="19">    <span class="t-key">case</span> RESUME:
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> state == SUSPENDED ? READY : state;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> state;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;ready&quot;</span>, <span class="t-str">&quot;running&quot;</span>, <span class="t-str">&quot;blocked&quot;</span>, <span class="t-str">&quot;suspended&quot;</span>};
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> <span class="t-key">enum</span> event events[] = {CHOSEN, DISPLACED, CHOSEN, DELAY, CHOSEN, TIME_OVER,
+</span><span class="ln" data-n="29">                                 SUSPEND, TIME_OVER, RESUME, CHOSEN};
+</span><span class="ln" data-n="30">    <span class="t-key">enum</span> state state = READY;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="33">        state = <span class="t-fn">next_state</span>(state, events[i]);
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, names[state]);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>running
+ready
+running
+blocked
+blocked
+ready
+suspended
+suspended
+ready
+running</samp></pre></figure></div></div></div>
+<p>The fifth event is <code class="whole">CHOSEN</code> for a blocked task. This cannot happen, so the state stays. And <code class="whole">TIME_OVER</code> does not wake a suspended task.</p>
+</details><p>Save your program as <code>my-work/19-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The clock that is always late</span></h3><p>A task measures the temperature every 100 ms. Each measurement takes 7 ms. This program simulates the time. <code class="whole">delay</code> and <code class="whole">delay_until</code> do what <code class="whole">vTaskDelay</code> and <code class="whole">xTaskDelayUntil</code> do. The measurements should begin at 0, 100, 200, 300 and 400. Correct <code class="whole">run_measure</code>. Leave <code class="whole">main</code> as it is. (It sets the clock back to 0 afterwards and tries <code class="whole">delay_until</code> once, so that the last line is always the same.)</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> now;                                 <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">delay</span>(<span class="t-key">int</span> ms)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    now += ms;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Sleeps until *due + period, and moves *due along. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">delay_until</span>(<span class="t-key">int</span> *due, <span class="t-key">int</span> period)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    *due += period;
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (*due &gt; now) {
+</span><span class="ln" data-n="15">        now = *due;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;measured at %d\n&quot;</span>, now);
+</span><span class="ln" data-n="22">    now += <span class="t-num">7</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">measure</span>();
+</span><span class="ln" data-n="29">        <span class="t-fn">delay</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">run_measure</span>();
+</span><span class="ln" data-n="38">    now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">    <span class="t-fn">delay_until</span>(&amp;due, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;end at %d\n&quot;</span>, now);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">run_measure</code> needs its own variable <code class="whole">due</code>, which begins with 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> now;                                 <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Sleeps until *due + period, and moves *due along. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">delay_until</span>(<span class="t-key">int</span> *due, <span class="t-key">int</span> period)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    *due += period;
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (*due &gt; now) {
+</span><span class="ln" data-n="10">        now = *due;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;measured at %d\n&quot;</span>, now);
+</span><span class="ln" data-n="17">    now += <span class="t-num">7</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">measure</span>();
+</span><span class="ln" data-n="26">        <span class="t-fn">delay_until</span>(&amp;due, <span class="t-num">100</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">run_measure</span>();
+</span><span class="ln" data-n="35">    now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">    <span class="t-fn">delay_until</span>(&amp;due, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;end at %d\n&quot;</span>, now);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>measured at 0
+measured at 100
+measured at 200
+measured at 300
+measured at 400
+end at 1000</samp></pre></figure></div></div></div>
+<p>The wrong version measures at 0, 107, 214, 321 and 428. After one hour, it is more than two hundred seconds behind, and nobody notices, because each single pause is right. (The compiler warns that <code class="whole">delay</code> is no longer used, so it was deleted.)</p>
+</details><p>Save your program as <code>my-work/19-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Will it fit?</span></h3><p>Write <code class="whole">ex4.c</code>. It calculates in advance whether the heap is large enough for all tasks. <code class="whole">./ex4 HEAP</code> gets the size of the heap in bytes, and reads one task per line from standard input: <code class="whole">NAME WORDS</code>. A task needs WORDS × 4 bytes, rounded up to a multiple of 8, plus 88 bytes. (We ignore the 16 bytes at the end of the heap.) For <code class="whole">./ex4 4096</code> and the lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">valve 128
+</span><span class="ln" data-n="2">network 600
+</span><span class="ln" data-n="3">display 256
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">valve: 600 bytes, 3496 left
+</span><span class="ln" data-n="2">network: 2488 bytes, 1008 left
+</span><span class="ln" data-n="3">display: 1112 bytes, NOT ENOUGH
+</span><span class="ln" data-n="4">2 of 3 tasks fit
+</span></code></pre></figure>
+<p>A task that does not fit takes nothing away, and the next ones are still tried. The exit status is 0 if all fit, otherwise 1. NAME has at most 15 characters, WORDS is from 1 to 100,000, and HEAP from 0 to 10,000,000. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2. A wrong HEAP: <code class="whole">Usage: ex4 HEAP</code> on stderr and 2. If there is no task, print <code class="whole">0 of 0 tasks fit</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Rounding up to a multiple of 8: <code class="whole">(bytes + 7) / 8 * 8</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { EXTRA = <span class="t-num">88</span> };                            <span class="t-com">/* TCB and notes of the heap */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> left = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> tasks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> fit = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || left &lt; <span class="t-num">0</span> || left &gt; <span class="t-num">10000000</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 HEAP\n&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="19">        <span class="t-key">char</span> name[<span class="t-num">17</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="21">        <span class="t-key">long</span> words = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        tasks++;
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %ld %1s&quot;</span>, name, &amp;words, rest) != <span class="t-num">2</span> || name[<span class="t-num">15</span>] != <span class="t-str">&#x27;\0&#x27;</span>
+</span><span class="ln" data-n="25">            || words &lt; <span class="t-num">1</span> || words &gt; <span class="t-num">100000</span>) {
+</span><span class="ln" data-n="26">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, tasks);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-key">long</span> bytes = (words * <span class="t-num">4</span> + <span class="t-num">7</span>) / <span class="t-num">8</span> * <span class="t-num">8</span> + EXTRA;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %ld bytes, &quot;</span>, name, bytes);
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (bytes &gt; left) {
+</span><span class="ln" data-n="34">            <span class="t-fn">printf</span>(<span class="t-str">&quot;NOT ENOUGH\n&quot;</span>);
+</span><span class="ln" data-n="35">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">        left -= bytes;
+</span><span class="ln" data-n="38">        fit++;
+</span><span class="ln" data-n="39">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld left\n&quot;</span>, left);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d tasks fit\n&quot;</span>, fit, tasks);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> fit == tasks ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 4096</code><button type="button" class="copy" data-copy="./ex4 4096">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 4096; exit status 1)</span></figcaption><pre tabindex="0"><samp>valve: 600 bytes, 3496 left
+network: 2488 bytes, 1008 left
+display: 1112 bytes, NOT ENOUGH
+2 of 3 tasks fit</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1000)</span></figcaption><pre tabindex="0"><samp>a: 96 bytes, 904 left
+b: 96 bytes, 808 left
+2 of 2 tasks fit</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0)</span></figcaption><pre tabindex="0"><samp>0 of 0 tasks fit</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1000; exit status 2)</span></figcaption><pre tabindex="0"><samp>a 1
+a: 96 bytes, 904 left
+b
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 x; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 HEAP</samp></pre></figure></div></div></div>
+<p>Do not forget the idle task, which FreeRTOS creates itself. It needs <code class="whole">configMINIMAL_STACK_SIZE</code> words, and one has to add it to the list by hand.</p>
+</details><p>Save your program as <code>my-work/19-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Play the kernel</span></h3><p>Write <code class="whole">ex5.c</code>. It reads commands from standard input, one per line, and plays what FreeRTOS does. After each command, it prints which task is running now:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">create NAME PRIORITY</code></td>
+  <td><code class="whole">xTaskCreate</code>. The new task is ready</td>
+</tr>
+<tr>
+  <td><code class="whole">delay N</code></td>
+  <td>the <em>running</em> task calls <code class="whole">vTaskDelay(N)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">tick</code></td>
+  <td>one tick passes</td>
+</tr>
+<tr>
+  <td><code class="whole">suspend NAME</code></td>
+  <td><code class="whole">vTaskSuspend</code> for this task</td>
+</tr>
+<tr>
+  <td><code class="whole">resume NAME</code></td>
+  <td><code class="whole">vTaskResume</code>. Does nothing if the task is not suspended</td>
+</tr>
+</tbody>
+</table>
+<p>For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">create log 1
+</span><span class="ln" data-n="2">create valve 3
+</span><span class="ln" data-n="3">delay 2
+</span><span class="ln" data-n="4">tick
+</span><span class="ln" data-n="5">tick
+</span><span class="ln" data-n="6">suspend valve
+</span><span class="ln" data-n="7">resume valve
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">log
+</span><span class="ln" data-n="2">valve
+</span><span class="ln" data-n="3">log
+</span><span class="ln" data-n="4">log
+</span><span class="ln" data-n="5">valve
+</span><span class="ln" data-n="6">log
+</span><span class="ln" data-n="7">valve
+</span></code></pre></figure>
+<p>If no task is ready, print <code class="whole">idle</code>. Priorities are from 1 to 100, and no two tasks have the same one. NAME has at most 15 characters, and no two tasks have the same name. N is from 1 to 1000. There are at most 20 tasks. A delayed task that is suspended forgets its delay: after <code class="whole">resume</code>, it is ready. Everything that breaks these rules, also a <code class="whole">delay</code> while <code class="whole">idle</code> is running or an unknown name, ends the program with <code class="whole">line N: wrong</code> on stderr and exit status 2. Otherwise, the exit status is 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>For each task: name, priority, <code class="whole">delay</code> (ticks that are left, 0 means none), and <code class="whole">suspended</code>. A task is ready if <code class="whole">delay</code> is 0 and it is not suspended.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Do not store who is running. After each command, look for the ready task with the largest priority.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">20</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> delay;                          <span class="t-com">/* ticks that are left */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> suspended;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">struct</span> task *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(tasks[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">            <span class="t-key">return</span> &amp;tasks[i];
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">struct</span> task *<span class="t-fn">running</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> task *best = NULL;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="32">        <span class="t-key">struct</span> task *t = &amp;tasks[i];
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (t-&gt;delay == <span class="t-num">0</span> &amp;&amp; !t-&gt;suspended &amp;&amp; (best == NULL || t-&gt;priority &gt; best-&gt;priority)) {
+</span><span class="ln" data-n="35">            best = t;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">create</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> priority)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (count == MOST || <span class="t-fn">strlen</span>(name) &gt;= NAME || <span class="t-fn">find</span>(name) != NULL || priority &lt; <span class="t-num">1</span>
+</span><span class="ln" data-n="44">        || priority &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (tasks[i].priority == priority) {
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">snprintf</span>(tasks[count].name, NAME, <span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="53">    tasks[count].priority = priority;
+</span><span class="ln" data-n="54">    count++;
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">execute</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> word[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="61">    <span class="t-key">char</span> name[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="64">    <span class="t-key">struct</span> task *t = NULL;
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;create %19s %d %1s&quot;</span>, name, &amp;number, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="67">        <span class="t-key">return</span> <span class="t-fn">create</span>(name, number);
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;delay %d %1s&quot;</span>, &amp;number, rest) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="70">        t = <span class="t-fn">running</span>();
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (t == NULL || number &lt; <span class="t-num">1</span> || number &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="72">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74">        t-&gt;delay = number;
+</span><span class="ln" data-n="75">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%9s %19s %1s&quot;</span>, word, name, rest) == <span class="t-num">1</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;tick&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="78">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="79">            tasks[i].delay -= tasks[i].delay &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">        }
+</span><span class="ln" data-n="81">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    t = <span class="t-fn">find</span>(name);
+</span><span class="ln" data-n="84">    <span class="t-key">if</span> (t == NULL || rest[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="85">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;suspend&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="88">        t-&gt;suspended = <span class="t-key">true</span>;
+</span><span class="ln" data-n="89">        t-&gt;delay = <span class="t-num">0</span>;
+</span><span class="ln" data-n="90">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;resume&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="93">        t-&gt;suspended = <span class="t-key">false</span>;
+</span><span class="ln" data-n="94">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="95">    }
+</span><span class="ln" data-n="96">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="97">}
+</span><span class="ln" data-n="98"> 
+</span><span class="ln" data-n="99"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="100">{
+</span><span class="ln" data-n="101">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="102"> 
+</span><span class="ln" data-n="103">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="104">        <span class="t-key">if</span> (!<span class="t-fn">execute</span>(line)) {
+</span><span class="ln" data-n="105">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="106">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="107">        }
+</span><span class="ln" data-n="108"> 
+</span><span class="ln" data-n="109">        <span class="t-key">const</span> <span class="t-key">struct</span> task *t = <span class="t-fn">running</span>();
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, t == NULL ? <span class="t-str">&quot;idle&quot;</span> : t-&gt;name);
+</span><span class="ln" data-n="112">    }
+</span><span class="ln" data-n="113">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="114">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>log
+valve
+log
+log
+valve
+log
+valve</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>idle
+a
+idle
+idle
+a
+idle
+idle</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>create a 5
+a
+create b 5
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>delay 1
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>create a 5
+a
+suspend b
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>Note the third line of the first example. Directly after <code class="whole">create valve 3</code>, the valve runs, because it is more important than <code class="whole">log</code>. In the real FreeRTOS, it is the same, if the scheduler has already been started: <code class="whole">xTaskCreate</code> does not even return to the less important task before the new one has run.</p>
+</details><p>Save your program as <code>my-work/19-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A task calls <code class="whole">vTaskDelay(10)</code>. In which state is it then?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>ready</span><span class="fb" hidden>Then it could run at once.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>blocked</span><span class="fb" hidden>Yes. It waits for a time and needs no processor.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>suspended</span><span class="fb" hidden>This happens only with <code class="whole">vTaskSuspend</code>, and it has no end by itself.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Blocked means waiting for a time or an event.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>xTaskCreate(run, &quot;x&quot;, 256, NULL, 1, NULL)</code>. How large is the stack?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>256 bytes</span><span class="fb" hidden>The number is not in bytes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>1024 bytes</span><span class="fb" hidden>Yes. 256 words with 4 bytes each.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>256 kilobytes</span><span class="fb" hidden>No chip of this kind has so much RAM.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Stacks are counted in words, but <code class="whole">configTOTAL_HEAP_SIZE</code> in bytes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which task runs, if both are ready?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>the one with priority 1, because 1 is more important than 4</span><span class="fb" hidden>This is how the NVIC counts.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>the one with priority 4</span><span class="fb" hidden>Yes. For FreeRTOS tasks, the larger number wins.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>both take turns</span><span class="fb" hidden>Only if they have the same priority.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Zephyr and the NVIC count the other way round. Always look it up.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which file must be replaced if the project moves to a RISC-V chip?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">tasks.c</code></span><span class="fb" hidden>It contains only plain C, and is the same for all processors.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">port.c</code></span><span class="fb" hidden>Yes. There is everything that depends on the core.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>all your tasks</span><span class="fb" hidden>They do not notice.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The kernel is divided into a common part and a port.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A task should measure exactly every 100 ms. Which function is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">vTaskDelay</code>, because it is simpler</span><span class="fb" hidden>The time for the work is added in each round.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">vTaskSuspend</code></span><span class="fb" hidden>Then somebody else would have to wake it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">xTaskDelayUntil</code></span><span class="fb" hidden>Yes. It counts from the last planned time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A pause is not a period.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>FreeRTOS is a kernel of a few C files, a port for your processor, and a <code class="whole">FreeRTOSConfig.h</code> that you write yourself.</li>
+<li><code class="whole">configASSERT</code> finds most mistakes in using it. Always define it.</li>
+<li><code>xTaskCreate(function, name, words, parameter, priority, &amp;handle)</code>. Check for <code class="whole">pdPASS</code>.</li>
+<li>The parameter of a task must live as long as the task.</li>
+<li>Running, ready, blocked, suspended. Blocked tasks need no processor time.</li>
+<li><code class="whole">vTaskDelay</code> for a pause, <code class="whole">xTaskDelayUntil</code> for a period. Times with <code class="whole">pdMS_TO_TICKS</code>.</li>
+<li>Larger numbers are more important for FreeRTOS tasks.</li>
+<li>Zephyr is a whole system with drivers, FreeRTOS is a kernel.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>nothing at all</td>
+  <td>names of the three handlers, heap too small</td>
+</tr>
+<tr>
+  <td>&quot;FreeRTOS complains&quot;</td>
+  <td>look at the named line in the source</td>
+</tr>
+<tr>
+  <td>a task gets wrong data</td>
+  <td>its parameter was a local variable</td>
+</tr>
+<tr>
+  <td>a task is missing</td>
+  <td><code class="whole">xTaskCreate</code> failed, nobody looked</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>We gave the valve priority 3, the buttons 2 and the display 1, and it worked. But was this the right order? And how can you be sure, before the device is built, that all three will <em>always</em> be in time? The next chapter shows how to calculate it.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-03-first-freertos-program"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-02-build-a-tiny-scheduler.html"><small>Previous</small>Build a tiny scheduler</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

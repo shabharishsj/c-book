@@ -838,9 +838,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-01 | reviewed | tasks
 19-02 | reviewed | tick and context switch
 19-02 | reviewed | switching two tasks with PendSV
-19-03 | todo | a FreeRTOS example
-19-03 | todo | task states
-19-03 | todo | Zephyr mention
+19-03 | reviewed | a FreeRTOS example
+19-03 | reviewed | task states
+19-03 | reviewed | Zephyr mention
 19-04 | todo | scheduling
 19-04 | todo | rate-monotonic overview
 19-04 | todo | worst-case execution time
