@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locks and priority inversion - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-06" data-slug="19-06-locks-and-priority-inversion">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Locks and priority inversion</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-06</p>
+<h1>Locks and priority inversion</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>On 4 July 1997, the space probe Pathfinder landed on Mars, with a small rover on board. The pictures went around the world. A few days later, the computer of the lander began to restart by itself, again and again. Each time, the work of the rest of the day was lost and had to wait until the next day.</p>
+<p>The software ran on an RTOS, with many tasks. Three of them are important for this story:</p>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Priority</th>
+  <th>What it did</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>distribution of data</td>
+  <td>high</td>
+  <td>brought data to all others, many times per second, and had to be finished in time</td>
+</tr>
+<tr>
+  <td>communication and others</td>
+  <td>middle</td>
+  <td>long work, sometimes for many milliseconds</td>
+</tr>
+<tr>
+  <td>weather station</td>
+  <td>low</td>
+  <td>measured wind and air pressure, now and then</td>
+</tr>
+</tbody>
+</table>
+<p>The first one and the last one used the same storage for data. So that they would not disturb each other, there was a lock: whoever had it could use the storage, and the other one had to wait. The weather station held the lock only for a very short time. What could go wrong?</p>
+<p>One day, the following happened. The weather station had the lock. Just then, the distribution wanted it, and had to wait, as planned. But before the weather station could give it back, a task of <em>middle</em> priority woke up. It was more important than the weather station, so it interrupted it, and it worked for a long time. Now the unimportant weather station waited for the middle task, and the most important task of all waited for the weather station.</p>
+<p>Another task checked regularly whether the distribution had finished its work in time. It had not. So it did what it was made for: it restarted the computer.</p>
+<p>On the Earth, the team tried the same software on a copy of the lander, and recorded every change of a task. After about 18 hours, they had caught the mistake. The repair consisted of changing one setting of the lock from &quot;off&quot; to &quot;on&quot;. (What this setting does, you will see in this chapter.) They sent it to Mars, and the restarts were over.</p>
+<p>In this chapter, you build the same mistake on our board, with three similar tasks, and repair it with a single word.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Protect a common thing with a mutex</li>
+<li>Explain what a semaphore is, and what it is not</li>
+<li>Recognise priority inversion, and say why priority inheritance helps</li>
+<li>Avoid deadlocks with a fixed order</li>
+<li>Decide when no lock is needed at all</li>
+</ul>
+</section>
+
+<h2 id="a-key-for-one">A key for one</h2>
+<p>Two tasks with the same priority print a line each. The serial port is slow here: after each word, the task sleeps for one tick, as a real driver would do:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">lines.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;semphr.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> SemaphoreHandle_t port;                  <span class="t-com">/* whoever has it may print */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">say_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (USE_LOCK) {
+</span><span class="ln" data-n="11">        <span class="t-fn">xSemaphoreTake</span>(port, portMAX_DELAY);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = text; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="14">        <span class="t-key">const</span> <span class="t-key">char</span> one[<span class="t-num">2</span>] = {*p, <span class="t-str">&#x27;\0&#x27;</span>};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-fn">say</span>(one);
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (*p == <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="18">            <span class="t-fn">vTaskDelay</span>(<span class="t-num">1</span>);                      <span class="t-com">/* a slow port */</span>
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (USE_LOCK) {
+</span><span class="ln" data-n="22">        <span class="t-fn">xSemaphoreGive</span>(port);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_talker</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-fn">say_line</span>(context);
+</span><span class="ln" data-n="29">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);                  <span class="t-com">/* sleeps forever */</span>
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_end</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="35">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">100</span>));             <span class="t-com">/* by then, both are finished */</span>
+</span><span class="ln" data-n="36">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">static</span> <span class="t-key">char</span> first[] = <span class="t-str">&quot;the door is open\n&quot;</span>;
+</span><span class="ln" data-n="42">    <span class="t-key">static</span> <span class="t-key">char</span> second[] = <span class="t-str">&quot;21 degrees outside\n&quot;</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    port = <span class="t-fn">xSemaphoreCreateMutex</span>();
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (port == NULL || <span class="t-fn">xTaskCreate</span>(run_talker, <span class="t-str">&quot;first&quot;</span>, <span class="t-num">128</span>, first, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="46">        || <span class="t-fn">xTaskCreate</span>(run_talker, <span class="t-str">&quot;second&quot;</span>, <span class="t-num">128</span>, second, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="47">        || <span class="t-fn">xTaskCreate</span>(run_end, <span class="t-str">&quot;end&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="48">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="49">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre></figure>
+<p>(<code class="whole">USE_LOCK</code> is defined on the command line, so that we can see both cases.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh lines -DUSE_LOCK=0</kbd>
+<kbd>$ board -kernel lines.elf</kbd>
+the 21 door degrees is outside
+open
+<kbd>$ bash build.sh lines -DUSE_LOCK=1</kbd>
+<kbd>$ board -kernel lines.elf</kbd>
+the door is open
+21 degrees outside</samp></pre></figure>
+<p>Without the lock, the scheduler changes after each word, and the two sentences are woven into each other. With the lock, one line is finished before the other one begins. (Why does the second task come first? Both have the same priority. In this case, FreeRTOS begins with the one that was created last. Never rely on such an order.)</p>
+<p>The lock is a <strong>mutex</strong> (from <em>mutual exclusion</em>). You know it from <a href="13-11-threads.html">Threads</a>. In FreeRTOS, it is used like this:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">xSemaphoreCreateMutex()</code></td>
+  <td>creates a mutex that is free. Returns a handle, or <code class="whole">NULL</code></td>
+</tr>
+<tr>
+  <td><code>xSemaphoreTake(mutex, ticks)</code></td>
+  <td>takes it. If somebody else has it, the task sleeps until it is free, or until the time is over. Returns <code class="whole">pdTRUE</code> if the task has it now, and <code class="whole">pdFALSE</code> if the time is over</td>
+</tr>
+<tr>
+  <td><code class="whole">xSemaphoreGive(mutex)</code></td>
+  <td>gives it back. Whoever waits for it is woken up</td>
+</tr>
+</tbody>
+</table>
+<p>The header is <code class="whole">semphr.h</code>. The part between <code class="whole">Take</code> and <code class="whole">Give</code> is the <strong>critical section</strong> of this mutex. Unlike a section with locked interrupts, it stops only those who want the <em>same</em> mutex. All others go on.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The key on the hook</span></p><p>A petrol station has one toilet, and one key that hangs on a hook. Whoever wants to go in takes the key. If the hook is empty, you wait until somebody brings the key back. Nobody checks whether you really go in only with the key. It works because everybody keeps to it.</p>
+<p><strong>Where this breaks down:</strong> a person in front of the empty hook can see who is inside, and knock. A task can only wait. And the lock does not know what it protects. This is known only to you, so write it into a comment beside the handle.</p>
+</section>
+
+<h2 id="counting-semaphores">Counting: semaphores</h2>
+<p>Sometimes, a thing exists more than once. There are two charging stations and four cars. A <strong>semaphore</strong> is a counter at which one can sleep. <code class="whole">Take</code> makes it smaller by one. If it is already 0, the task waits. <code class="whole">Give</code> makes it larger by one, and wakes up somebody who waits.</p>
+
+<figure class="code"><figcaption><span class="file">rooms.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;semphr.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { CARS = <span class="t-num">4</span>, PLACES = <span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> SemaphoreHandle_t free_places;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> SemaphoreHandle_t port;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> uint32_t finished;                       <span class="t-com">/* only while holding port */</span>
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">report</span>(uint32_t car, <span class="t-key">const</span> <span class="t-key">char</span> *what)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">xSemaphoreTake</span>(port, portMAX_DELAY);
+</span><span class="ln" data-n="15">    <span class="t-fn">say_number</span>(what, car);
+</span><span class="ln" data-n="16">    <span class="t-fn">xSemaphoreGive</span>(port);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_car</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> uint32_t *number = context;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">xSemaphoreTake</span>(free_places, portMAX_DELAY);         <span class="t-com">/* one place less */</span>
+</span><span class="ln" data-n="24">    <span class="t-fn">report</span>(*number, <span class="t-str">&quot;charging begins, car&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">100</span> + <span class="t-num">10</span> * *number));
+</span><span class="ln" data-n="26">    <span class="t-fn">report</span>(*number, <span class="t-str">&quot;  charging ends, car&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">xSemaphoreGive</span>(free_places);                        <span class="t-com">/* one place more */</span>
+</span><span class="ln" data-n="28">    <span class="t-fn">xSemaphoreTake</span>(port, portMAX_DELAY);
+</span><span class="ln" data-n="29">    finished++;
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (finished == CARS) {
+</span><span class="ln" data-n="31">        <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">xSemaphoreGive</span>(port);
+</span><span class="ln" data-n="34">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">static</span> <span class="t-key">const</span> uint32_t numbers[CARS] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>};
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    free_places = <span class="t-fn">xSemaphoreCreateCounting</span>(PLACES, PLACES);
+</span><span class="ln" data-n="42">    port = <span class="t-fn">xSemaphoreCreateMutex</span>();
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (free_places == NULL || port == NULL) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CARS; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_car, <span class="t-str">&quot;car&quot;</span>, <span class="t-num">128</span>, (<span class="t-key">void</span> *)&amp;numbers[i],
+</span><span class="ln" data-n="48">                        (UBaseType_t)(CARS - i), NULL) != pdPASS) {
+</span><span class="ln" data-n="49">            <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="50">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh rooms</kbd>
+<kbd>$ board -kernel rooms.elf</kbd>
+charging begins, car 1
+charging begins, car 2
+  charging ends, car 1
+charging begins, car 3
+  charging ends, car 2
+charging begins, car 4
+  charging ends, car 3
+  charging ends, car 4</samp></pre></figure>
+<p>(The cars have the priorities 4 to 1 here, only so that they arrive in the order of their numbers. <code class="whole">UBaseType_t</code> is the type of a priority.)</p>
+<p>There are never more than two cars charging at the same time. As soon as one is finished, the next one begins. <code>xSemaphoreCreateCounting(2, 2)</code> means: at most 2, and 2 at the beginning.</p>
+<p>A semaphore that only knows 0 and 1 is called a <strong>binary semaphore</strong>. At first sight, it looks exactly like a mutex. But they are made for different things:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Mutex</th>
+  <th>Binary semaphore</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Question</td>
+  <td>who may use this thing?</td>
+  <td>has something happened?</td>
+</tr>
+<tr>
+  <td>Who gives it back?</td>
+  <td>always the task that has taken it</td>
+  <td>anybody, usually <em>another</em> task or an interrupt handler</td>
+</tr>
+<tr>
+  <td>At the beginning</td>
+  <td>free</td>
+  <td>empty: nothing has happened yet</td>
+</tr>
+<tr>
+  <td>Knows its owner</td>
+  <td>yes</td>
+  <td>no</td>
+</tr>
+</tbody>
+</table>
+<p>With a binary semaphore, a handler tells a task: &quot;wake up, there is something to do&quot;. You will see this in the next chapter. It is a signal. As a lock, it seems to work as well. The Pathfinder shows what is missing.</p>
+
+<h2 id="the-pathfinder-on-our-board">The Pathfinder on our board</h2>
+<p>Now we do on purpose what one should not do, and use a <em>binary semaphore</em> as a lock. <code class="whole">xSemaphoreCreateBinary</code> creates one. At first, it is empty, so <code class="whole">main</code> gives it once: &quot;the bus is free&quot;.</p>
+<p>There are three tasks, as on the Pathfinder. <code class="whole">low</code> plays the weather station, <code class="whole">middle</code> the communication, and <code class="whole">high</code> the distribution of data. <code class="whole">low</code> holds the bus for 5 milliseconds. <code class="whole">high</code> wants it at 2. <code class="whole">middle</code> does not need the bus at all, but has a lot to do from 3 on:</p>
+
+<figure class="code"><figcaption><span class="file">inversion.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;semphr.h&quot;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-pre">#ifndef</span> CREATE
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> CREATE xSemaphoreCreateBinary           <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="10"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> SemaphoreHandle_t bus;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Busy for about so many milliseconds of its own time. Measured in QEMU. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t ms)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">volatile</span> uint32_t i = <span class="t-num">0</span>; i &lt; ms * <span class="t-num">4600</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-com">/* busy */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* The weather station: not important. Uses the bus for 5 ms. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_low</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="26">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;low:    has the bus at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="28">    <span class="t-fn">work</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;low:    gives it back at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="30">    <span class="t-fn">xSemaphoreGive</span>(bus);
+</span><span class="ln" data-n="31">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-com">/* The communication: works for a long time, and does not need the bus. */</span>
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_middle</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="38">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">3</span>));
+</span><span class="ln" data-n="39">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;middle: begins at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="40">    <span class="t-fn">work</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;middle: ends at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="42">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-com">/* The distribution of data: important. Needs the bus for a moment. */</span>
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_high</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="49">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">2</span>));
+</span><span class="ln" data-n="50">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;high:   wants the bus at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="51">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="52">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;high:   has it at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="53">    <span class="t-fn">xSemaphoreGive</span>(bus);
+</span><span class="ln" data-n="54">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">200</span>));
+</span><span class="ln" data-n="55">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    bus = <span class="t-fn">CREATE</span>();
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (bus == NULL || <span class="t-fn">xTaskCreate</span>(run_low, <span class="t-str">&quot;low&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="62">        || <span class="t-fn">xTaskCreate</span>(run_middle, <span class="t-str">&quot;middle&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">2</span>, NULL) != pdPASS
+</span><span class="ln" data-n="63">        || <span class="t-fn">xTaskCreate</span>(run_high, <span class="t-str">&quot;high&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="64">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="65">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-fn">xSemaphoreGive</span>(bus);                        <span class="t-com">/* free. (A mutex already is.) */</span>
+</span><span class="ln" data-n="68">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh inversion</kbd>
+<kbd>$ board -kernel inversion.elf</kbd>
+low:    has the bus at 0
+high:   wants the bus at 2
+middle: begins at 3
+middle: ends at 106
+low:    gives it back at 108
+high:   has it at 108</samp></pre></figure>
+<p><code class="whole">high</code> wanted the bus at 2 and got it at 108. It is the most important task, and it had to wait for more than 100 milliseconds. The lock itself was only held for 5 milliseconds of work.</p>
+
+<figure class="diagram timeline" role="img" aria-label="Without inheritance: low runs from 0 to 3 and has the bus, middle runs from 3 to 106, low runs from 106 to 108, and only then high runs."><div aria-hidden="true"><div class="lane"><b>high</b><div class="track"><span class="bar" style="left:1.82%;width:0.91%">wants the bus</span><span class="bar" style="left:98.18%;width:1.82%">has it</span></div></div><div class="lane"><b>middle</b><div class="track"><span class="bar" style="left:2.73%;width:93.64%">works for a long time</span></div></div><div class="lane"><b>low</b><div class="track"><span class="bar" style="left:0.00%;width:2.73%">has the bus</span><span class="bar" style="left:96.36%;width:1.82%">finishes</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:1.82%">2</span><span style="left:2.73%">3</span><span style="left:96.36%">106</span><span style="left:98.18%">108</span><span style="left:100.00%">110</span></div></div></div></figure>
+<p>(At 2 and at 108, <code class="whole">high</code> runs only for an instant, too short to be drawn. At 2, it asks for the bus and goes to sleep again, and <code class="whole">low</code> goes on until 3. <code class="whole">middle</code> ends at 106 and not at 103, because the ticks also take a little time.)</p>
+<p>Look at who waits for whom. <code class="whole">high</code> waits for <code class="whole">low</code>, because <code class="whole">low</code> has the bus. This is planned. <code class="whole">low</code> waits for <code class="whole">middle</code>, because <code class="whole">middle</code> is more important. This is also correct. But together, it means that <code class="whole">high</code> waits for <code class="whole">middle</code>, although it is more important, and the two have nothing to do with each other. The order of the priorities is turned round. This is called <strong>priority inversion</strong>.</p>
+<p>The worst thing about it: nobody can say how long it will take. It does not depend on how long <code class="whole">low</code> holds the lock. It depends on how much all tasks in the middle have to do. So no calculation from the <a href="19-04-will-it-meet-its-deadline.html">Will it meet its deadline?</a> is right any more.</p>
+
+<h3 id="one-word">One word</h3>
+<p><code class="whole">CREATE</code> in this program is a macro. Now we set it to <code class="whole">xSemaphoreCreateMutex</code>, and change nothing else:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh inversion -DCREATE=xSemaphoreCreateMutex</kbd>
+<kbd>$ board -kernel inversion.elf</kbd>
+low:    has the bus at 0
+high:   wants the bus at 2
+low:    gives it back at 5
+high:   has it at 5
+middle: begins at 5
+middle: ends at 108</samp></pre></figure>
+<p><code class="whole">high</code> gets the bus at 5. What has happened?</p>
+<p>A mutex knows who has it. When <code class="whole">high</code> begins to wait at 2, FreeRTOS sees that <code class="whole">low</code> has the mutex, and lifts <code class="whole">low</code> up to the priority of <code class="whole">high</code>, for as long as it holds it. This is called <strong>priority inheritance</strong>. <code class="whole">middle</code> wakes up at 3, but now, <code class="whole">low</code> is more important. So <code class="whole">low</code> finishes its 5 milliseconds, gives the mutex back, and falls down to its old priority at once. Then <code class="whole">high</code> runs, and then <code class="whole">middle</code>.</p>
+<p>The waiting time is now the length of the critical section of <code class="whole">low</code>, and no more. This is the &quot;longest lock&quot; of our formula. One can calculate with it again.</p>
+<p>On the Pathfinder, the lock was a real mutex. But the RTOS used there (VxWorks) has a setting for each mutex that says whether it inherits, and here, it was switched off. So it behaved like our binary semaphore. In FreeRTOS, there is no such setting. A mutex always inherits, and a binary semaphore never does. So choosing the right one of the two is the same decision.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">What the team wrote about it</span></p><p>Glenn Reeves, who led the software team, described the case later. Two details are remarkable.</p>
+<p>First, the mistake had been seen before the start. On the Earth, there had been one or two restarts that nobody could explain. The team could not make them happen again. There was a lot to do before the start, and so the question remained open. This is a lesson for everybody: a mistake that has appeared once is there, also if it does not come back for weeks.</p>
+<p>Second, the recording of all task changes was built into the software that flew to Mars. It would have been usual to remove such test tools before the start. The team left them in, on the principle that one should test what one flies, and fly what one has tested. Without them, it would have taken far longer than 18 hours.</p>
+</section>
+
+<h2 id="two-locks-the-deadly-embrace">Two locks: the deadly embrace</h2>
+<p>The logger takes the bus first, and then the memory card. The updater takes the card first, and then the bus:</p>
+
+<figure class="code"><figcaption><span class="file">dead.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;semphr.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> SemaphoreHandle_t bus;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> SemaphoreHandle_t card;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* BROKEN - do not copy: the two tasks take the locks in a different order. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_logger</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="13">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="14">    <span class="t-fn">say</span>(<span class="t-str">&quot;logger: has the bus\n&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">vTaskDelay</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">xSemaphoreTake</span>(card, portMAX_DELAY);
+</span><span class="ln" data-n="17">    <span class="t-fn">say</span>(<span class="t-str">&quot;logger: has both\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_updater</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="24">    <span class="t-fn">xSemaphoreTake</span>(card, portMAX_DELAY);
+</span><span class="ln" data-n="25">    <span class="t-fn">say</span>(<span class="t-str">&quot;updater: has the card\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">vTaskDelay</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="28">    <span class="t-fn">say</span>(<span class="t-str">&quot;updater: has both\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_watcher</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="35">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">1000</span>));
+</span><span class="ln" data-n="36">    <span class="t-fn">say</span>(<span class="t-str">&quot;a second later: nothing\n&quot;</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    bus = <span class="t-fn">xSemaphoreCreateMutex</span>();
+</span><span class="ln" data-n="43">    card = <span class="t-fn">xSemaphoreCreateMutex</span>();
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (bus == NULL || card == NULL
+</span><span class="ln" data-n="45">        || <span class="t-fn">xTaskCreate</span>(run_logger, <span class="t-str">&quot;logger&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="46">        || <span class="t-fn">xTaskCreate</span>(run_updater, <span class="t-str">&quot;updater&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="47">        || <span class="t-fn">xTaskCreate</span>(run_watcher, <span class="t-str">&quot;watcher&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">2</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="48">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="49">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh dead</kbd>
+<kbd>$ board -kernel dead.elf</kbd>
+logger: has the bus
+updater: has the card
+a second later: nothing</samp></pre></figure>
+<p>The two pauses of one tick make sure that each task gets its first lock before the other one asks for its second. Without them, it would go well nearly always, and this is what makes the mistake so unpleasant.</p>
+<p>Now each one has what the other one wants, and waits for what the other one has. No task will ever give anything back. This is a <strong>deadlock</strong>, as with the philosophers in <a href="13-12-threads-working-together.html">Waiting and deadlock</a>.</p>
+<p>On a device, a deadlock is especially unpleasant. All other tasks go on. The display still shows the time, the LED still blinks. Only the logger and the updater are silent. If the task that feeds the watchdog is not one of the two, nobody notices.</p>
+<p>There are three remedies, and the first one is the best:</p>
+<ol>
+<li><strong>A fixed order.</strong> Write down in one place: &quot;first the bus, then the card&quot;. If <em>all</em> tasks keep to it, a circle is impossible. Whoever only needs the card takes only the card.</li>
+<li><strong>Never hold two at once.</strong> Copy the data out of the first thing, give its lock back, and only then take the second one.</li>
+<li><strong>Wait with a limit.</strong> <code>xSemaphoreTake(card, pdMS_TO_TICKS(100))</code>. If it does not work, give back everything, report it, and try again later. This does not prevent the mistake, but the device does not stand still forever.</li>
+</ol>
+
+<figure class="diagram flow" role="img" aria-label="Two tasks in a circle: the logger has the bus and waits for the card, the updater has the card and waits for the bus."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Logger has the bus</span></span></div><div class="down" style="grid-area:2/1/3/2"><b>waits for</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Card</span></span></div><div class="down" style="grid-area:4/1/5/2"><b>belongs to</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Updater</span></span></div><div class="down" style="grid-area:6/1/7/2"><b>waits for</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Bus</span></span></div><div class="down" style="grid-area:8/1/9/2"><b>belongs to</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node jump"><span><i>↑ back to:</i> Logger has the bus</span></span></div></div></div></figure>
+
+<h2 id="do-you-need-the-lock">Do you need the lock?</h2>
+<p>Each lock is a place at which a task can stand still. Before you create one, ask whether it can be done without:</p>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Better than a mutex</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>several tasks print</td>
+  <td>a gatekeeper task with a queue</td>
+</tr>
+<tr>
+  <td>a task passes values on</td>
+  <td>a queue</td>
+</tr>
+<tr>
+  <td>only the newest value counts</td>
+  <td>a queue with one place and <code class="whole">xQueueOverwrite</code></td>
+</tr>
+<tr>
+  <td>one 32-bit number, <em>one</em> task writes, others read</td>
+  <td><code class="whole">volatile</code>, because the access is indivisible</td>
+</tr>
+<tr>
+  <td>two or three variables for a few instructions</td>
+  <td><code class="whole">taskENTER_CRITICAL()</code> and <code class="whole">taskEXIT_CRITICAL()</code></td>
+</tr>
+</tbody>
+</table>
+<p>The last line is the critical section that you know from <code class="whole">critical.h</code>, in the version of FreeRTOS. It locks interrupts, so it also works between tasks and handlers. But it holds up everybody, so it is only for a few instructions. A mutex is for longer things, such as a transfer over a bus.</p>
+<p>And if it must be a mutex, then make the section as short as possible. Prepare everything before it, and evaluate everything after it.</p>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The way out without giving back</span></p><p><strong>What you see:</strong> the device works. After the first reading error of the sensor, sometimes days later, everything that uses the bus stands still.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="2"><span class="t-key">bool</span> <span class="t-fn">read_sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="3">{
+</span><span class="ln" data-n="4">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (!<span class="t-fn">i2c_read</span>(SENSOR, value)) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> <span class="t-key">false</span>;                   <span class="t-com">/* and the bus stays locked */</span>
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-fn">xSemaphoreGive</span>(bus);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+<p><strong>Why:</strong> on the way with the error, <code class="whole">xSemaphoreGive</code> is missing. No tool complains. The mutex belongs to this task forever.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">bool</span> <span class="t-fn">read_sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">bool</span> ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-fn">xSemaphoreTake</span>(bus, portMAX_DELAY);
+</span><span class="ln" data-n="6">    ok = <span class="t-fn">i2c_read</span>(SENSOR, value);
+</span><span class="ln" data-n="7">    <span class="t-fn">xSemaphoreGive</span>(bus);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+<p><strong>How to avoid it:</strong> between <code class="whole">Take</code> and <code class="whole">Give</code>, there is no <code class="whole">return</code>, no <code class="whole">break</code> out of the section, and no <code class="whole">goto</code>. One entrance, one exit. The best way is one small function per device in which both calls stand, and nobody else touches the mutex.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A mutex in an interrupt handler</span></p><p><strong>What you see:</strong> &quot;FreeRTOS complains&quot;, or a device that stands still.</p>
+<p><strong>Why:</strong> a handler cannot sleep. If the mutex is taken, the handler would have to wait for a task, but no task can run as long as the handler is running. And a mutex belongs to a <em>task</em>, so inheritance makes no sense for a handler.</p>
+<p><strong>How to avoid it:</strong> a handler never takes a mutex. It puts the data into a queue or wakes up a task, and the task takes the mutex.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li><code class="whole">vTaskDelay</code> or waiting for a queue while holding a mutex. All others wait along. (<code class="whole">lines.c</code> does it, to play a slow port. For a port that is really so slow, a gatekeeper would be better.)</li>
+<li>The same task takes a normal mutex twice, for example in a function that calls another one. It waits for itself. (See the end of the chapter.)</li>
+<li>One mutex for everything. Then the display waits because somebody reads the clock.</li>
+<li>Two mutexes for the same data, one in each file. Then it is as if there were none.</li>
+<li>A binary semaphore as a lock. No inheritance, and a wrong <code class="whole">Give</code> by another task is not noticed.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Give the lock a time limit, always</span></p><p>Many teams forbid <code class="whole">portMAX_DELAY</code> for mutexes. If a bus is normally free after 5 milliseconds, then a waiting time of 100 is a sure sign of a mistake. With <code>configASSERT(xSemaphoreTake(bus, pdMS_TO_TICKS(100)) == pdTRUE)</code>, a deadlock during development becomes a message with a file and a line, in place of silence.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Hidden locks</span></p><p>Some locks you do not see. <code class="whole">printf</code> and <code class="whole">malloc</code> of the C library have locks of their own, if they are prepared for an RTOS at all. (With newlib, these are the functions <code class="whole">__malloc_lock</code> and <code class="whole">__malloc_unlock</code> from <a href="16-11-a-small-c-library.html">A small C library</a>.) If they are not prepared, two tasks may destroy the heap together. Drivers of the chip makers sometimes contain a flag &quot;I am busy&quot;, and <em>refuse</em> the second call with an error, in place of waiting. So before several tasks use a library, look in its documentation for the words &quot;thread-safe&quot; or &quot;reentrant&quot;.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does inheritance solve everything?</strong> No. It limits the waiting to the critical sections, but these waiting times remain. If a task needs three mutexes, it can be held up three times. And against a deadlock, inheritance does not help at all.</p>
+<p><strong>Why not simply switch the scheduler off during the access?</strong> This is possible with <code class="whole">vTaskSuspendAll()</code>. Then no other task runs at all, also none that has nothing to do with the bus. For a few microseconds, this is all right. For 5 milliseconds, it would hold up every task of the device, also those with the shortest deadlines.</p>
+<p><strong>Why does the binary semaphore not simply inherit as well?</strong> It does not know who will give it back. If it is a handler, there is no task whose priority could be raised.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-same-key-twice">The same key twice</h2><span class="tag">Deeper</span></summary><p>Sometimes, a function that holds the mutex must call another one that also takes it. For this, there is the <em>recursive mutex</em>: <code>xSemaphoreCreateRecursiveMutex</code>, with <code class="whole">xSemaphoreTakeRecursive</code> and <code class="whole">xSemaphoreGiveRecursive</code>. It counts how many times its owner has taken it, and becomes free only when it has been given back as many times.</p>
+<p>It is convenient, but often a sign that the borders in the program are not clear. The usual way without it: divide the module into outer functions that take the mutex and then call an inner function, and inner functions that expect that it is already taken. For example, <code class="whole">card_write</code> takes the mutex, and <code class="whole">card_write_locked</code> may be called only if one already has it.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-priority-ceiling">The priority ceiling</h2><span class="tag">Expert</span></summary><p>Inheritance acts only when somebody already waits. There is a stricter method: each mutex gets a fixed priority, the highest one of all tasks that ever use it. Whoever takes it has this priority at once, for as long as they hold it. This is called the <em>immediate priority ceiling</em> protocol.</p>
+<p>It has two pleasant properties on a processor with one core. A task is held up <em>at most once</em>, at its very beginning. And a deadlock is impossible, as long as nobody sleeps while holding a lock: until it is given back, no task that might want the same one runs at all. In return, one must know all users of each lock in advance. FreeRTOS does not offer it, but some systems for cars do (OSEK, AUTOSAR), and so does POSIX, with <code class="whole">PTHREAD_PRIO_PROTECT</code>.</p>
+<p>For interrupt handlers, you already know the same idea: with <code class="whole">BASEPRI</code> from <a href="18-01-the-interrupt-controller.html">chapter 18-01</a>, one locks all handlers up to the most important one that uses the data.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-06/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Count along</span></h3><p>What does this program print? <code class="whole">take</code> returns 0 if the semaphore is at 0. (A real task would sleep here.)</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { MOST = <span class="t-num">2</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> count = MOST;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">take</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    count--;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">give</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (count == MOST) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    count++;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">char</span> *actions = <span class="t-str">&quot;ttgtttggg&quot;</span>;          <span class="t-com">/* t: take, g: give */</span>
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = actions; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> ok = *p == <span class="t-str">&#x27;t&#x27;</span> ? <span class="t-fn">take</span>() : <span class="t-fn">give</span>();
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c %s, count %d\n&quot;</span>, *p, ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;no&quot;</span>, count);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write the count beside each letter. It never becomes less than 0 and never more than 2.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>t ok, count 1
+t ok, count 0
+g ok, count 1
+t ok, count 0
+t no, count 0
+t no, count 0
+g ok, count 1
+g ok, count 2
+g no, count 2</samp></pre></figure>
+<p>The fifth and the sixth letter want something that is not there. The last <code class="whole">g</code> gives back more than there was in the first place. This is a mistake in the program, and the semaphore refuses it.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A mutex that knows its owner</span></h3><p>Complete <code class="whole">mutex_take</code> and <code class="whole">mutex_give</code>. <code class="whole">owner</code> is the number of the task that has the mutex, or <code class="whole">NOBODY</code>. Both functions return <code class="whole">false</code> if it does not work: <code class="whole">take</code> if anybody has it, also the same task, and <code class="whole">give</code> if it does not belong to this task.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { NOBODY = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> mutex {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> owner;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">mutex_take</span>(<span class="t-key">struct</span> mutex *m, <span class="t-key">int</span> task)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)m;
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)task;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">mutex_give</span>(<span class="t-key">struct</span> mutex *m, <span class="t-key">int</span> task)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)m;
+</span><span class="ln" data-n="22">    (<span class="t-key">void</span>)task;
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">bool</span> ok, <span class="t-key">const</span> <span class="t-key">struct</span> mutex *m)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s, owner %d\n&quot;</span>, what, ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;refused&quot;</span>, m-&gt;owner);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">struct</span> mutex m = {.owner = NOBODY};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="36">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="37">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 gives&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="38">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 takes again&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="39">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 gives&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="40">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 gives again&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="41">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Both functions consist of one check, one assignment and one <code class="whole">return true</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { NOBODY = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> mutex {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> owner;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">mutex_take</span>(<span class="t-key">struct</span> mutex *m, <span class="t-key">int</span> task)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (m-&gt;owner != NOBODY) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    m-&gt;owner = task;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">mutex_give</span>(<span class="t-key">struct</span> mutex *m, <span class="t-key">int</span> task)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (m-&gt;owner != task) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    m-&gt;owner = NOBODY;
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">bool</span> ok, <span class="t-key">const</span> <span class="t-key">struct</span> mutex *m)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s, owner %d\n&quot;</span>, what, ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;refused&quot;</span>, m-&gt;owner);
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> mutex m = {.owner = NOBODY};
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="38">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="39">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 gives&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="40">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 takes again&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="41">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 gives&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="42">    <span class="t-fn">show</span>(<span class="t-str">&quot;1 gives again&quot;</span>, <span class="t-fn">mutex_give</span>(&amp;m, <span class="t-num">1</span>), &amp;m);
+</span><span class="ln" data-n="43">    <span class="t-fn">show</span>(<span class="t-str">&quot;2 takes&quot;</span>, <span class="t-fn">mutex_take</span>(&amp;m, <span class="t-num">2</span>), &amp;m);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 takes: ok, owner 1
+2 takes: refused, owner 1
+2 gives: refused, owner 1
+1 takes again: refused, owner 1
+1 gives: ok, owner -1
+1 gives again: refused, owner -1
+2 takes: ok, owner 2</samp></pre></figure></div></div></div>
+<p>(In <code class="whole">main</code>, <code class="whole">mutex_take(...)</code> and <code class="whole">&amp;m</code> are arguments of the same call. The order in which they are evaluated does not matter here, because <code class="whole">show</code> reads <code class="whole">m-&gt;owner</code> only afterwards, through the pointer.)</p>
+<p>In a real RTOS, both functions run in a critical section, and &quot;refused&quot; for <code class="whole">take</code> means: put this task on the waiting list.</p>
+</details><p>Save your program as <code>my-work/19-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The bus that stays locked</span></h3><p>After the second reading, this program can no longer read anything. The sensor delivers an error once, and this must not block the bus. The output should be <code class="whole">21</code>, <code class="whole">error</code>, <code class="whole">23</code>, <code class="whole">24</code>, one per line. Correct <code class="whole">read_sensor</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> ok = !locked;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">give</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Plays a sensor. The second reading fails. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">static</span> <span class="t-key">int</span> reading = <span class="t-num">20</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    reading++;
+</span><span class="ln" data-n="25">    *value = reading;
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> reading != <span class="t-num">22</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (!<span class="t-fn">take</span>()) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;the bus is locked\n&quot;</span>);
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (!<span class="t-fn">sensor</span>(value)) {
+</span><span class="ln" data-n="36">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">give</span>();
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="45">        <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">read_sensor</span>(&amp;value)) {
+</span><span class="ln" data-n="48">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, value);
+</span><span class="ln" data-n="49">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="50">            <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Store the result of <code class="whole">sensor</code> in a variable, give the bus back, and return the result only then.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> ok = !locked;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">give</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Plays a sensor. The second reading fails. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">static</span> <span class="t-key">int</span> reading = <span class="t-num">20</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    reading++;
+</span><span class="ln" data-n="25">    *value = reading;
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> reading != <span class="t-num">22</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_sensor</span>(<span class="t-key">int</span> *value)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">bool</span> ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (!<span class="t-fn">take</span>()) {
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;the bus is locked\n&quot;</span>);
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    ok = <span class="t-fn">sensor</span>(value);
+</span><span class="ln" data-n="38">    <span class="t-fn">give</span>();
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="45">        <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">read_sensor</span>(&amp;value)) {
+</span><span class="ln" data-n="48">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, value);
+</span><span class="ln" data-n="49">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="50">            <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>21
+error
+23
+24</samp></pre></figure></div></div></div>
+<p>The first <code class="whole">return false</code> may stay, because there, the bus has not been taken.</p>
+</details><p>Save your program as <code>my-work/19-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Who held it for how long?</span></h3><p>For the calculation of response times, you need the longest critical section of each lock. A device has recorded every <code class="whole">take</code> and <code class="whole">give</code>. Write <code class="whole">ex4.c</code>. It reads lines of the form <code class="whole">TICK TASK take LOCK</code> or <code class="whole">TICK TASK give LOCK</code> from standard input. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0 low take bus
+</span><span class="ln" data-n="2">5 low give bus
+</span><span class="ln" data-n="3">6 high take bus
+</span><span class="ln" data-n="4">7 high give bus
+</span><span class="ln" data-n="5">8 low take card
+</span><span class="ln" data-n="6">20 low give card
+</span></code></pre></figure>
+<p>it prints one line for each lock, in the order in which they first appear:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">bus: 2 times, longest 5 by low
+</span><span class="ln" data-n="2">card: 1 times, longest 12 by low
+</span></code></pre></figure>
+<p>If two sections are equally long, the first one counts. The recording must make sense. If not, print one of these messages on stderr, and end with exit status 1:</p>
+<ul>
+<li><code>line N: LOCK belongs to TASK</code> if somebody takes a lock that is not free, or gives back a lock that belongs to somebody else. (TASK is the present owner.)</li>
+<li><code class="whole">line N: LOCK is free</code> if somebody gives back a lock that nobody has.</li>
+<li><code class="whole">TASK still has LOCK</code> if, at the end, a lock has not been given back. Only the first such lock is reported.</li>
+</ul>
+<p>In these cases, no other line is printed. TICK is from 0 to 1,000,000,000 and never becomes smaller. TASK and LOCK have at most 15 characters, and there are at most 20 locks. For a line that does not have this form, or breaks one of these limits: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>One structure per lock: name, owner (an empty text means free), since when, how many times, the longest time, and by whom.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">20</span>, NAME = <span class="t-num">17</span> };                  <span class="t-com">/* one more than allowed, to notice it */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> lock {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> owner[NAME];                           <span class="t-com">/* empty: free */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> since;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> times;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> longest;
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> by[NAME];
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> lock locks[MOST];
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* The lock with this name. If there is none, a new one. NULL: too many. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">struct</span> lock *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(locks[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">            <span class="t-key">return</span> &amp;locks[i];
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (count == MOST) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">snprintf</span>(locks[count].name, NAME, <span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="31">    locks[count].longest = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    count++;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> &amp;locks[count - <span class="t-num">1</span>];
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="39">    <span class="t-key">long</span> before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="42">        <span class="t-key">char</span> task[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="43">        <span class="t-key">char</span> action[<span class="t-num">6</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="44">        <span class="t-key">char</span> name[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="45">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="46">        <span class="t-key">long</span> tick = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">        <span class="t-key">struct</span> lock *k = NULL;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %16s %5s %16s %1s&quot;</span>, &amp;tick, task, action, name, rest) != <span class="t-num">4</span>
+</span><span class="ln" data-n="50">            || <span class="t-fn">strlen</span>(task) &gt; <span class="t-num">15</span> || <span class="t-fn">strlen</span>(name) &gt; <span class="t-num">15</span> || tick &lt; before || tick &gt; <span class="t-num">1000000000</span>
+</span><span class="ln" data-n="51">            || (<span class="t-fn">strcmp</span>(action, <span class="t-str">&quot;take&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(action, <span class="t-str">&quot;give&quot;</span>) != <span class="t-num">0</span>)
+</span><span class="ln" data-n="52">            || (k = <span class="t-fn">find</span>(name)) == NULL) {
+</span><span class="ln" data-n="53">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="54">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">        before = tick;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">        <span class="t-key">bool</span> take = action[<span class="t-num">0</span>] == <span class="t-str">&#x27;t&#x27;</span>;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (!take &amp;&amp; k-&gt;owner[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="61">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: %s is free\n&quot;</span>, number, name);
+</span><span class="ln" data-n="62">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (k-&gt;owner[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; (take || <span class="t-fn">strcmp</span>(k-&gt;owner, task) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="65">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: %s belongs to %s\n&quot;</span>, number, name, k-&gt;owner);
+</span><span class="ln" data-n="66">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (take) {
+</span><span class="ln" data-n="69">            <span class="t-fn">snprintf</span>(k-&gt;owner, NAME, <span class="t-str">&quot;%s&quot;</span>, task);
+</span><span class="ln" data-n="70">            k-&gt;since = tick;
+</span><span class="ln" data-n="71">            k-&gt;times++;
+</span><span class="ln" data-n="72">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="73">            k-&gt;owner[<span class="t-num">0</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="74">            <span class="t-key">if</span> (tick - k-&gt;since &gt; k-&gt;longest) {
+</span><span class="ln" data-n="75">                k-&gt;longest = tick - k-&gt;since;
+</span><span class="ln" data-n="76">                <span class="t-fn">snprintf</span>(k-&gt;by, NAME, <span class="t-str">&quot;%s&quot;</span>, task);
+</span><span class="ln" data-n="77">            }
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="81">        <span class="t-key">if</span> (locks[i].owner[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="82">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s still has %s\n&quot;</span>, locks[i].owner, locks[i].name);
+</span><span class="ln" data-n="83">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="84">        }
+</span><span class="ln" data-n="85">    }
+</span><span class="ln" data-n="86">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="87">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d times, longest %ld by %s\n&quot;</span>, locks[i].name, locks[i].times,
+</span><span class="ln" data-n="88">               locks[i].longest, locks[i].by);
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="91">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>bus: 2 times, longest 5 by low
+card: 1 times, longest 12 by low</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>0 a take bus
+3 b give bus
+line 2: bus belongs to a</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>0 a take bus
+3 a take bus
+line 2: bus belongs to a</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>0 a give bus
+line 1: bus is free</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>0 a take bus
+a still has bus</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>5 a take bus
+4 a give bus
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>FreeRTOS can record such things: it has macros such as <code class="whole">traceTAKE_MUTEX</code> for this, which are empty and which you can fill in <code class="whole">FreeRTOSConfig.h</code>. The team of the Pathfinder had something very similar.</p>
+</details><p>Save your program as <code>my-work/19-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Is a deadlock possible?</span></h3><p>A deadlock needs a circle. So one can find it without running the program, if one knows in which order each task takes its locks. Write <code class="whole">ex5.c</code>. Each line from standard input contains a task and then the locks that it takes one after the other, while it still holds the earlier ones: <code class="whole">TASK LOCK LOCK ...</code>. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">logger bus card
+</span><span class="ln" data-n="2">updater card display
+</span></code></pre></figure>
+<p>there is an order that fits for everybody, and the program prints it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">order: bus card display
+</span></code></pre></figure>
+<p>If several locks could be the next one, take the one that appears first in the input. If there is no such order, print <code class="whole">deadlock possible</code>, and end with exit status 1. A lock that appears twice in the same line is such a case, too.</p>
+<p>Names have at most 15 characters, there are at most 20 different locks, and a line has at most 199 characters. A line with only a task and no lock is allowed. An empty line, a name that is too long, or too many locks: <code class="whole">line N: wrong</code> on stderr and exit status 2. Without any lock, print <code class="whole">order:</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Note for each pair of locks whether one was taken directly before the other: <code class="whole">before[a][b] = true</code>. This is a graph, as in <a href="14-12-graphs.html">chapter 14-12</a>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Then again and again: look for the first lock that is not placed yet and that has no predecessor that is not placed yet. If there is none, but some are left, there is a circle.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">20</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">char</span> names[MOST][NAME];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> before[MOST][MOST];                 <span class="t-com">/* before[a][b]: a is taken before b */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* The number of this lock, or -1 if it is too long or one too many. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">number_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(names[i], name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (count == MOST || <span class="t-fn">strlen</span>(name) &gt;= NAME) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">snprintf</span>(names[count], NAME, <span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="23">    count++;
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">char</span> *line)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> *word = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot; \n&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> last = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (word == NULL || <span class="t-fn">strlen</span>(word) &gt;= NAME) {
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> ((word = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot; \n&quot;</span>)) != NULL) {
+</span><span class="ln" data-n="36">        <span class="t-key">int</span> k = <span class="t-fn">number_of</span>(word);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">        <span class="t-key">if</span> (k &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (last &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="42">            before[last][k] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">        last = k;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-com">/* The first lock that is not placed and has no open predecessor, or -1. */</span>
+</span><span class="ln" data-n="50"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">next_lock</span>(<span class="t-key">const</span> <span class="t-key">bool</span> placed[])
+</span><span class="ln" data-n="51">{
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; count; k++) {
+</span><span class="ln" data-n="53">        <span class="t-key">bool</span> open = <span class="t-key">false</span>;
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="56">            open = open || (before[i][k] &amp;&amp; !placed[i]);
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">        <span class="t-key">if</span> (!placed[k] &amp;&amp; !open) {
+</span><span class="ln" data-n="59">            <span class="t-key">return</span> k;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="63">}
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="66">{
+</span><span class="ln" data-n="67">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="68">    <span class="t-key">bool</span> placed[MOST] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="69">    <span class="t-key">int</span> order[MOST];
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="72">        <span class="t-key">if</span> (!<span class="t-fn">parse</span>(line)) {
+</span><span class="ln" data-n="73">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="74">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="78">        order[i] = <span class="t-fn">next_lock</span>(placed);
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (order[i] &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="80">            <span class="t-fn">printf</span>(<span class="t-str">&quot;deadlock possible\n&quot;</span>);
+</span><span class="ln" data-n="81">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        placed[order[i]] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-fn">printf</span>(<span class="t-str">&quot;order:&quot;</span>);
+</span><span class="ln" data-n="86">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="87">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %s&quot;</span>, names[order[i]]);
+</span><span class="ln" data-n="88">    }
+</span><span class="ln" data-n="89">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="90">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="91">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>order: bus card display</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>deadlock possible</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>deadlock possible</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>deadlock possible</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>order: bus card</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>a x
+
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>Why is it enough to note only <em>direct</em> neighbours? If a task takes <code class="whole">x</code>, <code class="whole">y</code> and <code class="whole">z</code>, then <code class="whole">x</code> before <code class="whole">z</code> follows from the other two. In the third example, no two tasks have the same pair the wrong way round, and still there is a circle of three. A human easily overlooks this. The kernel of Linux contains a tool with the name <em>lockdep</em> that checks exactly this while the system is running.</p>
+</details><p>Save your program as <code>my-work/19-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is priority inversion?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Two tasks have exchanged their priorities by mistake.</span><span class="fb" hidden>This would be a normal mistake in the table.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>An important task waits for an unimportant one, which is itself held up by a task in the middle.</span><span class="fb" hidden>Yes. The order is turned round.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>A task with a low priority never gets a turn.</span><span class="fb" hidden>This is starving.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The waiting time then depends on tasks that have nothing to do with the lock.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does priority inheritance do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It gives the lock to the more important task at once.</span><span class="fb" hidden>Nobody takes a lock away from somebody else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It gives all tasks the same priority.</span><span class="fb" hidden>Then all deadlines would be in danger.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>It raises the owner of the mutex for as long as a more important task waits.</span><span class="fb" hidden>Yes. So it is finished quickly.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Afterwards, the owner gets its old priority back.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A handler wants to tell a task that data are there. What fits?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>a binary semaphore</span><span class="fb" hidden>Yes. It is a signal, and anybody may give it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a mutex</span><span class="fb" hidden>A mutex belongs to a task, and is given back by the same one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a deadlock</span><span class="fb" hidden>This is a mistake, not a tool.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Mutex: who may use it? Semaphore: has something happened?</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which rule makes a deadlock with several mutexes impossible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>take each mutex only for a short time</span><span class="fb" hidden>This only makes it rarer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>use only mutexes with inheritance</span><span class="fb" hidden>This does not help against a circle.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>all tasks take them in the same order</span><span class="fb" hidden>Yes. Then there can be no circle.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Write the order down in one place.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Five tasks print texts on the same serial port. What is usually the best solution?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a mutex per task</span><span class="fb" hidden>Then each one has its own key, and nobody has to wait.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>one task that owns the port, and a queue</span><span class="fb" hidden>Yes. Then no lock is needed, and nobody waits for the slow port.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>lock the interrupts while printing</span><span class="fb" hidden>This would take milliseconds and hold up everything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The best lock is the one that is not needed.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Mutex: a key for one. <code class="whole">xSemaphoreCreateMutex</code>, <code class="whole">Take</code> with a time limit, <code class="whole">Give</code> on every way out.</li>
+<li>Semaphore: a counter for sleeping. Binary: a signal, often from a handler.</li>
+<li>Priority inversion: the important one waits for the unimportant one, and this one for all in the middle. A mutex with inheritance limits it, a binary semaphore does not.</li>
+<li>Deadlock: a circle of waiting. A fixed order prevents it.</li>
+<li>Never <code class="whole">return</code>, sleep or wait between <code class="whole">Take</code> and <code class="whole">Give</code>.</li>
+<li>First ask whether a queue makes the lock unnecessary.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>mixed output</td>
+  <td>two tasks, one device</td>
+</tr>
+<tr>
+  <td>an important task is late now and then</td>
+  <td>priority inversion</td>
+</tr>
+<tr>
+  <td>some tasks stand still, others go on</td>
+  <td>deadlock, or a <code class="whole">Give</code> is missing</td>
+</tr>
+<tr>
+  <td>stands still after the first error</td>
+  <td><code class="whole">return</code> without <code class="whole">Give</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In both of the last chapters, there was an open question: how does an interrupt handler talk to a task? It must not wait, and it must not take a mutex. FreeRTOS has special functions for this. And for &quot;wait until <em>this and that</em> has happened&quot;, there is something as well. This is the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-06-locks-and-priority-inversion"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-05-queues.html"><small>Previous</small>Queues</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -846,10 +846,10 @@ Before finishing a chapter, check its text against its lines here and update the
 19-04 | reviewed | worst-case execution time
 19-05 | reviewed | RTOS queues
 19-05 | reviewed | passing copies vs pointers
-19-06 | todo | mutex
-19-06 | todo | semaphore
-19-06 | todo | RTOS deadlock
-19-06 | todo | priority inversion
+19-06 | reviewed | mutex
+19-06 | reviewed | semaphore
+19-06 | reviewed | RTOS deadlock
+19-06 | reviewed | priority inversion
 19-07 | todo | event groups
 19-07 | todo | software timers
 19-07 | todo | ISR-safe calls
