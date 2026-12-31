@@ -2,14 +2,14 @@
 
 #include "outside.h"
 
-/* Returns true if something is wrong right now. */
+/* Should there be an alarm now? */
 static bool is_bad(struct fridge *f, uint32_t now)
 {
     int tenths = 0;
 
     if (!outside_read(&tenths)) {
         f->failures++;
-        return f->failures >= SENSOR_FAILURES;
+        return f->is_alarm || f->failures >= SENSOR_FAILURES;   /* never ends an alarm */
     }
     f->failures = 0;
     if (tenths <= TOO_WARM_TENTHS) {

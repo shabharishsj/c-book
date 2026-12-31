@@ -879,8 +879,8 @@ Before finishing a chapter, check its text against its lines here and update the
 20-03 | reviewed | secure code
 20-03 | reviewed | CERT C
 20-03 | reviewed | Common Weakness Enumeration (CWE)
-20-04 | todo | mocking hardware
-20-04 | todo | fakes, stubs and mocks
+20-04 | reviewed | mocking hardware
+20-04 | reviewed | fakes, stubs and mocks
 20-05 | todo | hardware-in-the-loop testing
 20-05 | todo | CI
 20-06 | todo | profiling and optimisation

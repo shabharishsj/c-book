@@ -19,7 +19,7 @@ static void test_exactly_ten_minutes(void)
 
     outside_reset();
     outside.tenths = 81;
-    minutes(&f, 10);                        /* 9 minutes since the first one */
+    minutes(&f, 10);                        /* first noticed 9 minutes ago */
     CHECK_INT(false, outside.siren);
     minutes(&f, 1);
     CHECK_INT(true, outside.siren);
@@ -59,10 +59,27 @@ static void test_broken_sensor(void)
     CHECK_INT(0, strcmp(outside.last_message, "sensor broken"));
 }
 
+static void test_one_missing_answer_during_alarm(void)
+{
+    struct fridge f = {0};
+
+    outside_reset();
+    outside.tenths = 95;
+    minutes(&f, 11);
+    outside.is_sensor_broken = true;
+    minutes(&f, 1);
+    CHECK_INT(true, outside.siren);         /* it must not become quiet */
+    outside.is_sensor_broken = false;
+    minutes(&f, 1);
+    CHECK_INT(true, outside.siren);
+    CHECK_INT(1, outside.messages);
+}
+
 int main(void)
 {
     test_exactly_ten_minutes();
     test_no_network();
     test_broken_sensor();
+    test_one_missing_answer_during_alarm();
     return check_result("fridge");
 }

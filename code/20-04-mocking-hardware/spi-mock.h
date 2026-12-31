@@ -7,7 +7,7 @@
    S: select, R: release, two hex digits: this byte is sent. */
 void spi_expect(const char *conversation);
 
-/* At the end: was everything as expected? Prints the first difference.
+/* At the end: was everything as expected? If not, prints both conversations.
    Returns 1 if it was right, and otherwise 0. */
 int spi_verify(void);
 
