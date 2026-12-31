@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handling signals properly - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-06" data-slug="15-06-handling-signals-properly">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Handling signals properly</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-06</p>
+<h1>Handling signals properly</h1>
+<p>You have written a service, a program that runs in the background for weeks. When the computer is shut down, the system asks it to end, with the signal <code class="whole">SIGTERM</code>. You have learned how to deal with that: the handler makes a note, and the main loop looks at it.</p>
+<p>But every time you shut down, there is a message: &quot;Waiting for your service to stop ...&quot; After a minute and a half, the system loses patience, and ends your program by force. It has never reached its last lines, in which it was to save the data.</p>
+<p>Here is this program in small. It reads its input until the end, or until it is asked to stop. For the test, <code class="whole">sleep 3</code> stands in front of the pipe. It sends nothing, so our program is waiting in <code class="whole">read</code> the whole time. In place of the shutdown, we use <code class="whole">timeout -k 1 1</code>. The last 1 means: after one second, send <code class="whole">SIGTERM</code>. And <code class="whole">-k 1</code> means: if the program is still there one second later, send <code class="whole">SIGKILL</code>, which no program can catch.</p>
+
+<figure class="code"><figcaption><span class="file">stubborn.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t stop = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_stop</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="10">    stop = <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">signal</span>(SIGTERM, on_stop);
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (!stop &amp;&amp; <span class="t-fn">read</span>(STDIN_FILENO, &amp;c, <span class="t-num">1</span>) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        <span class="t-com">/* work with c */</span>
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;data saved\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic stubborn.c -o stubborn</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic stubborn.c -o stubborn">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sleep 3 | (timeout -k 1 1 ./stubborn; echo &quot;result $?&quot;)</kbd>
+result 137</samp></pre></figure>
+<p><code class="whole">data saved</code> does not appear. The result 137 is 128 + 9: ended by force.</p>
+<p>The signal has arrived, the handler has run, and <code class="whole">stop</code> is 1. Nevertheless, the program does not end. Why? You have all the pieces to find it out. The answer comes directly after the goals.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Use <code class="whole">sigaction</code> in place of <code class="whole">signal</code>, and choose what happens to waiting calls</li>
+<li>Say why signals cannot be counted, and what follows from it</li>
+<li>Hold back signals for a while</li>
+<li>Close the gap between checking and waiting</li>
+<li>Collect ended children with <code class="whole">SIGCHLD</code></li>
+</ul>
+</section>
+
+<h2 id="sigaction-say-exactly-what-you-want">sigaction: say exactly what you want</h2>
+<p>The program is waiting in <code class="whole">read</code>. The signal comes, the handler sets <code class="whole">stop</code> to 1, and returns. And then? <code class="whole">signal</code> has switched on the option <code class="whole">SA_RESTART</code> without asking: the kernel simply starts the <code class="whole">read</code> again. The loop never gets to look at <code class="whole">stop</code>, because <code class="whole">read</code> never returns.</p>
+<p><code class="whole">signal</code> decides this for you, and differently on different systems. <strong><code class="whole">sigaction</code></strong> lets you say it yourself:</p>
+
+<figure class="code"><figcaption><span class="file">polite.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t stop = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_stop</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="10">    stop = <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> sigaction action = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    action.sa_handler = on_stop;
+</span><span class="ln" data-n="19">    action.sa_flags = <span class="t-num">0</span>;                <span class="t-com">/* no SA_RESTART: read returns with EINTR */</span>
+</span><span class="ln" data-n="20">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (<span class="t-fn">sigaction</span>(SIGTERM, &amp;action, NULL) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">perror</span>(<span class="t-str">&quot;sigaction&quot;</span>);
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (!stop &amp;&amp; <span class="t-fn">read</span>(STDIN_FILENO, &amp;c, <span class="t-num">1</span>) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">        <span class="t-com">/* work with c */</span>
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;data saved\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic polite.c -o polite</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic polite.c -o polite">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sleep 3 | (timeout -k 1 1 ./polite; echo &quot;result $?&quot;)</kbd>
+data saved
+result 124</samp></pre></figure>
+<p>Now <code class="whole">read</code> returns with -1 and <code class="whole">EINTR</code>, the loop ends, and the program can tidy up. (124 is the usual answer of <code class="whole">timeout</code> when it had to send its signal.)</p>
+<p>The structure has the same name as the function, <code class="whole">struct sigaction</code>. It has three important members:</p>
+<table>
+<thead>
+<tr>
+  <th>Member</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">sa_handler</code></td>
+  <td>the function, or <code class="whole">SIG_IGN</code> or <code class="whole">SIG_DFL</code></td>
+</tr>
+<tr>
+  <td><code class="whole">sa_flags</code></td>
+  <td>options, combined with <code class="whole">|</code>. 0 for none</td>
+</tr>
+<tr>
+  <td><code class="whole">sa_mask</code></td>
+  <td>which signals are held back while the handler is running, <em>in addition</em> to the signal itself</td>
+</tr>
+</tbody>
+</table>
+<p>The third argument of <code class="whole">sigaction</code> is an address at which it stores the old setting, or <code class="whole">NULL</code>.</p>
+<p>So which one is right, with or without <code class="whole">SA_RESTART</code>?</p>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Choice</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>The signal is meant to end or wake up the program</td>
+  <td>without: every waiting call returns</td>
+</tr>
+<tr>
+  <td>The signal is unimportant for the rest, for example a counter</td>
+  <td>with <code class="whole">SA_RESTART</code>: the rest is not disturbed</td>
+</tr>
+</tbody>
+</table>
+<p>And what about <code class="whole">read_all</code> from <a href="15-02-when-reads-come-up-short.html">When reads come up short</a>? After <code class="whole">EINTR</code>, it simply starts again, just like the kernel with <code class="whole">SA_RESTART</code>. So a program that waits in <code class="whole">read_all</code> does not end either. If it should, <code class="whole">read_all</code> has to look at <code class="whole">stop</code> after each <code class="whole">EINTR</code>, and give up if it is set.</p>
+
+<h2 id="signals-are-not-counted">Signals are not counted</h2>
+<p>A question: a program is busy for a moment, and holds back all <code class="whole">SIGUSR1</code> signals. In this time, five of them arrive. How often is the handler called afterwards? (<code class="whole">SIGUSR1</code> and <code class="whole">SIGUSR2</code> have no meaning of their own. They are there for your program.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">five.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_signal</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="9">    calls++;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_signal};
+</span><span class="ln" data-n="15">    sigset_t held;
+</span><span class="ln" data-n="16">    sigset_t old;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="19">    <span class="t-fn">sigaction</span>(SIGUSR1, &amp;action, NULL);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">sigemptyset</span>(&amp;held);
+</span><span class="ln" data-n="22">    <span class="t-fn">sigaddset</span>(&amp;held, SIGUSR1);
+</span><span class="ln" data-n="23">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;held, &amp;old);        <span class="t-com">/* hold back from here ... */</span>
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">raise</span>(SIGUSR1);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;held back: %d calls\n&quot;</span>, (<span class="t-key">int</span>)calls);
+</span><span class="ln" data-n="28">    <span class="t-fn">sigprocmask</span>(SIG_SETMASK, &amp;old, NULL);       <span class="t-com">/* ... to here */</span>
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;afterwards: %d calls\n&quot;</span>, (<span class="t-key">int</span>)calls);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic five.c -o five</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic five.c -o five">Copy</button></div><div class="cmd"><code>./five</code><button type="button" class="copy" data-copy="./five">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>held back: 0 calls
+afterwards: 1 calls</samp></pre></figure></div></div></div>
+<p>One. The kernel keeps only one bit for each signal: &quot;has arrived&quot; or &quot;has not arrived&quot;. If it is already set, the second one changes nothing.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The flag on the letter box</span></p><p>In some countries, letter boxes have a small flag. If something is inside, it is raised. You see from the window: there is post. You do not see how many letters. If a second letter comes, the flag is already up.</p>
+<p>So when the flag is up, you go there and take out <em>everything</em>. Whoever only takes one letter each time leaves some behind.</p>
+<p><strong>Where this breaks down:</strong> a letter remains in the box. A signal has no content. What has really happened, you must look up elsewhere.</p>
+</section>
+<p>Remember this as a rule: <strong>a signal means &quot;something has happened, at least once&quot;</strong>. Never build a counter on it.</p>
+
+<h3 id="holding-back">Holding back</h3>
+<p>The tools from the program are worth a closer look:</p>
+<ul>
+<li>A <code class="whole">sigset_t</code> is a set of signals. <code class="whole">sigemptyset</code> empties it, <code class="whole">sigaddset</code> adds one, and <code class="whole">sigfillset</code> puts all into it.</li>
+<li>For each process, the kernel keeps a set of the signals that are being held back at the moment. This set is called the <strong>signal mask</strong>, and holding back is called <em>blocking</em>. Blocked signals are not lost, but wait.</li>
+<li><code>sigprocmask(how, &amp;set, &amp;old)</code> changes the mask, and stores the previous one in <code class="whole">old</code>. (<code class="whole">NULL</code> if you do not need it.) <code class="whole">SIG_BLOCK</code> adds the signals of the set, <code class="whole">SIG_UNBLOCK</code> removes them, and <code class="whole">SIG_SETMASK</code> replaces the whole mask. So at the end, one restores the old one with <code class="whole">SIG_SETMASK</code>. If a signal has been waiting, its handler runs at once, before <code class="whole">sigprocmask</code> returns.</li>
+</ul>
+<p>You need this when the handler and <code class="whole">main</code> use the same data, which is more than a single number. In <code class="whole">main</code>, block the signal around the critical lines. It is the same idea as a mutex, or as switching off an interrupt.</p>
+
+<h2 id="collecting-children-with-sigchld">Collecting children with SIGCHLD</h2>
+<p>When a child process ends, its parent gets the signal <strong><code class="whole">SIGCHLD</code></strong>. So a server can go on with its work, and collect the zombies when they appear. Here, the rule from above becomes serious: if three children end at nearly the same time, perhaps only <em>one</em> signal arrives. Therefore the loop:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">children.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t collected = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_child</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> saved = errno;                          <span class="t-com">/* waitpid may change it */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(-<span class="t-num">1</span>, NULL, WNOHANG) &gt; <span class="t-num">0</span>) {    <span class="t-com">/* all that have ended */</span>
+</span><span class="ln" data-n="15">        collected++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    errno = saved;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_child};
+</span><span class="ln" data-n="23">    sigset_t child;
+</span><span class="ln" data-n="24">    sigset_t old;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="27">    <span class="t-fn">sigaction</span>(SIGCHLD, &amp;action, NULL);
+</span><span class="ln" data-n="28">    <span class="t-fn">sigemptyset</span>(&amp;child);
+</span><span class="ln" data-n="29">    <span class="t-fn">sigaddset</span>(&amp;child, SIGCHLD);
+</span><span class="ln" data-n="30">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;child, &amp;old);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">            <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (collected &lt; <span class="t-num">3</span>) {
+</span><span class="ln" data-n="38">        <span class="t-fn">sigsuspend</span>(&amp;old);                       <span class="t-com">/* sleep until a signal comes */</span>
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">sigprocmask</span>(SIG_SETMASK, &amp;old, NULL);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d children collected\n&quot;</span>, (<span class="t-key">int</span>)collected);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic children.c -o children</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic children.c -o children">Copy</button></div><div class="cmd"><code>./children</code><button type="button" class="copy" data-copy="./children">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 children collected</samp></pre></figure></div></div></div>
+<p>Two details in the handler:</p>
+<ul>
+<li><strong><code class="whole">while</code>, and not <code class="whole">if</code>.</strong> One signal, but perhaps several children.</li>
+<li><strong><code class="whole">errno</code> is saved and restored.</strong> In a larger program, the signal can arrive at any place, also between a failed <code class="whole">open</code> in <code class="whole">main</code> and the line that prints <code class="whole">errno</code>. Without these two lines, the wrong reason would appear there. This mistake is very hard to find.</li>
+</ul>
+<p>(If you are not interested in the status at all, there is a shorter way: <code class="whole">signal(SIGCHLD, SIG_IGN)</code>. On Linux, no zombies arise then.)</p>
+
+<h2 id="the-gap-between-checking-and-waiting">The gap between checking and waiting</h2>
+<p>In the last program, there was a new function: <code class="whole">sigsuspend</code>. It solves a problem that you know from the end of <a href="13-09-signals.html">Signals</a>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">while</span> (!stop) {
+</span><span class="ln" data-n="2">    <span class="t-fn">pause</span>();            <span class="t-com">/* sleeps until a signal comes */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p>Imagine that the signal comes exactly between <code class="whole">!stop</code> and <code class="whole">pause</code>. The handler sets <code class="whole">stop</code>, and then the program goes to sleep, and waits for a signal that has already been there.</p>
+<p>The solution is always the same, in three steps:</p>
+
+<figure class="diagram flow" role="img" aria-label="Block the signal, check the note. If it is set, do the work. If not, sigsuspend opens the mask and sleeps in one step, and after the signal, check again."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Block the signal</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is the note set?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>do the work</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span><code class="whole">sigsuspend</code>: allow and sleep in one step</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>The handler makes the note</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>The signal is blocked again</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node jump"><span><i>↑ back to:</i> Is the note set?</span></span></div></div></div></figure>
+<ol>
+<li><strong>Block the signal.</strong> From now on, it cannot come between checking and sleeping.</li>
+<li><strong>Check the note.</strong></li>
+<li><strong><code class="whole">sigsuspend(&amp;old)</code></strong> replaces the mask by <code class="whole">old</code>, in which the signal is permitted, <em>and</em> goes to sleep, in one single step. If a signal is already waiting, its handler runs at once. Then <code class="whole">sigsuspend</code> puts the blocking mask back, and returns. So during the next check, the signal is blocked again.</li>
+</ol>
+<p>This pattern may look familiar: <code class="whole">cnd_wait</code> with a mutex does the same for threads (<a href="13-12-threads-working-together.html">Threads working together</a>). There, too, unlocking and sleeping had to be one step.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is <code class="whole">sigsuspend(&amp;old)</code> not the same as <code>sigprocmask(SIG_SETMASK, &amp;old, NULL); pause();</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is only shorter</span><span class="fb" hidden>The difference is more than the length.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">pause</code> does not react to signals</span><span class="fb" hidden>It does, that is what it is for.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The signal could arrive between the two calls</span><span class="fb" hidden>Yes. Then <code class="whole">pause</code> would sleep, although everything has already happened.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Two steps have a gap, one step has none.</p></details></fieldset>
+
+<h2 id="without-any-handler-sigwait">Without any handler: sigwait</h2>
+<p>Most difficulties come from the handler: it interrupts your program at any place, and may do nearly nothing. But often, you do not need one at all. If your program has a moment in which it waits anyway, it can <em>fetch</em> the signals:</p>
+
+<figure class="code"><figcaption><span class="file">service.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    sigset_t wanted;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">sigemptyset</span>(&amp;wanted);
+</span><span class="ln" data-n="11">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGTERM);
+</span><span class="ln" data-n="12">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGHUP);
+</span><span class="ln" data-n="13">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGUSR1);
+</span><span class="ln" data-n="14">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;wanted, NULL);      <span class="t-com">/* they never interrupt */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (<span class="t-fn">sigwait</span>(&amp;wanted, &amp;number) == <span class="t-num">0</span> &amp;&amp; number != SIGTERM) {
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (number == SIGHUP) {
+</span><span class="ln" data-n="18">            <span class="t-fn">printf</span>(<span class="t-str">&quot;reading the settings again\n&quot;</span>);
+</span><span class="ln" data-n="19">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="20">            <span class="t-fn">printf</span>(<span class="t-str">&quot;everything is fine\n&quot;</span>);
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">        <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;data saved\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic service.c -o service</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic service.c -o service">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./service &amp; sleep 0.2; kill -USR1 $!; sleep 0.2; kill -HUP $!; sleep 0.2; kill -TERM $!; wait</kbd>
+everything is fine
+reading the settings again
+data saved</samp></pre></figure>
+<p>(<code class="whole">$!</code> is the PID of the program started last. <code class="whole">kill</code> sends a signal. In spite of its name, the program only ends if this is the usual effect of the signal, and nothing has been prepared.)</p>
+<p><code class="whole">sigwait</code> waits until one of the signals in the set arrives, and hands you its number. They must be blocked beforehand. No handler is needed for this, also not for <code class="whole">SIGCHLD</code>, which otherwise has no effect at all. Then you are in completely normal code. <code class="whole">printf</code>, <code class="whole">malloc</code>, everything is allowed. No <code class="whole">volatile</code>, no gap, no list of permitted functions. If your program is structured in such a way that this fits, take this solution.</p>
+<p>By the way, the signals above have a tradition in services: <code class="whole">SIGTERM</code> means &quot;end properly&quot;, and <code class="whole">SIGHUP</code> means &quot;read your settings again&quot;.</p>
+<p>From C, one sends a signal with <code class="whole">kill(pid, SIGTERM)</code>. <code class="whole">kill(pid, 0)</code> sends nothing, and only checks whether the process exists.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A handler for everything</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">sigaction</span>(SIGSEGV, &amp;action, NULL);      <span class="t-com">/* &quot;so that it never crashes&quot; */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> after a wrong pointer, the program hangs at 100% load, or goes on with wrong data.</p>
+<p><strong>Why:</strong> when the handler returns, the same instruction is executed again. The pointer is still wrong, and the signal comes again.</p>
+<p><strong>How to avoid it:</strong> let the program crash. A crash with a <a href="12-03-after-the-crash.html">core file</a>, which gdb can examine, is much more useful than a program that goes on in a broken state. If you want to report something in the handler, do it with <code class="whole">write</code>, then set <code class="whole">SIG_DFL</code>, and send the signal to yourself again with <code class="whole">raise</code>.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Ending in a way that others understand</span></p><p>If your program has caught <code class="whole">SIGINT</code>, tidied up, and wants to end, then do not simply return 0. Set the signal back to <code class="whole">SIG_DFL</code>, and call <code class="whole">raise(SIGINT)</code>. Then the shell sees that Ctrl+C has ended your program, and also stops the script in which it was running. Otherwise, the script goes on with the next line, although the user wanted to stop everything.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The same rules, one floor lower</span></p><p>Interrupts on a microcontroller behave amazingly similarly. For each interrupt, there is a single &quot;pending&quot; bit. If the same event happens twice before the function has run, the second one is lost. So a handler for a serial interface always asks in a loop: is there one more byte? Exactly like the loop with <code class="whole">waitpid</code>. And the gap between checking and sleeping exists there, too. The solution on a Cortex-M: switch off the interrupts, check the note, and then <code class="whole">wfi</code>. This instruction wakes up even when interrupts are switched off.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Which functions may I call in a handler?</span></p><p>The complete list is in <code class="whole">man 7 signal-safety</code>. Rule of thumb: most system calls are on it (<code class="whole">write</code>, <code class="whole">read</code>, <code class="whole">open</code>, <code class="whole">close</code>, <code class="whole">waitpid</code>, <code class="whole">kill</code>, <code class="whole">_exit</code>). Nearly everything that uses a buffer or <code class="whole">malloc</code> is missing: <code class="whole">printf</code>, <code class="whole">exit</code>, <code class="whole">localtime</code>, <code class="whole">syslog</code>. What happens otherwise is shown by the story about OpenSSH in <a href="13-09-signals.html">Signals</a>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-signal-as-a-file">A signal as a file</h2><span class="tag">Deeper</span></summary><p>A server often waits for several things at once: for connections, for input, for the clock. For this, there are functions that watch many file descriptors at the same time. They come in <span class="soon" title="This chapter is not written yet">Waiting for many things</span>. Signals do not fit in there, because they have no descriptor. There are two ways to give them one.</p>
+<p><strong>The self-pipe trick</strong> works everywhere. Around 1990, Daniel Bernstein had this idea: the program creates a pipe to itself. The handler writes one byte into it, and <code class="whole">write</code> is permitted there. The main loop watches the reading end together with everything else.</p>
+<p><strong><code class="whole">signalfd</code></strong> exists only on Linux, and needs no handler. One blocks the signals, and gets a descriptor from which one can <em>read</em> them:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">sigfd.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/signalfd.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    sigset_t wanted;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> signalfd_siginfo info;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">sigemptyset</span>(&amp;wanted);
+</span><span class="ln" data-n="12">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGUSR1);
+</span><span class="ln" data-n="13">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;wanted, NULL);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> fd = <span class="t-fn">signalfd</span>(-<span class="t-num">1</span>, &amp;wanted, <span class="t-num">0</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="18">        <span class="t-fn">perror</span>(<span class="t-str">&quot;signalfd&quot;</span>);
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">kill</span>(<span class="t-fn">getpid</span>(), SIGUSR1);
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (<span class="t-fn">read</span>(fd, &amp;info, <span class="t-key">sizeof</span> info) == <span class="t-key">sizeof</span> info) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;signal %u, %s\n&quot;</span>, info.ssi_signo,
+</span><span class="ln" data-n="24">               info.ssi_pid == (<span class="t-key">unsigned</span>)<span class="t-fn">getpid</span>() ? <span class="t-str">&quot;from myself&quot;</span> : <span class="t-str">&quot;from somebody else&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic sigfd.c -o sigfd</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic sigfd.c -o sigfd">Copy</button></div><div class="cmd"><code>./sigfd</code><button type="button" class="copy" data-copy="./sigfd">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>signal 10, from myself</samp></pre></figure></div></div></div>
+<p>As you can see, one also learns who has sent the signal. In a normal handler, the option <code class="whole">SA_SIGINFO</code> delivers this information. The handler then has three parameters, and the second one points to a <code class="whole">siginfo_t</code> with the PID of the sender, or with the address of a wrong access.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="threads-exec-and-signals-with-a-queue">Threads, exec, and signals with a queue</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Signals and threads:</strong> a signal for the process is delivered to <em>any</em> thread that does not block it. So one blocks the signals in <code class="whole">main</code>, before the first thread is created (the mask is inherited). Then one single thread calls <code class="whole">sigwait</code>. In programs with threads, one uses <code class="whole">pthread_sigmask</code> in place of <code class="whole">sigprocmask</code>.</li>
+<li><strong><code class="whole">exec</code></strong> sets all handlers back to <code class="whole">SIG_DFL</code>, because the functions no longer exist. But ignored signals remain ignored, and the <em>mask</em> is kept as well. So whoever blocks signals and then calls <code class="whole">fork</code> and <code class="whole">exec</code> must open the mask in the child first. Otherwise, the new program cannot be ended with Ctrl+C or <code class="whole">SIGTERM</code>, and nobody understands why.</li>
+<li><strong>Real-time signals:</strong> from <code class="whole">SIGRTMIN</code> to <code class="whole">SIGRTMAX</code>, there are signals that are counted and kept in a queue. With <code class="whole">sigqueue</code>, one can attach a number. They are rarely used, because pipes and sockets can do the same more simply.</li>
+<li><strong>A stack of its own:</strong> if the stack overflows, there is no room for a handler either. <code class="whole">sigaltstack</code> with <code class="whole">SA_ONSTACK</code> gives it memory of its own. Tools such as AddressSanitizer use this to report a stack overflow.</li>
+<li><strong><code class="whole">pidfd_open</code></strong> delivers a descriptor for a process. It becomes readable when the process ends. This makes <code class="whole">SIGCHLD</code> unnecessary in new programs, and solves another problem: if a process has ended and was collected, its PID can be given to a new one. Then <code class="whole">kill</code> hits the wrong process. A descriptor always means the same one.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who comes, and how often?</span></h3><p>The program holds back two signals, and then sends four in all. Which two lines does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t first = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t second = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_signal</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (number == SIGUSR1) {
+</span><span class="ln" data-n="10">        first++;
+</span><span class="ln" data-n="11">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="12">        second++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_signal};
+</span><span class="ln" data-n="19">    sigset_t held;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="22">    <span class="t-fn">sigaction</span>(SIGUSR1, &amp;action, NULL);
+</span><span class="ln" data-n="23">    <span class="t-fn">sigaction</span>(SIGUSR2, &amp;action, NULL);
+</span><span class="ln" data-n="24">    <span class="t-fn">sigemptyset</span>(&amp;held);
+</span><span class="ln" data-n="25">    <span class="t-fn">sigaddset</span>(&amp;held, SIGUSR1);
+</span><span class="ln" data-n="26">    <span class="t-fn">sigaddset</span>(&amp;held, SIGUSR2);
+</span><span class="ln" data-n="27">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;held, NULL);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">raise</span>(SIGUSR1);
+</span><span class="ln" data-n="30">    <span class="t-fn">raise</span>(SIGUSR2);
+</span><span class="ln" data-n="31">    <span class="t-fn">raise</span>(SIGUSR1);
+</span><span class="ln" data-n="32">    <span class="t-fn">raise</span>(SIGUSR1);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, (<span class="t-key">int</span>)first, (<span class="t-key">int</span>)second);
+</span><span class="ln" data-n="34">    <span class="t-fn">sigprocmask</span>(SIG_UNBLOCK, &amp;held, NULL);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, (<span class="t-key">int</span>)first, (<span class="t-key">int</span>)second);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then remove <code>sigaddset(&amp;held, SIGUSR1);</code>, and predict again.</p>
+
+<details class="hint"><summary>Hint</summary><p>One bit for each signal.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 0
+1 1</samp></pre></figure>
+<p>While both are held back, no handler runs. Afterwards, each of them comes once, although <code class="whole">SIGUSR1</code> was sent three times.</p>
+<p>Without the line, <code class="whole">SIGUSR1</code> is not held back. It comes at once, each time: <code class="whole">3 0</code>, and then <code class="whole">3 1</code>.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Wait for the alarm</span></h3><p>Complete the program. It waits, without using any processor time, until the alarm has come three times. <code class="whole">setitimer</code> sends <code class="whole">SIGALRM</code> every 50 milliseconds. (The four numbers are seconds and microseconds, first for the pause between the signals, and then for the first one.) Avoid the gap between checking and waiting.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/time.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t alarms = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_alarm</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="11">    alarms++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_alarm};
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> itimerval every = {{<span class="t-num">0</span>, <span class="t-num">50000</span>}, {<span class="t-num">0</span>, <span class="t-num">50000</span>}};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="20">    <span class="t-fn">sigaction</span>(SIGALRM, &amp;action, NULL);
+</span><span class="ln" data-n="21">    <span class="t-com">/* TODO: block SIGALRM */</span>
+</span><span class="ln" data-n="22">    <span class="t-fn">setitimer</span>(ITIMER_REAL, &amp;every, NULL);
+</span><span class="ln" data-n="23">    <span class="t-com">/* TODO: wait until alarms is 3 */</span>
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d alarms\n&quot;</span>, (<span class="t-key">int</span>)alarms);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Block, check in a <code class="whole">while</code>, and <code class="whole">sigsuspend</code> with the old mask.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/time.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t alarms = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_alarm</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="11">    alarms++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_alarm};
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> itimerval every = {{<span class="t-num">0</span>, <span class="t-num">50000</span>}, {<span class="t-num">0</span>, <span class="t-num">50000</span>}};
+</span><span class="ln" data-n="18">    sigset_t alarm_only;
+</span><span class="ln" data-n="19">    sigset_t old;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="22">    <span class="t-fn">sigaction</span>(SIGALRM, &amp;action, NULL);
+</span><span class="ln" data-n="23">    <span class="t-fn">sigemptyset</span>(&amp;alarm_only);
+</span><span class="ln" data-n="24">    <span class="t-fn">sigaddset</span>(&amp;alarm_only, SIGALRM);
+</span><span class="ln" data-n="25">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;alarm_only, &amp;old);
+</span><span class="ln" data-n="26">    <span class="t-fn">setitimer</span>(ITIMER_REAL, &amp;every, NULL);
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (alarms &lt; <span class="t-num">3</span>) {
+</span><span class="ln" data-n="28">        <span class="t-fn">sigsuspend</span>(&amp;old);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d alarms\n&quot;</span>, (<span class="t-key">int</span>)alarms);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 alarms</samp></pre></figure></div></div></div>
+<p>Because <code class="whole">SIGALRM</code> is blocked outside of <code class="whole">sigsuspend</code>, exactly one alarm is counted in each turn. So the number is certainly 3 at the end, and not 4.</p>
+</details><p>Save your program as <code>my-work/15-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The forgotten children</span></h3><p>This program starts three children, waits until all of them have ended, and only then permits <code class="whole">SIGCHLD</code>. It should print <code class="whole">3 of 3 collected</code>, but it reports fewer. Repair the handler. There is a second mistake in it that is not visible in the output. (<code class="whole">waitid</code> in <code class="whole">main</code> is only there for the test. It waits for the end of a child, but because of <code class="whole">WNOWAIT</code>, it does not collect it.)</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { CHILDREN = <span class="t-num">3</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t collected = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_child</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (<span class="t-fn">wait</span>(NULL) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        collected++;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_child};
+</span><span class="ln" data-n="21">    sigset_t child;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="24">    <span class="t-fn">sigaction</span>(SIGCHLD, &amp;action, NULL);
+</span><span class="ln" data-n="25">    <span class="t-fn">sigemptyset</span>(&amp;child);
+</span><span class="ln" data-n="26">    <span class="t-fn">sigaddset</span>(&amp;child, SIGCHLD);
+</span><span class="ln" data-n="27">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;child, NULL);
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHILDREN; i++) {
+</span><span class="ln" data-n="29">        pid_t pid = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (pid == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        <span class="t-com">/* waits, but leaves the zombie where it is */</span>
+</span><span class="ln" data-n="35">        <span class="t-fn">waitid</span>(P_PID, (id_t)pid, &amp;(siginfo_t){<span class="t-num">0</span>}, WEXITED | WNOWAIT);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">sigprocmask</span>(SIG_UNBLOCK, &amp;child, NULL);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d collected\n&quot;</span>, (<span class="t-key">int</span>)collected, CHILDREN);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How often is the handler called? And how many children must it then collect?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The second mistake: which global variable do all system calls change if they fail? <code class="whole">main</code> might just be about to read it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { CHILDREN = <span class="t-num">3</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t collected = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_child</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> saved = errno;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)number;
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(-<span class="t-num">1</span>, NULL, WNOHANG) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">        collected++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    errno = saved;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_child};
+</span><span class="ln" data-n="25">    sigset_t child;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-fn">sigemptyset</span>(&amp;action.sa_mask);
+</span><span class="ln" data-n="28">    <span class="t-fn">sigaction</span>(SIGCHLD, &amp;action, NULL);
+</span><span class="ln" data-n="29">    <span class="t-fn">sigemptyset</span>(&amp;child);
+</span><span class="ln" data-n="30">    <span class="t-fn">sigaddset</span>(&amp;child, SIGCHLD);
+</span><span class="ln" data-n="31">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;child, NULL);
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHILDREN; i++) {
+</span><span class="ln" data-n="33">        pid_t pid = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (pid == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">            <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        <span class="t-com">/* waits, but leaves the zombie where it is */</span>
+</span><span class="ln" data-n="39">        <span class="t-fn">waitid</span>(P_PID, (id_t)pid, &amp;(siginfo_t){<span class="t-num">0</span>}, WEXITED | WNOWAIT);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">sigprocmask</span>(SIG_UNBLOCK, &amp;child, NULL);
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d collected\n&quot;</span>, (<span class="t-key">int</span>)collected, CHILDREN);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 of 3 collected</samp></pre></figure></div></div></div>
+<p>Three children, but only one signal. <code class="whole">while (wait(NULL) &gt; 0)</code> would also give the right number here. But if one of the children were still running, the handler would wait for it, and with it the whole program. <code class="whole">WNOHANG</code> prevents this.</p>
+</details><p>Save your program as <code>my-work/15-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Your own timeout</span></h3><p>Write <code class="whole">ex4.c</code>. <code>./ex4 SECONDS PROGRAM ARGUMENTS...</code> starts the program. If it ends in time, <code class="whole">ex4</code> returns its exit status (or 128 + signal). If not, <code class="whole">ex4</code> sends it <code class="whole">SIGTERM</code>, waits for it, prints <code class="whole">too slow</code> to stderr, and returns 124. SECONDS is a whole number from 1 to 60. Wrong use: <code>Usage: ex4 SECONDS PROGRAM...</code> on stderr and 2.</p>
+<p>There is a function that fits perfectly here: <code>sigtimedwait(&amp;set, NULL, &amp;time)</code> works like <code class="whole">sigwait</code>, but waits at most as long as <code class="whole">time</code> says. <code class="whole">time</code> is a <code class="whole">struct timespec</code> with the members <code class="whole">tv_sec</code> (seconds) and <code class="whole">tv_nsec</code> (nanoseconds). It returns the number of the signal, or -1 when the time is over.</p>
+
+<details class="hint"><summary>Hint</summary><p>Block <code class="whole">SIGCHLD</code> <em>before</em> <code class="whole">fork</code>. Otherwise, a very fast child could already have ended before you wait.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The mask is inherited, also through <code class="whole">exec</code>. So the child has to restore the old one before <code class="whole">execvp</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> seconds = argc &gt;= <span class="t-num">3</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> timespec time = {.tv_sec = seconds};
+</span><span class="ln" data-n="15">    sigset_t child_only;
+</span><span class="ln" data-n="16">    sigset_t old;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (seconds &lt; <span class="t-num">1</span> || seconds &gt; <span class="t-num">60</span> || *end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="20">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 SECONDS PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">sigemptyset</span>(&amp;child_only);
+</span><span class="ln" data-n="24">    <span class="t-fn">sigaddset</span>(&amp;child_only, SIGCHLD);
+</span><span class="ln" data-n="25">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;child_only, &amp;old);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="30">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">        <span class="t-fn">sigprocmask</span>(SIG_SETMASK, &amp;old, NULL);
+</span><span class="ln" data-n="35">        <span class="t-fn">execvp</span>(argv[<span class="t-num">2</span>], argv + <span class="t-num">2</span>);
+</span><span class="ln" data-n="36">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">2</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="37">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> number = <span class="t-fn">sigtimedwait</span>(&amp;child_only, NULL, &amp;time);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (number == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-fn">kill</span>(child, SIGTERM);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="46">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (number == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;too slow\n&quot;</span>);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-num">124</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 5 sh -c &#x27;echo quick; exit 3&#x27;</code><button type="button" class="copy" data-copy="./ex4 5 sh -c &#x27;echo quick; exit 3&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5 sh -c &#x27;echo quick; exit 3&#x27;; exit status 3)</span></figcaption><pre tabindex="0"><samp>quick</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1 sleep 20; exit status 124)</span></figcaption><pre tabindex="0"><samp>too slow</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0 echo hi; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SECONDS PROGRAM...</samp></pre></figure></div></div></div>
+<p>A program that ignores <code class="whole">SIGTERM</code> would still hang here, because <code class="whole">waitpid</code> waits without a limit. The real <code class="whole">timeout -k</code> therefore sends <code class="whole">SIGKILL</code> after a while.</p>
+</details><p>Save your program as <code>my-work/15-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The guardian</span></h3><p>Write <code class="whole">ex5.c</code>. <code>./ex5 PROGRAM ARGUMENTS...</code> starts a program, and watches over it, as a system does with its services:</p>
+<ul>
+<li>If the program ends with 0, <code class="whole">ex5</code> prints <code class="whole">finished</code>, and returns 0.</li>
+<li>If it ends in any other way, <code class="whole">ex5</code> prints <code>ended with S, starting again</code>, with S as in the shell, and starts it again. After the third failure, it prints <code class="whole">ended with S, giving up</code>, and returns 1. So there are at most three starts.</li>
+<li>If <code class="whole">ex5</code> itself receives <code class="whole">SIGTERM</code>, it passes it on to the program, waits for its end, prints <code class="whole">stopped</code>, and returns 0.</li>
+<li>Wrong use: <code class="whole">Usage: ex5 PROGRAM...</code> on stderr and 2.</li>
+</ul>
+<p>Everything goes to standard output. Use no handler at all.</p>
+
+<details class="hint"><summary>Hint</summary><p>Block <code class="whole">SIGCHLD</code> and <code class="whole">SIGTERM</code>, and wait for both with <code class="whole">sigwait</code>. Which one has come decides what to do.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { MOST = <span class="t-num">3</span>, STOPPED = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> pid_t <span class="t-fn">start</span>(<span class="t-key">char</span> *argv[], <span class="t-key">const</span> sigset_t *old)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">        <span class="t-fn">sigprocmask</span>(SIG_SETMASK, old, NULL);
+</span><span class="ln" data-n="18">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="19">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="20">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> child;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* Waits for the end of the child. Its exit status, or STOPPED. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">watch</span>(pid_t child, <span class="t-key">const</span> sigset_t *wanted)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (<span class="t-fn">sigwait</span>(wanted, &amp;number) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (number == SIGTERM) {
+</span><span class="ln" data-n="33">            <span class="t-fn">kill</span>(child, SIGTERM);
+</span><span class="ln" data-n="34">            <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="35">            <span class="t-key">return</span> STOPPED;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (<span class="t-fn">waitpid</span>(child, &amp;status, WNOHANG) == child) {
+</span><span class="ln" data-n="38">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    sigset_t wanted;
+</span><span class="ln" data-n="47">    sigset_t old;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">sigemptyset</span>(&amp;wanted);
+</span><span class="ln" data-n="54">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGCHLD);
+</span><span class="ln" data-n="55">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGTERM);
+</span><span class="ln" data-n="56">    <span class="t-fn">sigprocmask</span>(SIG_BLOCK, &amp;wanted, &amp;old);
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (<span class="t-key">int</span> failures = <span class="t-num">1</span>; ; failures++) {
+</span><span class="ln" data-n="59">        pid_t child = <span class="t-fn">start</span>(argv + <span class="t-num">1</span>, &amp;old);
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="62">            <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="63">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">        <span class="t-key">int</span> result = <span class="t-fn">watch</span>(child, &amp;wanted);
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (result == STOPPED) {
+</span><span class="ln" data-n="69">            <span class="t-fn">printf</span>(<span class="t-str">&quot;stopped\n&quot;</span>);
+</span><span class="ln" data-n="70">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">        <span class="t-key">if</span> (result == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="73">            <span class="t-fn">printf</span>(<span class="t-str">&quot;finished\n&quot;</span>);
+</span><span class="ln" data-n="74">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">        <span class="t-key">if</span> (failures == MOST) {
+</span><span class="ln" data-n="77">            <span class="t-fn">printf</span>(<span class="t-str">&quot;ended with %d, giving up\n&quot;</span>, result);
+</span><span class="ln" data-n="78">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ended with %d, starting again\n&quot;</span>, result);
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 sh -c &#x27;echo working; exit 7&#x27;</code><button type="button" class="copy" data-copy="./ex5 sh -c &#x27;echo working; exit 7&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 sh -c &#x27;echo working; exit 7&#x27;; exit status 1)</span></figcaption><pre tabindex="0"><samp>working
+ended with 7, starting again
+working
+ended with 7, starting again
+working
+ended with 7, giving up</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 echo done)</span></figcaption><pre tabindex="0"><samp>done
+finished</samp></pre></figure></div></div></div>
+<p>And with <code class="whole">SIGTERM</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex5 sleep 20 &amp; sleep 0.3; kill -TERM $!; wait $!; echo &quot;result $?&quot;</kbd>
+stopped
+result 0</samp></pre></figure>
+<p>In a real guardian, there would be a pause before each new start, one that gets longer and longer. Otherwise, a program that crashes at once keeps the computer busy with nothing but starting.</p>
+</details><p>Save your program as <code>my-work/15-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A handler was set with <code class="whole">signal</code>, and the program waits in <code class="whole">read</code>. The signal comes. What happens on Linux?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">read</code> returns with <code class="whole">EINTR</code></span><span class="fb" hidden>This would be so with <code class="whole">sigaction</code> without <code class="whole">SA_RESTART</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>The program ends</span><span class="fb" hidden>It has a handler, so it does not.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The handler runs, and <code class="whole">read</code> goes on waiting</span><span class="fb" hidden>Yes. <code class="whole">signal</code> sets <code class="whole">SA_RESTART</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With <code class="whole">sigaction</code>, you decide it yourself.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>While a signal is blocked, it is sent ten times. How often does the handler run afterwards?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>once</span><span class="fb" hidden>Yes. There is only one bit for each signal.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>ten times</span><span class="fb" hidden>Normal signals are not counted.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>never</span><span class="fb" hidden>Blocked signals wait, they are not lost.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A signal says &quot;at least once&quot;.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a handler for <code class="whole">SIGCHLD</code> contain a loop?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">waitpid</code> often fails</span><span class="fb" hidden>Failing is not the reason.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>One signal can stand for several children</span><span class="fb" hidden>Yes. All that have ended must be collected.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>so that the handler takes longer</span><span class="fb" hidden>A handler should be as short as possible.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Not counting signals, but looking at what has really happened.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the advantage of <code class="whole">sigwait</code> over a handler?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is faster</span><span class="fb" hidden>The speed does not matter here.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It also catches <code class="whole">SIGKILL</code></span><span class="fb" hidden>Nobody can catch this one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The signal is dealt with in normal code, where everything is allowed</span><span class="fb" hidden>Yes. No interruption at any place.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The signals are blocked, and the program fetches them when it is ready.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program blocks <code class="whole">SIGTERM</code>, and then starts another one with <code class="whole">fork</code> and <code class="whole">exec</code>. What must it not forget?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>to restore the old mask in the child</span><span class="fb" hidden>Yes. Otherwise, the new program can no longer be ended with <code class="whole">SIGTERM</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>to set the handler again</span><span class="fb" hidden><code class="whole">exec</code> sets handlers back, and this is right.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>to close the signal</span><span class="fb" hidden>Signals are not files.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The mask survives <code class="whole">exec</code>.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Use <code class="whole">sigaction</code>. Without <code class="whole">SA_RESTART</code>, waiting calls return with <code class="whole">EINTR</code>, and the main loop can react.</li>
+<li>Signals are not counted. Take one as &quot;at least once&quot;, and look at what has really happened.</li>
+<li><code class="whole">sigprocmask</code> holds back signals. <code class="whole">sigsuspend</code> permits them and sleeps, in one step.</li>
+<li>For <code class="whole">SIGCHLD</code>: <code>while (waitpid(-1, NULL, WNOHANG) &gt; 0)</code>. Save and restore <code class="whole">errno</code> in the handler.</li>
+<li>Often, <code class="whole">sigwait</code> is better than any handler.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>set a handler</td>
+  <td><code>struct sigaction a = {.sa_handler = f}; sigaction(SIGTERM, &amp;a, NULL);</code></td>
+</tr>
+<tr>
+  <td>hold back</td>
+  <td><code>sigprocmask(SIG_BLOCK, &amp;set, &amp;old)</code></td>
+</tr>
+<tr>
+  <td>permit again</td>
+  <td><code>sigprocmask(SIG_SETMASK, &amp;old, NULL)</code></td>
+</tr>
+<tr>
+  <td>wait for a note without a gap</td>
+  <td>block, <code>while (!note) sigsuspend(&amp;old);</code></td>
+</tr>
+<tr>
+  <td>fetch in place of handling</td>
+  <td>block, then <code class="whole">sigwait(&amp;set, &amp;number)</code></td>
+</tr>
+<tr>
+  <td>with a time limit</td>
+  <td><code>sigtimedwait(&amp;set, NULL, &amp;time)</code></td>
+</tr>
+<tr>
+  <td>send</td>
+  <td><code class="whole">kill(pid, SIGTERM)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Processes are separated by walls, and need pipes and signals to talk to each other. Threads live in the same room. You know them from Part 13, with <code class="whole">&lt;threads.h&gt;</code>. On Linux, nearly every program uses something else: <span class="soon" title="This chapter is not written yet">pthreads</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-06-handling-signals-properly"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-05-pipes.html"><small>Previous</small>Pipes</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
