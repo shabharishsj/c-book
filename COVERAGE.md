@@ -686,8 +686,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-06 | reviewed | async-signal-safe functions
 15-07 | reviewed | pthreads
 15-07 | reviewed | pthreads vs C11 threads
-15-08 | todo | mmap
-15-08 | todo | shared memory
+15-08 | reviewed | mmap
+15-08 | reviewed | shared memory
 15-09 | todo | TCP sockets
 15-09 | todo | network byte order
 15-09 | todo | client and server
