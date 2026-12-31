@@ -2,7 +2,7 @@
 
 Around 1880, Warren Johnson was teaching at a small school in the American state of Wisconsin. His classroom was either too cold or too hot. Once per hour, the door opened, and the caretaker came in, right in the middle of the lesson. He looked at the thermometer on the wall, went down into the cellar, and opened or closed the flap of the furnace. An hour later, he came again.
 
-Johnson did not like either of the two, the temperature or the interruption. So he built a device that did the caretaker's work: a strip of metal that bent when it became warmer, and so closed an electric contact. In the cellar, a bell rang, and the caretaker knew that he had to do something, without coming up. In 1883, Johnson got a patent for his electric thermostat. Later, he left the school, and founded a company that still builds such devices today.
+Johnson did not like either of the two, the temperature or the interruption. So he built a device that looked at the temperature itself: a strip of metal that bent when it became warmer or colder. When it had bent far enough, it touched a wire, and so switched on an electric bell in the cellar. The caretaker heard it, and knew that he had to do something, without coming up. In 1883, Johnson got a patent for his electric thermostat. Later, he left the school, and founded a company that still builds such devices today.
 
 Look at what his device had, and your thermostat did not have until now: **it felt the temperature.** Yours has calculated it itself since Part 3. In this chapter, this changes. It gets a real thermometer, two buttons, and a memory that still knows what was set after somebody has pulled the plug.
 
@@ -852,22 +852,36 @@ Look at what it does *not* say. There is no I2C in it, no EEPROM and no address 
 void thermostat_step(struct thermostat *t, int room);
 ```
 
-What both have in common moves into two `static` functions. All old tests must still pass, without a change. This is the rule for every library that others use: **add, but do not change what is there.**
+`thermostat_step` does the following, in this order: it stores `room`, decides whether to heat, counts the minute and the heating minutes, and reports an event if the heating switches. Every ten minutes, it also stores a reading in the history, as before. The old function does the same, only that it calculates the room itself, between deciding and storing the reading.
+
+So both share two pieces: deciding with counting, and storing the reading. Move these two into `static` functions, and call them from both. All old tests must still pass, without a change. This is the rule for every library that others use: **add new functions, but do not change what the old ones do.**
 
 ::: project 1 A thermostat that feels
-Write version 12 in the folder `my-work/17-99/`, with the same three folders as in [Part 16](16-99-wrap-up.md): `ex1/` for everything that the PC version needs, `chip/`, and `test/`. Begin with your version 11, or with `code/16-99-wrap-up/`. Take `button.h` and `button.c`, `i2c.h`, `i2c.c`, `wires.h` and `chip-wires.c` from the chapters of this part. The last four belong into `chip/`.
+Write version 12 in the folder `my-work/17-99/`, with the same three folders as in [Part 16](16-99-wrap-up.md): `ex1/` for everything that the PC version needs, `chip/`, and `test/`. Begin with your version 11, or with `code/16-99-wrap-up/`. Take `button.h` and `button.c`, `i2c.h`, `i2c.c`, `wires.h` and `chip-wires.c` from the chapters of this part. `button` belongs into `ex1/`, because the PC version needs it as well, and so do the new files `keeper.h` and `keeper.c`. The four files for I2C belong into `chip/`.
 
 1. **`control`:** add `thermostat_step`.
-2. **`keeper.h`, `keeper.c`:** `bool keeper_load(struct settings *s)` and `bool keeper_save(const struct settings *s)`. The memory has 256 bytes, so 32 entries of 8 bytes: two bytes number, two bytes target (lower byte first), mode, version of the format (1), two bytes check number. An entry is exactly one page of the EEPROM. Each save writes the next entry, and after the last one, it begins at the front again. `keeper_save` does nothing if the settings are already stored. `keeper_load` checks whether the values make sense.
-3. **`app.c`, once per minute:** ask the thermometer. If it answers, call `thermostat_step`. If not, print `no thermometer: heating off` (once, not every minute), and switch the heating off. If it comes back: `thermometer found`. In `status`, it says `room unknown` meanwhile.
+2. **`keeper.h`, `keeper.c`:** `bool keeper_load(struct settings *s)` and `bool keeper_save(const struct settings *s)`. The memory has 256 bytes, so there are 32 entries of 8 bytes. An entry is exactly one page of the EEPROM:
+
+   | Bytes | Content |
+   |---|---|
+   | 0, 1 | number: goes up by 1 with each save, beginning with 1 |
+   | 2, 3 | target in tenths |
+   | 4 | mode |
+   | 5 | version of this format: 1 |
+   | 6, 7 | check number over bytes 0 to 5. The way of calculating it is up to you |
+
+   In all pairs, the lower byte comes first. Each save writes the entry behind the newest one, and after the last place, it begins at the front again. The newest entry is the *valid* one with the highest number. Valid means: check number and version are right, the mode exists, and the target is from 5 to 30 degrees. So a damaged entry is ignored, and the one before it counts.
+
+   `keeper_load` returns `false` if there is no valid entry. `keeper_save` returns `true` if the settings are stored afterwards. If the newest entry already contains them, it writes nothing, and also returns `true`. It returns `false` if the memory does not answer.
+3. **`app.c`, once per minute:** ask the thermometer. If it answers, call `thermostat_step`, and print the messages about switching, as before. (Readings are not printed.) If it does not answer, print `no thermometer: heating off` (once, not every minute). Switch the heating off at the device, and also set `heating` in the `struct thermostat` to `false`, so that `status` is right. The library is not called in such a minute, so it does not count. That is why the messages later go on with minute 16. If the thermometer comes back: `thermometer found`. In `status`, it says `room unknown` meanwhile.
 4. **`app.c`, once per millisecond:** both buttons with `button_update`. Each press changes the target by 0.5 degrees, and prints `target 21.0`. At the limits, the target does not change.
 5. **Saving:** only when the settings have not been changed for 5 seconds. Then print `saved`, or `not saved: no memory`. The command `restart` saves at once, if something is unsaved.
-6. **At the start:** `THERMOSTAT 12`, and then, if there are any, `Settings: target 22.5, mode frost`. After that, ask the thermometer for the first time. If it does not answer, print the message from step 3.
-7. **`sim.c`:** time stands still, as before, except for these lines, which the program does not see: `+30` lets 30 minutes pass. `=21.5` sets the thermometer, and `=broken` lets it fail. `!warmer` and `!colder` press a button for 150 milliseconds (with some bouncing at the beginning), and let 300 milliseconds pass all in all. At the start, the thermometer shows 18.0. The memory is an array.
-8. **`chip.c`:** the thermometer has the address `0x48`, the EEPROM `0x50`. Received characters are fetched by the interrupt of the UART (number 0). The buttons are bits 0 and 1 at `0x40028008`. At the start, call `i2c_recover`.
-9. **`test-app.c`:** test with a board that consists only of variables. Heating with the temperatures that you set, the failing thermometer, a held button, saving after quiet, a missing memory, and a power failure after each byte of an entry.
+6. **At the start:** `THERMOSTAT 12`, and then, if there are any, `Settings: target 22.5, mode frost`. After that, ask the thermometer for the first time, and only store the temperature, so that `status` can show it. Nothing is decided until the first minute is over. That is why the heating is still off at the beginning, even in a cold room. If the thermometer does not answer, print the message from step 3.
+7. **`sim.c`:** time stands still, as before, except for these lines, which the program does not see: `+30` lets 30 minutes pass. `=21.5` sets the thermometer, and `=broken` lets it fail. `!warmer` and `!colder` press a button for 150 milliseconds (with some bouncing at the beginning), and let 300 milliseconds pass all in all. At the start, the thermometer shows 18.0. The memory is an array. As in version 11, `board_restart` does nothing on the PC, and returns. The command `restart` in `app.c` then calls `app_start`. So the program begins anew, but the thermometer and the memory remain as they are.
+8. **`chip.c`:** the thermometer has the address `0x48`, the EEPROM `0x50`. After writing, wait until the EEPROM answers again, at most 10 milliseconds. Received characters are fetched by the interrupt of the UART. It has the number 0, so its place in the vector table is 16. Add it to your `startup.c`, with the name `uart0_receive` and a weak default, as in [Timers](17-03-timers.md). The buttons are at `0x40028008`: bit 0 is "warmer", bit 1 "colder", and a 1 means pressed. At the start, call `i2c_recover`. In `chip.ld`, you no longer need `.noinit`.
+9. **`test-app.c`:** test with a board that consists only of variables. Heating with the temperatures that you set, the failing thermometer, a held button, saving after quiet, a missing memory, and a power failure in the middle of an entry. For this last test, let the write function of your board store only the first N bytes, for each N from 0 to 7. Afterwards, the settings from before must still be found, and saving must work again.
 
-Begin with 1 to 7 on the PC: `python3 tools/try.py 17-99 1`, in the folder of the book. With these lines as input,
+Begin with 1 to 7 on the PC: `python3 tools/try.py 17-99 1`, in the folder of the book (the 1 is the number of the exercise). With these lines as input,
 
 ```text
 status
@@ -1862,7 +1876,23 @@ void board_restart(void)
 }
 ```
 
-In `startup.c`, there is one more place in the vector table, for `uart0_receive`. In `chip.ld`, the section `.noinit` is gone, because nobody needs it any more.
+In `startup.c`, there is one more place in the vector table, for `uart0_receive`. In `chip.ld`, the section `.noinit` is gone. (Both are in `code/17-99-wrap-up/`.)
+
+This is the command for building it, best kept in a Makefile. (Here, all files are in one folder. With yours, add `ex1/` and `chip/` in front of the names, and `-I ex1 -I chip`.)
+
+```console
+$ arm-none-eabi-gcc -std=gnu17 -mcpu=cortex-m3 -mthumb -Os -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections -nostartfiles --specs=nano.specs -DMINUTE_MS=60000 -T chip.ld startup.c chip.c chip-wires.c i2c.c ex1.c app.c print.c keeper.c button.c device.c history.c ring.c -o thermostat.elf
+```
+
+And these are the options of QEMU for the two chips, called `$devices` here:
+
+```text
+-device tmp105,address=0x48,id=thermometer
+-drive if=none,id=memory,file=eeprom.bin,format=raw
+-device at24c-eeprom,address=0x50,rom-size=512,address-size=1,drive=memory
+```
+
+The file `eeprom.bin` must exist before. QEMU only accepts files whose size is a multiple of 512 bytes, so we take 512, all of them `FF`, and use only the first 256: `head -c 512 /dev/zero | tr '\0' '\377' > eeprom.bin`.
 
 `board_memory_write` waits until the EEPROM is ready again, up to 5 milliseconds. During this time, `main` stands still. This is allowed here: the interrupt goes on collecting characters, and it happens only a few times per day.
 
@@ -2111,9 +2141,9 @@ The last test is worth a second look. 40 saves fill all places and begin again a
 :::
 
 ::: mistake The device that hangs because of one sensor
-**What you see:** the thermostat has worked for months. One day, the display is frozen, no button reacts, and the heating is on.
+**What you see:** the thermostat has worked for months. One day, it does not react to any button or command, and the heating is on all the time.
 
-**Why:** the cable of the thermometer was loose. In the driver, there was `while (!ready) { }`, and it waits until today. Because of a part for one euro, everything else stands still, in the state in which it happened to be.
+**Why:** the cable of the thermometer was loose. In the driver, there was `while (!ready) { }`, a loop without a limit. The answer never came, so the program never left this line. Because of a part for one euro, the main loop stood still, and with it everything else, in the state in which it happened to be.
 
 **How to avoid it:** ask for *each* part of the device: "what happens if it does not answer?" There must be a limit, a message, and a decision for the safe side. In this project, you can unplug everything, and the main loop still runs.
 :::
@@ -2131,9 +2161,18 @@ Somebody wants to build the thermostat without a cable. How long does a battery 
 
 Write `ex2.c`. `./ex2 CAPACITY` gets the capacity of the battery in milliampere hours (mAh, 1 to 1,000,000). A battery with 1000 mAh can deliver 1 milliampere for 1000 hours. Standard input contains one line for each part: `NAME MICROAMPS ACTIVE_MS EVERY_MS`: it needs so many microamperes (0 to 10,000,000) for ACTIVE_MS milliseconds, and this repeats every EVERY_MS milliseconds. (Both from 1 to 1,000,000,000, and ACTIVE_MS is at most EVERY_MS. A part that is always on has the same number twice.) At most 30 lines, names up to 15 characters.
 
-For each part, print the average current: `radio: 25.0 uA`. Then `all: 40.5 uA`, `lasts 1028 days`, and the part that needs the most: `most: radio (62%)`. The average is `MICROAMPS x ACTIVE_MS / EVERY_MS`. The days are rounded *down*, and the percentage to the nearest whole number. If two need the same, the first one counts. If all together need nothing (or there is no line), print only the lines of the parts and `all: 0.0 uA`.
+For each part, print the average current in microamperes (uA). Then the sum, how long the battery lasts, and the part that needs the most. For `./ex2 1000` and the lines `core 5000 2 1000` and `radio 10000 3 1200`:
 
-Wrong use: `Usage: ex2 CAPACITY` on stderr and exit status 2. A wrong line, or too many: `line N: wrong` on stderr and 2.
+```text
+core: 10.0 uA
+radio: 25.0 uA
+all: 35.0 uA
+lasts 1190 days
+most: radio (71%)
+```
+ The average is `MICROAMPS x ACTIVE_MS / EVERY_MS`. The days are rounded *down*, and the percentage to the nearest whole number. If two need the same, the first one counts. If all together need nothing (or there is no line), print only the lines of the parts and `all: 0.0 uA`.
+
+Wrong use, also a CAPACITY that is not such a number: `Usage: ex2 CAPACITY` on stderr and exit status 2. A line that does not have exactly these four parts within the limits, or too many lines: `line N: wrong` on stderr and 2.
 
 ::: hint
 Hours: `CAPACITY x 1000 / microamperes`. Days: divided by 24.
@@ -2224,9 +2263,9 @@ Compare the two tests. A core that is always awake empties the battery in 8 days
 ::: tip Make it yours
 - **A display.** In the simulation, print the target and the room as a bar whenever one of them changes.
 - **A schedule.** With an [RTC](17-06-real-time-clock.md), lower the temperature at night. What should happen if the clock has never been set?
-- **Calm values.** Real thermometers jump by a tenth. Put a filter from [ADC and DAC](17-07-adc-and-dac.md) between `board_temperature` and `thermostat_step`. Above or below the border?
+- **Calm values.** Real thermometers jump by a tenth. Put a filter from [ADC and DAC](17-07-adc-and-dac.md) between `board_temperature` and `thermostat_step`. Does it belong into `app.c` or into `chip.c`?
 - **Heating with PWM.** Let the heating run at half power when only half a degree is missing. For a slow heater, a period of ten seconds is enough.
-- **With real parts.** A board with a Cortex-M, a TMP105 or a similar sensor and a 24C02 cost less than a pizza. Everything above `board.h` runs on it without a change.
+- **With real parts.** A board with a Cortex-M, a TMP105 or a similar sensor and a 24C02 cost only a few euros. Everything above `board.h` runs on it without a change.
 :::
 
 ## Mixed quiz [Core]
@@ -2314,7 +2353,7 @@ why: Declare in the header, define in exactly one `.c` file.
 - Extend a library by adding. What others use stays as it is.
 - Ask for each part: what happens if it fails? Limit, message, safe side.
 - Save after quiet, only if something has changed, and so that the old entry survives until the new one is complete.
-- What cannot be pressed, broken or unplugged in reality can be tested on the PC.
+- What is difficult to do with a real device (break a sensor, cut the power in the middle of a byte), one can test on the PC.
 
 | Building block | Where it is in the solution |
 |---|---|

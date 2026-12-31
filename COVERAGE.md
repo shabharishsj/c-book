@@ -789,7 +789,7 @@ Before finishing a chapter, check its text against its lines here and update the
 17-15 | reviewed | BLE
 17-15 | reviewed | PCIe
 17-15 | reviewed | USB
-17-99 | todo | part project and mixed revision quiz
+17-99 | reviewed | part project and mixed revision quiz
 
 ## Part 18: Embedded software design
 18-01 | todo | interrupts in full
