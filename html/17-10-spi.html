@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPI - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-10" data-slug="17-10-spi">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>SPI</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-10</p>
+<h1>SPI</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>The controller of the Super Nintendo has twelve buttons. If each button had a wire of its own, there would have to be thirteen of them in the cable, with the common ground. But in the plug, only five are used: power, ground, and three for <em>everything</em> else.</p>
+<p>How does the console learn about twelve buttons over three wires? About 60 times per second, it does this: first, it gives a short pulse on the first wire. It means &quot;take a photo&quot;. Inside the controller, there is a tiny chip that now notes the state of all buttons at the same moment. Then the console sends a beat on the second wire, 16 times low and high. With each beat, the next button appears on the third wire. After 16 beats, the console knows all of them, with four places to spare.</p>
+<p>There is no computer in the controller, and no program. It is only a row of memory cells that hand on their content by one place at each beat. This is called a <strong>shift register</strong>. And this simple idea is also in the fastest and simplest connection between two chips, SPI. You find it in memory cards, displays, sensors, and in the chip on your PC that contains the program for starting up.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain how two shift registers exchange their contents</li>
+<li>Name the four wires, and say what chip select is for</li>
+<li>Choose the right one of the four modes from a data sheet</li>
+<li>Write an SPI driver, and talk to a memory chip</li>
+<li>Find mistakes with a dummy byte, with chip select, and with the mode</li>
+</ul>
+</section>
+
+<h2 id="two-shift-registers-in-a-circle">Two shift registers in a circle</h2>
+<p><strong>SPI</strong> means <em>serial peripheral interface</em>. There is one <strong>master</strong> (usually your chip) and one or more <strong>slaves</strong> (sensor, display, memory). (Newer texts say <em>controller</em> and <em>peripheral</em>.) Four wires connect them:</p>
+<table>
+<thead>
+<tr>
+  <th>Wire</th>
+  <th>Other names</th>
+  <th>Direction</th>
+  <th>Task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>SCK</strong></td>
+  <td>SCLK, CLK</td>
+  <td>from the master</td>
+  <td>the beat</td>
+</tr>
+<tr>
+  <td><strong>MOSI</strong></td>
+  <td>COPI, SDI at the slave</td>
+  <td>from the master</td>
+  <td>data to the slave</td>
+</tr>
+<tr>
+  <td><strong>MISO</strong></td>
+  <td>CIPO, SDO at the slave</td>
+  <td>to the master</td>
+  <td>data to the master</td>
+</tr>
+<tr>
+  <td><strong>CS</strong></td>
+  <td>NSS, SS</td>
+  <td>from the master</td>
+  <td>&quot;I mean you&quot;, low is active</td>
+</tr>
+</tbody>
+</table>
+<p>Each side has a shift register with 8 bits. The two are connected to form a circle. At each beat, both push out their highest bit at one end, and take in the bit of the other side at the other end. After 8 beats, they have <em>exchanged</em> their contents:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">circle.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *title, <span class="t-key">unsigned</span> <span class="t-key">int</span> master, <span class="t-key">unsigned</span> <span class="t-key">int</span> slave)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-8s master %02X  slave %02X\n&quot;</span>, title, master, slave);
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> master = <span class="t-num">0xA5</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">unsigned</span> <span class="t-key">int</span> slave = <span class="t-num">0x3C</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">show</span>(<span class="t-str">&quot;before&quot;</span>, master, slave);
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> beat = <span class="t-num">1</span>; beat &lt;= <span class="t-num">8</span>; beat++) {
+</span><span class="ln" data-n="15">        <span class="t-key">unsigned</span> <span class="t-key">int</span> mosi = master &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>;    <span class="t-com">/* both look at the same time */</span>
+</span><span class="ln" data-n="16">        <span class="t-key">unsigned</span> <span class="t-key">int</span> miso = slave &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        master = (master &lt;&lt; <span class="t-num">1</span> | miso) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="19">        slave = (slave &lt;&lt; <span class="t-num">1</span> | mosi) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (beat == <span class="t-num">4</span> || beat == <span class="t-num">8</span>) {
+</span><span class="ln" data-n="21">            <span class="t-fn">show</span>(beat == <span class="t-num">4</span> ? <span class="t-str">&quot;4 beats&quot;</span> : <span class="t-str">&quot;8 beats&quot;</span>, master, slave);
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic circle.c -o circle</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic circle.c -o circle">Copy</button></div><div class="cmd"><code>./circle</code><button type="button" class="copy" data-copy="./circle">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>before   master A5  slave 3C
+4 beats  master 53  slave CA
+8 beats  master 3C  slave A5</samp></pre></figure></div></div></div>
+<p>This leads to something that surprises everybody at first: <strong>with SPI, one cannot send without receiving, and cannot receive without sending.</strong> If you want to read one byte from a sensor, you have to send one, so that there are 8 beats. It does not matter which one. It is called a <strong>dummy byte</strong>, usually <code class="whole">0xFF</code> or <code class="whole">0x00</code>. And if you only want to send, 8 bits come back all the same. You throw them away.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Two people and a round table</span></p><p>Two people sit at a round table with 16 plates, 8 in front of each. At each beat of a drum, all plates move on by one place. After 8 beats, each has the plates of the other. If you want to have the other one's plates, you have to give away yours, even if they are empty.</p>
+<p><strong>Where this breaks down:</strong> a person would notice empty plates. The slave does not know that your byte is only a dummy. If it expects a command at this moment, it takes <code class="whole">0xFF</code> for a command.</p>
+</section>
+
+<h3 id="chip-select">Chip select</h3>
+<p>CS has two tasks. The first one is in its name: several slaves can share SCK, MOSI and MISO, but each has its own CS wire. Only the one whose CS is low listens and answers. All others let go of the MISO wire.</p>
+<p>The second task is just as important, and is often overlooked: <strong>CS marks the beginning and the end of a message.</strong> When it falls, the slave says &quot;what comes now is a new command&quot;. When it rises, the command is executed or broken off. SPI has no start bit and no stop bit. If a slave has missed a beat, it finds its place again only with the next falling CS.</p>
+
+<figure class="diagram timeline" role="img" aria-label="CS falls first, then 16 beats of SCK follow in two groups, and then CS rises."><div aria-hidden="true"><div class="lane"><b>CS low</b><div class="track"><span class="bar" style="left:20.00%;width:80.00%">selected</span></div></div><div class="lane"><b>MOSI</b><div class="track"><span class="bar" style="left:20.00%;width:20.00%">command</span><span class="bar" style="left:40.00%;width:60.00%">dummy bytes</span></div></div><div class="lane"><b>MISO</b><div class="track"><span class="bar" style="left:20.00%;width:20.00%">nothing useful</span><span class="bar" style="left:40.00%;width:60.00%">answer</span></div></div><div class="lane ticks"><b>Time (bytes)</b><div class="track"><span style="left:20.00%">1</span><span style="left:40.00%">2</span><span style="left:100.00%">5</span></div></div></div></figure>
+
+<h2 id="which-edge-the-four-modes">Which edge? The four modes</h2>
+<p>When does one put the next bit on the wire, and when does one read it? Not at the same edge, because then it would just be changing. So one edge is for changing, and the other one for reading. But which is which? The inventors did not lay this down. So there are four possibilities, and every data sheet uses one of them:</p>
+<ul>
+<li><strong>CPOL</strong>: the level of SCK when nothing is happening. 0 is low, 1 is high.</li>
+<li><strong>CPHA</strong>: 0 means that one reads at the <em>first</em> edge of each beat, and 1 at the <em>second</em> one.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Mode</th>
+  <th>CPOL</th>
+  <th>CPHA</th>
+  <th>Quiet</th>
+  <th>Read at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0</td>
+  <td>0</td>
+  <td>0</td>
+  <td>low</td>
+  <td>rising edge</td>
+</tr>
+<tr>
+  <td>1</td>
+  <td>0</td>
+  <td>1</td>
+  <td>low</td>
+  <td>falling edge</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>1</td>
+  <td>0</td>
+  <td>high</td>
+  <td>falling edge</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>1</td>
+  <td>1</td>
+  <td>high</td>
+  <td>rising edge</td>
+</tr>
+</tbody>
+</table>
+<p>Most chips use mode 0 or 3. In both, one reads at the rising edge. So in the data sheet, look for a picture with SCK, and for the words &quot;data is sampled on the rising edge&quot;.</p>
+<p>What happens with the wrong mode? We let a slave answer with <code class="whole">0x9A</code>, and read it in all four modes. The slave uses mode 0:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">modes.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* A slave with mode 0: the first bit is there from the beginning. At each</span>
+</span><span class="ln" data-n="5"><span class="t-com">   falling edge, the next one follows. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> slave {
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> bits;
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> sck;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">set_clock</span>(<span class="t-key">struct</span> slave *s, <span class="t-key">bool</span> sck)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (s-&gt;sck &amp;&amp; !sck) {
+</span><span class="ln" data-n="14">        s-&gt;bits = s-&gt;bits &lt;&lt; <span class="t-num">1</span> &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    s-&gt;sck = sck;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">read_byte</span>(<span class="t-key">struct</span> slave *s, <span class="t-key">int</span> mode)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">bool</span> quiet = mode &gt;= <span class="t-num">2</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">bool</span> second = mode % <span class="t-num">2</span> == <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">unsigned</span> <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">set_clock</span>(s, quiet);
+</span><span class="ln" data-n="26">    s-&gt;bits = <span class="t-num">0x9A</span>;                             <span class="t-com">/* CS falls: a new answer */</span>
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">set_clock</span>(s, !quiet);                   <span class="t-com">/* the first edge */</span>
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (!second) {
+</span><span class="ln" data-n="30">            result = result &lt;&lt; <span class="t-num">1</span> | (s-&gt;bits &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>);
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">        <span class="t-fn">set_clock</span>(s, quiet);                    <span class="t-com">/* the second edge */</span>
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (second) {
+</span><span class="ln" data-n="34">            result = result &lt;&lt; <span class="t-num">1</span> | (s-&gt;bits &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>);
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> mode = <span class="t-num">0</span>; mode &lt; <span class="t-num">4</span>; mode++) {
+</span><span class="ln" data-n="43">        <span class="t-key">struct</span> slave s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;mode %d: %02X\n&quot;</span>, mode, <span class="t-fn">read_byte</span>(&amp;s, mode));
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic modes.c -o modes</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic modes.c -o modes">Copy</button></div><div class="cmd"><code>./modes</code><button type="button" class="copy" data-copy="./modes">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>mode 0: 9A
+mode 1: 34
+mode 2: 34
+mode 3: 34</samp></pre></figure></div></div></div>
+<p>In all three wrong modes, the bits are shifted by one place: <code class="whole">0x9A</code> becomes <code class="whole">0x34</code>. (Many real chips are built so that they accept both mode 0 and mode 3. Then the data sheet says so.) Remember this picture. <strong>If your values are exactly doubled or halved, the mode is wrong.</strong> (This simulation looks a tiny moment after the edge. On a real wire, one reads just when the bit is changing. Then the result can be right one time and wrong the next.)</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The first question to every chip</span></p><p>Nearly every chip with SPI has a register with a fixed number in it, called <code class="whole">WHO_AM_I</code>, <code class="whole">CHIP_ID</code> or JEDEC ID. Read it first of all, before you set up anything. If the number from the data sheet comes back, wires, mode, speed and chip select are right. If <code class="whole">0x00</code> or <code class="whole">0xFF</code> comes, nobody is answering. If it is doubled or halved, it is the mode.</p>
+</section>
+
+<h2 id="a-driver-and-a-memory-chip">A driver and a memory chip</h2>
+<p>On our board, there is an SPI peripheral of the type PL022. It can connect its output to its own input (<em>loopback</em>). So we can try the driver without any slave: what is sent must come back.</p>
+<p>These are the registers that we need, from <code class="whole">0x40020000</code> on:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Offset</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CR0</code></td>
+  <td><code class="whole">0x00</code></td>
+  <td>bits 3 to 0: bits per frame minus 1. Bit 6: CPOL, bit 7: CPHA</td>
+</tr>
+<tr>
+  <td><code class="whole">CR1</code></td>
+  <td><code class="whole">0x04</code></td>
+  <td>bit 0: loopback. Bit 1: on</td>
+</tr>
+<tr>
+  <td><code class="whole">DATA</code></td>
+  <td><code class="whole">0x08</code></td>
+  <td>writing sends, reading takes out</td>
+</tr>
+<tr>
+  <td><code class="whole">STATE</code></td>
+  <td><code class="whole">0x0C</code></td>
+  <td>bit 2: something has arrived</td>
+</tr>
+<tr>
+  <td><code class="whole">PRESCALE</code></td>
+  <td><code class="whole">0x10</code></td>
+  <td>divides the clock, an even number from 2 on</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="code"><figcaption><span class="file">spi.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SPI_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SPI_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* mode: 0 to 3. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">spi_start</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> mode, uint32_t divider);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* Sends a byte, and returns the one that has come in at the same time. */</span>
+</span><span class="ln" data-n="10">uint8_t <span class="t-fn">spi_exchange</span>(uint8_t out);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">spi.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;spi.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> pl022 {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t cr0;
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> uint32_t cr1;
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t data;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t state;
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t prescale;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> SPI0 ((<span class="t-key">struct</span> pl022 *)<span class="t-num">0x40020000</span>)
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">enum</span> { EIGHT_BITS = <span class="t-num">7</span>, LOOPBACK = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, ARRIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span> };
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">void</span> <span class="t-fn">spi_start</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> mode, uint32_t divider)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t cpol = mode &gt;&gt; <span class="t-num">1</span> &amp; <span class="t-num">1u</span>;
+</span><span class="ln" data-n="18">    uint32_t cpha = mode &amp; <span class="t-num">1u</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    SPI0-&gt;cr1 = <span class="t-num">0</span>;                              <span class="t-com">/* off while we change it */</span>
+</span><span class="ln" data-n="21">    SPI0-&gt;prescale = divider;
+</span><span class="ln" data-n="22">    SPI0-&gt;cr0 = cpha &lt;&lt; <span class="t-num">7</span> | cpol &lt;&lt; <span class="t-num">6</span> | EIGHT_BITS;
+</span><span class="ln" data-n="23">    SPI0-&gt;cr1 = LOOPBACK | ON;                  <span class="t-com">/* only for this experiment */</span>
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">uint8_t <span class="t-fn">spi_exchange</span>(uint8_t out)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    SPI0-&gt;data = out;
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> ((SPI0-&gt;state &amp; ARRIVED) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">        <span class="t-com">/* 8 beats, which we make ourselves: this always ends */</span>
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> (uint8_t)SPI0-&gt;data;
+</span><span class="ln" data-n="33">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">loop.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;spi.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t wrong = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">spi_start</span>(<span class="t-num">0</span>, <span class="t-num">10</span>);                           <span class="t-com">/* 2.5 MHz */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">256</span>; i++) {
+</span><span class="ln" data-n="10">        wrong += <span class="t-fn">spi_exchange</span>((uint8_t)i) != i;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;wrong bytes:&quot;</span>, wrong);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build loop.c spi.c -o loop.elf</kbd>
+<kbd>$ board -kernel loop.elf</kbd>
+wrong bytes: 0</samp></pre></figure>
+<p>Why does the waiting loop in <code class="whole">spi_exchange</code> need no time limit? Because we ourselves make the beat. Whether a slave is there or not, after 8 beats, 8 bits are in the register. This is comfortable, and dangerous at the same time: <strong>SPI never notices that nobody is there.</strong> One simply reads <code class="whole">0xFF</code> or <code class="whole">0x00</code>.</p>
+
+<h3 id="the-memory-chip">The memory chip</h3>
+<p>A typical slave is a flash chip with some megabytes. One talks to it with commands. The first byte says what is wanted:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Then</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">0x9F</code></td>
+  <td>read 3 bytes</td>
+  <td>who are you? (JEDEC ID)</td>
+</tr>
+<tr>
+  <td><code class="whole">0x03</code></td>
+  <td>3 bytes address, then read any number</td>
+  <td>read</td>
+</tr>
+<tr>
+  <td><code class="whole">0x05</code></td>
+  <td>read 1 byte</td>
+  <td>state: bit 0 means &quot;still busy&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">0x06</code></td>
+  <td>nothing</td>
+  <td>permit the next write</td>
+</tr>
+</tbody>
+</table>
+<p>For the PC, we write a fake chip. It gets each byte, and says which one goes back at the same time. The code for the driver above it is the same as on a real device:</p>
+
+<figure class="code"><figcaption><span class="file">flash.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> FLASH_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> FLASH_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* From the device. On the PC, fake-flash.c answers. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">flash_select</span>(<span class="t-key">void</span>);                        <span class="t-com">/* CS low */</span>
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">flash_release</span>(<span class="t-key">void</span>);                       <span class="t-com">/* CS high */</span>
+</span><span class="ln" data-n="10">uint8_t <span class="t-fn">spi_exchange</span>(uint8_t out);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">uint32_t <span class="t-fn">flash_id</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">flash_read</span>(uint32_t address, <span class="t-key">void</span> *data, size_t size);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">flash.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;flash.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { READ_ID = <span class="t-num">0x9F</span>, READ = <span class="t-num">0x03</span>, DUMMY = <span class="t-num">0xFF</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">uint32_t <span class="t-fn">flash_id</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    uint32_t id = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">flash_select</span>();
+</span><span class="ln" data-n="10">    <span class="t-fn">spi_exchange</span>(READ_ID);                      <span class="t-com">/* what comes back is worthless */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="12">        id = id &lt;&lt; <span class="t-num">8</span> | <span class="t-fn">spi_exchange</span>(DUMMY);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">flash_release</span>();
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> id;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">void</span> <span class="t-fn">flash_read</span>(uint32_t address, <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    uint8_t *bytes = data;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">flash_select</span>();
+</span><span class="ln" data-n="23">    <span class="t-fn">spi_exchange</span>(READ);
+</span><span class="ln" data-n="24">    <span class="t-fn">spi_exchange</span>((uint8_t)(address &gt;&gt; <span class="t-num">16</span>));     <span class="t-com">/* the largest byte first */</span>
+</span><span class="ln" data-n="25">    <span class="t-fn">spi_exchange</span>((uint8_t)(address &gt;&gt; <span class="t-num">8</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">spi_exchange</span>((uint8_t)address);
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="28">        bytes[i] = <span class="t-fn">spi_exchange</span>(DUMMY);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">flash_release</span>();
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">fake-flash.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;flash.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> memory[] = <span class="t-str">&quot;0123456789 This is in the flash.&quot;</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> selected;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> count;                               <span class="t-com">/* bytes since CS fell */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> uint8_t command;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t address;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">flash_select</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    selected = <span class="t-key">true</span>;
+</span><span class="ln" data-n="14">    count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">flash_release</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    selected = <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">uint8_t <span class="t-fn">spi_exchange</span>(uint8_t out)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t id[<span class="t-num">3</span>] = {<span class="t-num">0xEF</span>, <span class="t-num">0x40</span>, <span class="t-num">0x18</span>};
+</span><span class="ln" data-n="25">    uint8_t back = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (!selected) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> back;                            <span class="t-com">/* nobody drives the wire */</span>
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        command = out;
+</span><span class="ln" data-n="32">        address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">    } <span class="t-key">else</span> <span class="t-key">if</span> (command == <span class="t-num">0x9F</span> &amp;&amp; count &lt;= <span class="t-num">3</span>) {
+</span><span class="ln" data-n="34">        back = id[count - <span class="t-num">1</span>];
+</span><span class="ln" data-n="35">    } <span class="t-key">else</span> <span class="t-key">if</span> (command == <span class="t-num">0x03</span> &amp;&amp; count &lt;= <span class="t-num">3</span>) {
+</span><span class="ln" data-n="36">        address = address &lt;&lt; <span class="t-num">8</span> | out;
+</span><span class="ln" data-n="37">    } <span class="t-key">else</span> <span class="t-key">if</span> (command == <span class="t-num">0x03</span>) {
+</span><span class="ln" data-n="38">        back = address &lt; <span class="t-key">sizeof</span> memory ? (uint8_t)memory[address] : <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="39">        address++;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    count++;
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> back;
+</span><span class="ln" data-n="43">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;flash.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> text[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;id %06X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">flash_id</span>());
+</span><span class="ln" data-n="9">    <span class="t-fn">flash_read</span>(<span class="t-num">11</span>, text, <span class="t-key">sizeof</span> text - <span class="t-num">1</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic use.c flash.c fake-flash.c -o use</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic use.c flash.c fake-flash.c -o use">Copy</button></div><div class="cmd"><code>./use</code><button type="button" class="copy" data-copy="./use">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>id EF4018
+This is</samp></pre></figure></div></div></div>
+<p><code class="whole">EF</code> is the number of a maker (Winbond), <code class="whole">40 18</code> a chip with 16 megabytes. <code class="whole">flash_read</code> sends 4 bytes, and only from the fifth beat group on does it get data. The chip counts the address on by itself. So one can read the whole memory with a single command.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Everything shifted by one byte</span></p><p><strong>What you see:</strong> the ID comes back as <code class="whole">FFEF40</code> in place of <code class="whole">EF4018</code>.</p>
+<p><strong>Why:</strong> the byte that came in <em>while</em> the command was being sent was stored as well. At that time, the chip did not know the question yet.</p>
+<p><strong>How to avoid it:</strong> remember the circle. The answer to a byte comes at the earliest with the <em>next</em> byte. Some fast commands even need one or more dummy bytes between address and data. The data sheet says &quot;dummy cycles&quot;.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The second command is ignored</span></p><p><strong>What you see:</strong> the first command works. From then on, the chip does not react any more, or it goes on delivering data from before.</p>
+<p><strong>Why:</strong> CS was not high between the two commands. For the chip, the second command is simply the next byte of the first one.</p>
+<p><strong>How to avoid it:</strong> one function that contains <code class="whole">select</code>, the exchange and <code class="whole">release</code> for each command. And with writes, look into the data sheet for how long CS must be high in between at least.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">How fast?</span></p><p>SPI often runs at 10 to 50 MHz, a hundred times faster than a UART. A display with 320 x 240 pixels and 16 bits each needs 1.2 million bits per picture. At 40 MHz, this is 30 milliseconds. But if the core fetches and sends each byte by itself, it can hardly keep up, and does nothing else. That is why SPI and <span class="soon" title="This chapter is not written yet">DMA</span> usually belong together.</p>
+<p>On a circuit board, some centimetres are no problem. Over a cable of half a metre, the edges become so round that errors appear. Then only a slower clock helps.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>What does a slave do if I send the wrong mode or nonsense?</strong> Usually nothing. It takes the bits for some unknown command, and ignores them. SPI has no answer such as &quot;understood&quot;. If you want to be sure, read back what you have written.</p>
+<p><strong>Why does nobody lay down one mode for all?</strong> SPI comes from one company (Motorola, in the 1980s), and others copied it without a common standard. This is also why the wires have so many names. When connecting: SCK to SCK, <em>out</em> to <em>in</em>, and look at whose view the names are written from.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="more-wires-fewer-pins">More wires, fewer pins</h2><span class="tag">Deeper</span></summary><ul>
+<li><strong>Daisy chain:</strong> if one connects the output of the first slave to the input of the second one, they form one long shift register. With one CS, one can feed ten LED drivers in this way. All get their new values at the same moment, when CS rises.</li>
+<li><strong>Dual and quad SPI:</strong> flash chips can use the data wires in both directions, and two more in addition. So 4 bits come with each beat. Fast microcontrollers read their program directly from such a chip (XIP, see <a href="16-12-images-and-flashing.html">Images and flashing</a>).</li>
+<li><strong>Three wires:</strong> some sensors use one wire for both directions. Then master and slave must take turns, and the pin is switched from output to input in the middle of the message.</li>
+<li><strong>CS by hardware or by hand?</strong> Many SPI peripherals can control CS themselves. But they often raise it after each byte, and with most slaves, this breaks off the command. So most drivers do it by hand, with a GPIO pin. But mind the order: only raise CS when the <em>last bit</em> is really over, and not when the register is empty. You know this trap from <a href="17-09-uart-with-interrupts.html">RS-485</a>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-10/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">After three beats</span></h3><p>What does this program print? Do it with pencil and paper: write both bytes in binary, and move the bits.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">int</span> master = <span class="t-num">0xF0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> slave = <span class="t-num">0x0F</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3</span>; beat++) {
+</span><span class="ln" data-n="9">        <span class="t-key">unsigned</span> <span class="t-key">int</span> out = master &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        master = (master &lt;&lt; <span class="t-num">1</span> | slave &gt;&gt; <span class="t-num">7</span>) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="12">        slave = (slave &lt;&lt; <span class="t-num">1</span> | out) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X %02X\n&quot;</span>, master, slave);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What is there after 8 beats, and what after 16?</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">F0</code> is 1111 0000. After one beat, a 0 has come in at the right.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>80 7F</samp></pre></figure>
+<p>Three ones have left the master, and three zeros have come in: 1000 0000. The slave: 0111 1111. After 8 beats, both are exchanged: <code class="whole">0F F0</code>. After 16, everything is as at the beginning.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">SPI by hand</span></h3><p>Not every chip has a free SPI peripheral, but three pins can be found everywhere. Complete <code class="whole">exchange</code> for mode 0: put the bit on MOSI while SCK is low, raise SCK, read MISO, lower SCK. The highest bit first. <code class="whole">slave_clock</code> must be called after each change of SCK. It plays the other side, which returns each byte inverted, one byte later.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> sck;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> mosi;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> miso = <span class="t-num">1</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* The slave: reads at the rising edge, changes MISO at the falling one. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">slave_clock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">static</span> <span class="t-key">int</span> before;
+</span><span class="ln" data-n="12">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> in;
+</span><span class="ln" data-n="13">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> out = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (!before &amp;&amp; sck) {
+</span><span class="ln" data-n="17">        in = (in &lt;&lt; <span class="t-num">1</span> | (<span class="t-key">unsigned</span>)mosi) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="18">        count++;
+</span><span class="ln" data-n="19">    } <span class="t-key">else</span> <span class="t-key">if</span> (before &amp;&amp; !sck) {
+</span><span class="ln" data-n="20">        out = out &lt;&lt; <span class="t-num">1</span> &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (count == <span class="t-num">8</span>) {
+</span><span class="ln" data-n="22">            out = ~in &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="23">            count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        miso = out &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    before = sck;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> uint8_t <span class="t-fn">exchange</span>(uint8_t byte)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="33">    (<span class="t-key">void</span>)byte;
+</span><span class="ln" data-n="34">    (<span class="t-key">void</span>)mosi;
+</span><span class="ln" data-n="35">    (<span class="t-key">void</span>)miso;
+</span><span class="ln" data-n="36">    <span class="t-fn">slave_clock</span>();
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">const</span> uint8_t bytes[] = {<span class="t-num">0x00</span>, <span class="t-num">0x12</span>, <span class="t-num">0xA5</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>};
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">exchange</span>(bytes[i]));
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Four steps for each of the 8 bits: <code>mosi = ...; sck = 1; slave_clock();</code> read <code class="whole">miso</code>; <code class="whole">sck = 0; slave_clock();</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> sck;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> mosi;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> miso = <span class="t-num">1</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* The slave: reads at the rising edge, changes MISO at the falling one. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">slave_clock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">static</span> <span class="t-key">int</span> before;
+</span><span class="ln" data-n="12">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> in;
+</span><span class="ln" data-n="13">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> out = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (!before &amp;&amp; sck) {
+</span><span class="ln" data-n="17">        in = (in &lt;&lt; <span class="t-num">1</span> | (<span class="t-key">unsigned</span>)mosi) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="18">        count++;
+</span><span class="ln" data-n="19">    } <span class="t-key">else</span> <span class="t-key">if</span> (before &amp;&amp; !sck) {
+</span><span class="ln" data-n="20">        out = out &lt;&lt; <span class="t-num">1</span> &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (count == <span class="t-num">8</span>) {
+</span><span class="ln" data-n="22">            out = ~in &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="23">            count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        miso = out &gt;&gt; <span class="t-num">7</span> &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    before = sck;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> uint8_t <span class="t-fn">exchange</span>(uint8_t byte)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    uint8_t result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">7</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="35">        mosi = byte &gt;&gt; i &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">        sck = <span class="t-num">1</span>;
+</span><span class="ln" data-n="37">        <span class="t-fn">slave_clock</span>();
+</span><span class="ln" data-n="38">        result = (uint8_t)(result &lt;&lt; <span class="t-num">1</span> | miso);
+</span><span class="ln" data-n="39">        sck = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">        <span class="t-fn">slave_clock</span>();
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">const</span> uint8_t bytes[] = {<span class="t-num">0x00</span>, <span class="t-num">0x12</span>, <span class="t-num">0xA5</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>};
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">exchange</span>(bytes[i]));
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>FF FF ED 5A 00</samp></pre></figure></div></div></div>
+<p>The first byte is worthless, and after that, each answer belongs to the byte before: <code class="whole">FF</code> to <code class="whole">00</code>, <code class="whole">ED</code> to <code class="whole">12</code>, <code class="whole">5A</code> to <code class="whole">A5</code>. This is bit-banging. It works with every chip, at a few hundred kilohertz.</p>
+</details><p>Save your program as <code>my-work/17-10/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-10 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-10 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-10#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Only the first one works</span></h3><p>This program asks a sensor for two registers. The first answer is right, and the second one is not. Repair <code class="whole">read_register</code>. The sensor in <code class="whole">exchange</code> may not be changed.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> selected;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">cs</span>(<span class="t-key">bool</span> low)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (low &amp;&amp; !selected) {
+</span><span class="ln" data-n="11">        count = <span class="t-num">0</span>;                              <span class="t-com">/* a new message */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    selected = low;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* The sensor: first byte is the register, then its content, then the next. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> uint8_t <span class="t-fn">exchange</span>(uint8_t out)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t registers[<span class="t-num">4</span>] = {<span class="t-num">0x33</span>, <span class="t-num">0x41</span>, <span class="t-num">0x52</span>, <span class="t-num">0x63</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> uint8_t place;
+</span><span class="ln" data-n="21">    uint8_t back = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (!selected) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> back;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        place = out;
+</span><span class="ln" data-n="28">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="29">        back = registers[place % <span class="t-num">4</span>];
+</span><span class="ln" data-n="30">        place++;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    count++;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> back;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> uint8_t <span class="t-fn">read_register</span>(uint8_t number)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-fn">cs</span>(<span class="t-key">true</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">exchange</span>(number);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-fn">exchange</span>(<span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(<span class="t-num">0</span>));
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(<span class="t-num">3</span>));
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How does the sensor find out that a new message begins?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> selected;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">cs</span>(<span class="t-key">bool</span> low)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (low &amp;&amp; !selected) {
+</span><span class="ln" data-n="11">        count = <span class="t-num">0</span>;                              <span class="t-com">/* a new message */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    selected = low;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* The sensor: first byte is the register, then its content, then the next. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> uint8_t <span class="t-fn">exchange</span>(uint8_t out)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t registers[<span class="t-num">4</span>] = {<span class="t-num">0x33</span>, <span class="t-num">0x41</span>, <span class="t-num">0x52</span>, <span class="t-num">0x63</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> uint8_t place;
+</span><span class="ln" data-n="21">    uint8_t back = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (!selected) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> back;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        place = out;
+</span><span class="ln" data-n="28">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="29">        back = registers[place % <span class="t-num">4</span>];
+</span><span class="ln" data-n="30">        place++;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    count++;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> back;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> uint8_t <span class="t-fn">read_register</span>(uint8_t number)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    uint8_t value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">cs</span>(<span class="t-key">true</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">exchange</span>(number);
+</span><span class="ln" data-n="42">    value = <span class="t-fn">exchange</span>(<span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">cs</span>(<span class="t-key">false</span>);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(<span class="t-num">0</span>));
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(<span class="t-num">3</span>));
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>33
+63</samp></pre></figure></div></div></div>
+<p>Without <code class="whole">cs(false)</code>, the sensor simply went on counting: 41, 52, 63. The old program would have read register 2 in place of 3, and this looks like a completely normal value. That is why such a mistake is often found late.</p>
+</details><p>Save your program as <code>my-work/17-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Reading along</span></h3><p>Write <code class="whole">ex4.c</code>, the decoder of a logic analyser. Standard input contains one line per sample, with four digits: CS, SCK, MOSI, MISO, for example <code class="whole">0110</code>. <code class="whole">./ex4 MODE</code> (0 to 3) prints what was said. For each message (from CS falling to CS rising), one line with the bytes in hexadecimal:</p>
+<p><code class="whole">9F FF FF -&gt; FF EF 40</code></p>
+<p>On the left is MOSI, on the right MISO. A message without any complete byte prints <code class="whole">empty</code>. If there are bits left over that do not make a whole byte, <code class="whole"> (3 bits left over)</code> follows at the end of the line. A message has at most 64 bytes, and further ones are ignored. A message that is not finished at the end of the input is ignored as well.</p>
+<p>Before the first line, CS is high, and SCK is at its quiet level. An edge of SCK in the same sample in which CS falls does not count. Wrong use: <code class="whole">Usage: ex4 MODE</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>In modes 0 and 3, one reads at the rising edge, in 1 and 2 at the falling one.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The values of MOSI and MISO are those in the same line in which the edge is seen.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">64</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> message {
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">int</span> out[MOST];
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> in[MOST];
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> bytes;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> bits;
+</span><span class="ln" data-n="12">    <span class="t-key">unsigned</span> <span class="t-key">int</span> out_now;
+</span><span class="ln" data-n="13">    <span class="t-key">unsigned</span> <span class="t-key">int</span> in_now;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add_bit</span>(<span class="t-key">struct</span> message *m, <span class="t-key">unsigned</span> <span class="t-key">int</span> mosi, <span class="t-key">unsigned</span> <span class="t-key">int</span> miso)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    m-&gt;out_now = (m-&gt;out_now &lt;&lt; <span class="t-num">1</span> | mosi) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="19">    m-&gt;in_now = (m-&gt;in_now &lt;&lt; <span class="t-num">1</span> | miso) &amp; <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="20">    m-&gt;bits++;
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (m-&gt;bits == <span class="t-num">8</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (m-&gt;bytes &lt; MOST) {
+</span><span class="ln" data-n="23">            m-&gt;out[m-&gt;bytes] = m-&gt;out_now;
+</span><span class="ln" data-n="24">            m-&gt;in[m-&gt;bytes] = m-&gt;in_now;
+</span><span class="ln" data-n="25">            m-&gt;bytes++;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">        m-&gt;bits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_message</span>(<span class="t-key">const</span> <span class="t-key">struct</span> message *m)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (m-&gt;bytes == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;empty&quot;</span>);
+</span><span class="ln" data-n="35">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="36">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; m-&gt;bytes; i++) {
+</span><span class="ln" data-n="37">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, m-&gt;out[i]);
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-fn">printf</span>(<span class="t-str">&quot;-&gt;&quot;</span>);
+</span><span class="ln" data-n="40">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; m-&gt;bytes; i++) {
+</span><span class="ln" data-n="41">            <span class="t-fn">printf</span>(<span class="t-str">&quot; %02X&quot;</span>, m-&gt;in[i]);
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (m-&gt;bits &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot; (%d bits left over)&quot;</span>, m-&gt;bits);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="48">}
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="51">{
+</span><span class="ln" data-n="52">    <span class="t-key">struct</span> message m = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="53">    <span class="t-key">char</span> line[<span class="t-num">20</span>];
+</span><span class="ln" data-n="54">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    <span class="t-key">int</span> cs = <span class="t-num">1</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">int</span> sck = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || <span class="t-fn">strlen</span>(argv[<span class="t-num">1</span>]) != <span class="t-num">1</span> || argv[<span class="t-num">1</span>][<span class="t-num">0</span>] &lt; <span class="t-str">&#x27;0&#x27;</span> || argv[<span class="t-num">1</span>][<span class="t-num">0</span>] &gt; <span class="t-str">&#x27;3&#x27;</span>) {
+</span><span class="ln" data-n="59">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 MODE\n&quot;</span>);
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> mode = argv[<span class="t-num">1</span>][<span class="t-num">0</span>] - <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="64">    <span class="t-key">int</span> reading = mode == <span class="t-num">0</span> || mode == <span class="t-num">3</span>;       <span class="t-com">/* the level after the right edge */</span>
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    sck = mode &gt;= <span class="t-num">2</span>;
+</span><span class="ln" data-n="67">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="68">        number++;
+</span><span class="ln" data-n="69">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="70">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(line) != <span class="t-num">4</span> || <span class="t-fn">strspn</span>(line, <span class="t-str">&quot;01&quot;</span>) != <span class="t-num">4</span>) {
+</span><span class="ln" data-n="71">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="72">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        <span class="t-key">int</span> new_cs = line[<span class="t-num">0</span>] - <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="76">        <span class="t-key">int</span> new_sck = line[<span class="t-num">1</span>] - <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78">        <span class="t-key">if</span> (cs == <span class="t-num">1</span> &amp;&amp; new_cs == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="79">            m = (<span class="t-key">struct</span> message){<span class="t-num">0</span>};
+</span><span class="ln" data-n="80">        } <span class="t-key">else</span> <span class="t-key">if</span> (cs == <span class="t-num">0</span> &amp;&amp; new_cs == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="81">            <span class="t-fn">print_message</span>(&amp;m);
+</span><span class="ln" data-n="82">        } <span class="t-key">else</span> <span class="t-key">if</span> (new_cs == <span class="t-num">0</span> &amp;&amp; new_sck != sck &amp;&amp; new_sck == reading) {
+</span><span class="ln" data-n="83">            <span class="t-fn">add_bit</span>(&amp;m, (<span class="t-key">unsigned</span>)(line[<span class="t-num">2</span>] - <span class="t-str">&#x27;0&#x27;</span>), (<span class="t-key">unsigned</span>)(line[<span class="t-num">3</span>] - <span class="t-str">&#x27;0&#x27;</span>));
+</span><span class="ln" data-n="84">        }
+</span><span class="ln" data-n="85">        cs = new_cs;
+</span><span class="ln" data-n="86">        sck = new_sck;
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 0</code><button type="button" class="copy" data-copy="./ex4 0">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0)</span></figcaption><pre tabindex="0"><samp>9F FF FF -&gt; FF EF 40
+06 -&gt; FF (3 bits left over)
+empty</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>012
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 4; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 MODE</samp></pre></figure></div></div></div>
+<p>If you decode a recording in the wrong mode, you get the shifted values from <code class="whole">modes.c</code>. So with an unknown recording, one tries all four, and looks at which one gives a sensible ID.</p>
+</details><p>Save your program as <code>my-work/17-10/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-10 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-10 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-10#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A flash chip</span></h3><p>Write <code class="whole">ex5.c</code>, the simulation of a flash chip with 256 bytes in 4 pages of 64 bytes each. In standard input, each line is one message (CS falls, bytes, CS rises), as hexadecimal bytes with spaces between them. For each message, print the bytes that the chip sends back at the same time, also as hexadecimal bytes with spaces between them. While it has nothing to say, it sends <code class="whole">FF</code>.</p>
+<p>The commands (addresses have only one byte here):</p>
+<ul>
+<li><code class="whole">9F</code>: the next 3 bytes are <code class="whole">EF 40 01</code>, then <code class="whole">FF</code>.</li>
+<li><code class="whole">05</code>: all following bytes are the state: bit 0 &quot;busy&quot;, bit 1 &quot;writing is permitted&quot;.</li>
+<li><code class="whole">06</code>: writing is permitted (when CS rises).</li>
+<li><code class="whole">03 AA</code>: read from address AA on, as many bytes as one wants. After <code class="whole">FF</code>, it goes on at <code class="whole">00</code>.</li>
+<li><code class="whole">02 AA DD...</code>: write from AA on. The bytes only take effect when CS rises. Writing can only turn ones into zeros. At the end of a page, it goes on at the <em>beginning of the same page</em>.</li>
+<li><code class="whole">20 AA</code>: erase the page with this address (all bytes <code class="whole">FF</code>).</li>
+</ul>
+<p><code class="whole">02</code> (with at least one data byte) and <code class="whole">20</code> only work if writing is permitted, and afterwards, it is not permitted any more. Then the chip is busy during the <em>next two</em> messages, whatever they are. While it is busy, it ignores everything except <code class="whole">05</code>. At the beginning, everything is <code class="whole">FF</code>.</p>
+<p>A line that contains something other than pairs of hexadecimal digits, no bytes at all, or more than 70: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Store the bytes of <code class="whole">02</code> in an array first, and copy them into the memory at the end of the message.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Count <code class="whole">busy</code> down at the end of each message, and set it to 2 only after that.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { SIZE = <span class="t-num">256</span>, PAGE = <span class="t-num">64</span>, MOST = <span class="t-num">70</span>, BUSY_FOR = <span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> chip {
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">char</span> memory[SIZE];
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> may_write;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> busy;                                   <span class="t-com">/* so many messages still */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The number of bytes in the line, or -1. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">unsigned</span> <span class="t-key">int</span> *bytes)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*line)) {
+</span><span class="ln" data-n="20">        line++;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">while</span> (*line != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)line[<span class="t-num">0</span>])
+</span><span class="ln" data-n="24">            || !<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)line[<span class="t-num">1</span>])
+</span><span class="ln" data-n="25">            || (line[<span class="t-num">2</span>] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; !<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)line[<span class="t-num">2</span>]))) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%2x&quot;</span>, &amp;bytes[count]);
+</span><span class="ln" data-n="29">        count++;
+</span><span class="ln" data-n="30">        line += <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*line)) {
+</span><span class="ln" data-n="32">            line++;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> count &gt; <span class="t-num">0</span> ? count : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-com">/* What the chip sends back during byte i of the message. */</span>
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">answer</span>(<span class="t-key">const</span> <span class="t-key">struct</span> chip *c, <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> *bytes, <span class="t-key">int</span> i)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> id[<span class="t-num">3</span>] = {<span class="t-num">0xEF</span>, <span class="t-num">0x40</span>, <span class="t-num">0x01</span>};
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (i == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span> <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x05</span>) {
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> (c-&gt;busy &gt; <span class="t-num">0</span>) | (<span class="t-key">unsigned</span>)c-&gt;may_write &lt;&lt; <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (c-&gt;busy &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="50">        <span class="t-key">return</span> <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x9F</span> &amp;&amp; i &lt;= <span class="t-num">3</span>) {
+</span><span class="ln" data-n="53">        <span class="t-key">return</span> id[i - <span class="t-num">1</span>];
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x03</span> &amp;&amp; i &gt;= <span class="t-num">2</span>) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> c-&gt;memory[(bytes[<span class="t-num">1</span>] + (<span class="t-key">unsigned</span>)i - <span class="t-num">2</span>) % SIZE];
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="59">}
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61"><span class="t-com">/* CS rises: now the command takes effect. */</span>
+</span><span class="ln" data-n="62"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">finish</span>(<span class="t-key">struct</span> chip *c, <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="63">{
+</span><span class="ln" data-n="64">    <span class="t-key">bool</span> ignored = c-&gt;busy &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">    <span class="t-key">unsigned</span> <span class="t-key">int</span> address = count &gt; <span class="t-num">1</span> ? bytes[<span class="t-num">1</span>] : <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">    <span class="t-key">unsigned</span> <span class="t-key">int</span> page = address / PAGE * PAGE;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (c-&gt;busy &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="69">        c-&gt;busy--;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">if</span> (ignored) {
+</span><span class="ln" data-n="72">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x06</span>) {
+</span><span class="ln" data-n="75">        c-&gt;may_write = <span class="t-key">true</span>;
+</span><span class="ln" data-n="76">    } <span class="t-key">else</span> <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x02</span> &amp;&amp; count &gt;= <span class="t-num">3</span> &amp;&amp; c-&gt;may_write) {
+</span><span class="ln" data-n="77">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">2</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="78">            c-&gt;memory[page + (address + (<span class="t-key">unsigned</span>)i - <span class="t-num">2</span>) % PAGE] &amp;= (<span class="t-key">unsigned</span> <span class="t-key">char</span>)bytes[i];
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">        c-&gt;may_write = <span class="t-key">false</span>;
+</span><span class="ln" data-n="81">        c-&gt;busy = BUSY_FOR;
+</span><span class="ln" data-n="82">    } <span class="t-key">else</span> <span class="t-key">if</span> (bytes[<span class="t-num">0</span>] == <span class="t-num">0x20</span> &amp;&amp; count &gt;= <span class="t-num">2</span> &amp;&amp; c-&gt;may_write) {
+</span><span class="ln" data-n="83">        <span class="t-fn">memset</span>(c-&gt;memory + page, <span class="t-num">0xFF</span>, PAGE);
+</span><span class="ln" data-n="84">        c-&gt;may_write = <span class="t-key">false</span>;
+</span><span class="ln" data-n="85">        c-&gt;busy = BUSY_FOR;
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">}
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="90">{
+</span><span class="ln" data-n="91">    <span class="t-key">struct</span> chip c = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="92">    <span class="t-key">char</span> line[<span class="t-num">400</span>];
+</span><span class="ln" data-n="93">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">    <span class="t-fn">memset</span>(c.memory, <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> c.memory);
+</span><span class="ln" data-n="96">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="97">        <span class="t-key">unsigned</span> <span class="t-key">int</span> bytes[MOST];
+</span><span class="ln" data-n="98">        <span class="t-key">int</span> count = <span class="t-fn">parse</span>(line, bytes);
+</span><span class="ln" data-n="99"> 
+</span><span class="ln" data-n="100">        number++;
+</span><span class="ln" data-n="101">        <span class="t-key">if</span> (count == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="102">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="103">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="104">        }
+</span><span class="ln" data-n="105">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="106">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%02X&quot;</span>, i == <span class="t-num">0</span> ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot; &quot;</span>, <span class="t-fn">answer</span>(&amp;c, bytes, i));
+</span><span class="ln" data-n="107">        }
+</span><span class="ln" data-n="108">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="109">        <span class="t-fn">finish</span>(&amp;c, bytes, count);
+</span><span class="ln" data-n="110">    }
+</span><span class="ln" data-n="111">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="112">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>FF EF 40 01
+FF
+FF 02
+FF FF FF FF FF
+FF 01
+FF FF FF FF
+FF FF 11 22 FF
+FF FF 33
+FF FF FF
+FF FF 33
+FF
+FF FF
+FF 01
+FF 01
+FF FF FF FF</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>9F 0
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Look at the write from <code class="whole">3E</code> on: 11 and 22 land at <code class="whole">3E</code> and <code class="whole">3F</code>, but 33 at <code class="whole">00</code>, the beginning of the page. Real chips do exactly this, and it is the most frequent mistake with them. Look also at the reading directly after it: the chip was still busy, and answered <code class="whole">FF</code>. Whoever does not ask for the state first believes that nothing was written.</p>
+</details><p>Save your program as <code>my-work/17-10/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-10 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-10 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-10#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You want to read 2 bytes from a sensor. The command has 1 byte. How many bytes do you send?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>1</span><span class="fb" hidden>Then there are no beats for the answer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>2</span><span class="fb" hidden>One byte of the answer would be missing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>3</span><span class="fb" hidden>Yes. The command and two dummy bytes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only the master makes the beat. Without sending, nothing comes back.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The ID should be <code class="whole">0x6A</code>, and you read <code class="whole">0xD4</code>. What do you suspect?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a broken wire</span><span class="fb" hidden>Then it would be <code class="whole">00</code> or <code class="whole">FF</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the wrong mode</span><span class="fb" hidden>Yes. <code class="whole">D4</code> is exactly twice <code class="whole">6A</code>: shifted by one bit.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the wrong byte order</span><span class="fb" hidden>This exchanges whole bytes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Doubled or halved: look for CPOL and CPHA in the data sheet.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the task of CS besides selecting?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>It marks the beginning and the end of a message</span><span class="fb" hidden>Yes. Without this, the slave takes the next command for more data.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It supplies the slave with power</span><span class="fb" hidden>It carries only a signal.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It sets the speed</span><span class="fb" hidden>The speed is given by SCK.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>SPI has no start bits. Only CS says where something begins.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does the driver notice that no slave is connected?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The waiting loop never ends</span><span class="fb" hidden>It always ends, because the master makes the beat itself.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>by a flag for &quot;no answer&quot;</span><span class="fb" hidden>SPI has none. I2C has one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>only by reading something whose value is known, such as the ID</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">FF FF FF</code> as an ID means: nobody is there.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Three sensors hang on one SPI. How many wires does this need, without power and ground?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>4</span><span class="fb" hidden>This is enough for one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>6</span><span class="fb" hidden>Yes. SCK, MOSI and MISO together, and one CS for each.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>12</span><span class="fb" hidden>Three wires can be shared.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each further slave costs one more pin. This is the price of SPI.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>SPI: master and slave exchange their shift registers. Every sending is also a receiving.</li>
+<li>SCK beat, MOSI out, MISO in, CS selects and marks beginning and end.</li>
+<li>Four modes. Shifted by one bit means wrong mode.</li>
+<li>The answer comes at the earliest with the next byte. Send dummy bytes for it.</li>
+<li>SPI does not notice whether anybody is there. So first ask for the ID.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You read</th>
+  <th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">00</code> or <code class="whole">FF</code> everywhere</td>
+  <td>wires, CS, power</td>
+</tr>
+<tr>
+  <td>doubled or halved values</td>
+  <td>mode</td>
+</tr>
+<tr>
+  <td>right values, one byte too late</td>
+  <td>the byte during the command</td>
+</tr>
+<tr>
+  <td>the first command works, no other</td>
+  <td>CS high in between</td>
+</tr>
+<tr>
+  <td>errors only now and then</td>
+  <td>speed, length of the wires</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>SPI is fast and simple, but each slave costs one more pin, and nobody says &quot;I have understood&quot;. There is a connection that needs only two wires for a hundred chips, in which each byte is confirmed: <span class="soon" title="This chapter is not written yet">I2C</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-10-spi"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-09-uart-with-interrupts.html"><small>Previous</small>UART with interrupts</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

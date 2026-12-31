@@ -767,9 +767,9 @@ Before finishing a chapter, check its text against its lines here and update the
 17-07 | reviewed | ADC
 17-07 | reviewed | DAC
 17-07 | reviewed | resolution, sampling and noise
-17-08 | todo | UART framing
-17-08 | todo | baud error
-17-08 | todo | polling driver
+17-08 | reviewed | UART framing
+17-08 | reviewed | baud error
+17-08 | reviewed | polling driver
 17-09 | todo | UART with interrupts and a ring buffer
 17-09 | todo | RS-485 overview
 17-10 | todo | SPI and its modes

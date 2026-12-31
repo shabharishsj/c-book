@@ -40,7 +40,7 @@ void uart_write(const char *text, size_t length)
 {
     for (size_t i = 0; i < length; i++) {
         while (UART0->state & FULL) {
-            /* at most as long as one character takes */
+            /* the UART sends by itself: at most one character long */
         }
         UART0->data = (unsigned char)text[i];
     }

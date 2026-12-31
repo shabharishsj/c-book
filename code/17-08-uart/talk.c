@@ -22,8 +22,8 @@ int main(void)
     enum uart_result r = UART_OK;
 
     systick_start(1000);
-    if (uart_start(CLOCK, 1000000) && !uart_start(CLOCK, 1500000)) {
-        say("1,000,000 baud is possible, 1,500,000 is not\n");
+    if (uart_start(CLOCK, 1000000) && !uart_start(CLOCK, 2000000)) {
+        say("1,000,000 baud is possible, 2,000,000 is not\n");
     }
     uart_start(CLOCK, 115200);
     uart_write("name? ", 6);

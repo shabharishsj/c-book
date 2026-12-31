@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-10 to 17-99 one after the other** (17-08 and 17-09 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1; receiving needs a running timer such as SysTick, otherwise QEMU sleeps), PL022 SPI 0x40020000 (loopback tried), I2C at 0x4002a000 with `-device tmp105,address=0x48` and `-device at24c-eeprom,address=0x50,rom-size=256` (tried).
+**Write 17-11 to 17-99 one after the other** (17-09 and 17-10 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1; receiving needs a running timer such as SysTick, otherwise QEMU sleeps), PL022 SPI 0x40020000 (loopback), I2C at 0x4002a000 with `-device tmp105,address=0x48` and `-device at24c-eeprom,address=0x50,rom-size=256` (tried).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-08, Émile Baudot and his five keys, 1870s, RS-232 levels, 11.0592 MHz: general knowledge. The wrong speed (Hello as FC FD FD FD FD): calculated and tried out. Driver tried in QEMU.
 - 17-07, 44,100 = 60 x 245 x 3, PCM adaptors and video recorders (seen in a search): en.wikipedia.org/wiki/PCM_adaptor, en.wikipedia.org/wiki/44,100_Hz. Everything else tried out on the PC.
 - 17-06, Seiko Quartz Astron, 25 December 1969, 450,000 yen, 8192 Hz, 5 seconds per month (seen in a search): en.wikipedia.org/wiki/Astron_(wristwatch), museum.seiko.co.jp/en/knowledge/Quartz01. Errors of quartzes: general knowledge.
 - 17-05, Sinclair X-10, December 1964 (seen in a search): en.wikipedia.org/wiki/Sinclair_Radionics, oldwww.nvg.ntnu.no/sinclair/audio/x-10.htm. That the transistors became hot between on and off: general knowledge about class D amplifiers.
@@ -359,6 +360,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 17-08: an overrun cannot be shown in QEMU, because it waits until the last byte has been fetched.
 - 17-07: ADC and DAC are simulated on the PC, our board has none in QEMU.
 - 17-06: the RTC is simulated on the PC, our board has none in QEMU.
 - 17-05: PWM outputs are not in QEMU for our board, so the driver was tested against simulated registers only.
@@ -622,6 +624,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | PWM | a tap that can only be fully open or closed, and a bucket | with a glass in place of a bucket, one sees every gush | 17-05 |
 | RTC | the night watchman with a lamp and a clock | a watchman says when he does not know the time, an RTC shows any time | 17-06 |
 | ADC | a ruler with 4096 marks | the ruler becomes shorter when the supply drops | 17-07 |
+| UART frame | two people on two hills with a lamp and stopwatches | a person sees when the lamp changes, the receiver only looks at its own moments | 17-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -834,6 +837,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-05 | PWM, compare register, resolution (steps, bits), pwm.h (`pwm_start`, `pwm_set`), servo, preload of the compare value, transistor (electronic switch), H bridge, dead time, gamma correction, ramp, [Deeper] dithering, edge-aligned, center-aligned, break input |
 | 17-06 | RTC, `VBAT`, flip-flop, BCD, bcd.h (`from_bcd`, `to_bcd`), rtc.h (`rtc_now`), read again and compare, backup register, ppm, calibration register, alarm, UTC in the RTC, [Deeper] subseconds, waiting for the slow registers |
 | 17-07 | ADC, reference voltage, resolution, channel, SAR, sampling time, adc.h (`adc_read` with a limit), sampling rate, aliasing, noise, average, median, low-pass, oversampling, DAC, internal fixed voltage, [Deeper] offset, gain, calibration with two points, INL |
+| 17-08 | UART, baud rate, frame, start bit, stop bit, framing error, parity, overrun, divider and its error (2 percent), uart.h (`uart_start`, `uart_write`, `uart_read` with a time limit), 8N1, TX and RX, RS-232, [Deeper] oversampling, fractional divider, auto baud, break |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1043,6 +1047,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-05 | steps = clock / frequency; compare goes from 0 to reload + 1; begin with 0 | PWM needs the program at every pulse | true story: an amplifier ahead of its time |
 | 17-06 | two registers are two moments: read the time again; a number in a backup register says that the clock was set | locking the interrupts also stops the clock | true story: a watch for the price of a car |
 | 17-07 | the reference is the ruler; more than twice as fast as the fastest vibration; average for noise, median for spikes | more bits are always more exact | true story: a CD number from a television picture |
+| 17-08 | look in the middle, begin anew at each start bit; at most 2 percent per side | nonsense on the terminal means a broken cable | puzzle: Hello becomes FC FD FD FD FD |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1333,7 +1338,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 17-05-pwm | PWM | reviewed
 - 17-06-real-time-clock | Real-time clock | reviewed
 - 17-07-adc-and-dac | ADC and DAC | reviewed
-- 17-08-uart | UART | todo
+- 17-08-uart | UART | reviewed
 - 17-09-uart-with-interrupts | UART with interrupts | todo
 - 17-10-spi | SPI | todo
 - 17-11-i2c | I2C | todo
