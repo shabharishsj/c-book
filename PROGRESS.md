@@ -1,12 +1,13 @@
 # Progress
 
 ## Next step
-**Write 16-12 (Images and flashing)**. The end of 16-11 asks how the program gets from the ELF file into the flash. startup.c, say.c and placement.ld (16-10) can be reused.
+**Finish 16-13 (Interrupt basics)**: written and checked, the beginner review is running.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v10 is in 15-99 (module ring, events, recorder, network service). v11 (16-99) starts from there: only the library control moves onto the chip.
 
 ## Approvals and feedback
+- 2026-12-31: "complete the chapter 16": 16-12, 16-13 and 16-99 written in one session, each one checked, reviewed and committed on its own.
 - 2026-12-31: Wanted more colourful pages with character. Approved after a trial: a colour for each part, coloured boxes, and three themes: White, Warm, Dark. Rejected: a warm dark theme, streaks, animations, pop-ups.
 - 2026-12-31: "Continue the book, I am going to sleep. keep going until you hit your limit": several chapters in a row from 14-01 on, each one checked, reviewed and committed on its own. Not pushed.
 - 2026-12-31: Asked for the data types and specifiers in the basics, and a link to a complete list. Agreed: overviews added to 04-06, 04-11, 04-13 and 04-15, and a new chapter 13-23 as the last one before the wrap-up. No appendix for it. 13-23 is also in the firmware route.
@@ -123,6 +124,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-12, Intel HEX, 1973, Intellec, paper tape (seen in a search): en.wikipedia.org/wiki/Intel_HEX. The BIN file of 536,870,916 bytes was really made once (513M); the check script limits files to 64 MB, so the chapter shows only readelf. Flash times and cycles, SWD, flash loader: general knowledge.
 - 16-11, newlib and Cygnus Support, first GNU cross toolchains (seen in a search): en.wikipedia.org/wiki/Newlib; picolibc, Keith Packard, 2019 (seen in a search): github.com/picolibc. Cygwin and the business with support: general knowledge. Everything else tried out with newlib 4.6.0 (Ubuntu package), GCC 14.2 for Arm and QEMU 10.2.1.
 - 16-10, the Linux kernel repairs unaligned accesses on Arm (read): kernel.org/doc/html/v6.10/arch/arm/mem_alignment.html. That older Arm processors could not do them: general knowledge. `__no_inline_not_in_flash_func`: flash.c of the Pico SDK (seen in a search only). Everything else tried out with GCC 14.2 for Arm and QEMU 10.2.1.
 - 16-09, everything tried out with GCC 14.2 for Arm, binutils and QEMU 10.2.1.
@@ -347,6 +349,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-12: the commands for OpenOCD and st-flash were not run (no board). GDB's `load` was tried with QEMU.
 - 16-11: `_reent`, `__malloc_lock`, RTT and SWO are only described. In the newlib of Ubuntu, `%zu` prints `zu`, also in the large library (tried).
 - 16-10: `UNALIGN_TRP` has no effect in QEMU 10.2.1 (tried), so only described. Erasing the flash is imitated by plain writing, which QEMU allows. Caches, the memory protection unit and `retain` are only described.
 - 16-09: that starting values are missing after switching off without `AT > flash` cannot be shown in QEMU, only described.
@@ -593,6 +596,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | linker script and the dot | filling a shelf, the finger points to the next free place | .data is put down on two shelves at once | 16-09 |
 | attribute | stickers on the boxes for the removal firm | the compiler does not understand a misspelled one, and does not check whether it is true | 16-10 |
 | C library for chips | a kitchen with open pipes and cables | a stub that does nothing is perhaps noticed only months later | 16-11 |
+| program files | a removal van, a row of furniture, numbered packets | a row can have gaps, a BIN file cannot | 16-12 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -795,6 +799,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-09 | `MEMORY`, `SECTIONS`, `ENTRY`, the dot, `ALIGN`, VMA, LMA, `LOADADDR`, `KEEP`, `--gc-sections`, `ASSERT`, `--print-memory-usage`, map file, names from the script only with `&`, [Deeper] sections of one's own, table from several files, `.noinit` with a check number, [Expert] `/DISCARD/`, orphan sections |
 | 16-10 | attribute, frame, `noinline`, `packed` and `aligned` on a chip, unaligned access, UNALIGNED (bit 24 of the fault reason), `ldm`, `ldrd`, `-Wcast-align=strict`, `read_u32`, DMA (one line), `used` against `KEEP`, weak names and libraries, `--whole-archive`, `.ramfunc`, `RAM_CODE`, placement.ld, veneer, `interrupt`, [Deeper] `CCR`, `UNALIGN_TRP`, `-mno-unaligned-access`, [Expert] `long_call`, `retain`, `naked` |
 | 16-11 | newlib, newlib-nano, syscall stub, `_write`, `_read`, `_sbrk`, `-nostartfiles`, specs file (`nano`, `nosys`, `rdimon`), `-u _printf_float`, lib.ld (`heap_begin`, `heap_end`), stubs.c, buffer of `printf` on the heap, semihosting, `bkpt 0xAB`, request 4, [Deeper] `_reent`, `__malloc_lock`, [Expert] `iprintf`, picolibc, RTT, SWO |
+| 16-12 | image, BIN, HEX, record, type, checksum of a record, page, sector, erase, flash wear, SWD, debug probe, flash loader, `load`, `compare-sections`, `monitor`, OpenOCD, `--gap-fill`, `--pad-to`, read-out protection, [Deeper] joining HEX files, [Expert] UF2, ECC, XIP, option bytes |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -994,6 +999,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-09 | .data runs in RAM and is stored in flash; & before names from the script | an unused vector table is kept automatically | riddle: a variable that is defined nowhere |
 | 16-10 | bytes from outside: put together with shifts; `section` and `noinline` together; `used` for the compiler, `KEEP` for the linker | if an unaligned read works once, it is right on this chip | bug: works with -Os, crashes with -O0 |
 | 16-11 | the library formats, you connect `_write`, `_read`, `_sbrk`; end debug messages with a new line; no semihosting in the finished device | without `malloc` in the program, no heap is needed | demo: one `printf`, seven missing functions |
+| 16-12 | erase, write, check; a BIN file has no address; keep each ELF file | writing to flash replaces the old value | puzzle: 476 bytes become half a gigabyte |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1270,7 +1276,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-09-linker-scripts | Linker scripts | reviewed
 - 16-10-attributes-and-placement | Attributes and placement | reviewed
 - 16-11-a-small-c-library | A small C library | reviewed
-- 16-12-images-and-flashing | Images and flashing | todo
+- 16-12-images-and-flashing | Images and flashing | reviewed
 - 16-13-interrupt-basics | Interrupt basics | todo
   - Note: Teach interrupt basics before timers (17-03) and DMA (17-13).
 - 16-99 Part 16 wrap-up - todo

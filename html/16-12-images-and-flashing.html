@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 300">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Images and flashing - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-12" data-slug="16-12-images-and-flashing">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Images and flashing</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 16-12</p>
+<h1>Images and flashing</h1><span class="huge" aria-hidden="true">16</span></div>
+<p>Somebody has written the first linker script of their own. The program in it is tiny, not even 500 bytes long. In QEMU, it runs without any problem. For the real chip, they turn it into a file with the pure bytes, with the command <code class="whole">objcopy</code> that you know from <a href="16-08-startup-code.html">Startup code</a>. It takes strangely long. Then they look at the size of the file:</p>
+<p>536,870,916 bytes. More than half a gigabyte, for a chip with 64 KB of flash.</p>
+<p>The tool has done exactly what it was told to do. The reason is a line of the linker script that you have already met. To find it, one has to know what is really in such a file. We will solve this at the end of the first section.</p>
+<p>This is our small example program. The startup file, <code class="whole">say.c</code> and the linker script <code class="whole">placement.ld</code> are the ones from <a href="16-10-attributes-and-placement.html">Attributes and placement</a>:</p>
+
+<figure class="code"><figcaption><span class="file">main.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> answer = <span class="t-num">42</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;answer&quot;</span>, (uint32_t)answer);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what is in an ELF, a BIN and a HEX file, and when you need which one</li>
+<li>Read a line of a HEX file by hand</li>
+<li>Explain why flash must be erased before it is written</li>
+<li>Follow the ways on which a program gets into a chip</li>
+<li>Check that what is in the chip is really what you have built</li>
+</ul>
+</section>
+
+<h2 id="three-forms-of-the-same-program">Three forms of the same program</h2>
+<p>The linker delivers an ELF file. From it, <code class="whole">objcopy</code> can make two other forms:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -g -T placement.ld startup.c say.c main.c -o hello.elf</kbd>
+<kbd>$ arm-none-eabi-size hello.elf</kbd>
+   text	   data	    bss	    dec	    hex	filename
+    472	      4	      0	    476	    1dc	hello.elf
+<kbd>$ arm-none-eabi-objcopy -O binary hello.elf hello.bin</kbd>
+<kbd>$ arm-none-eabi-objcopy -O ihex hello.elf hello.hex</kbd>
+<kbd>$ wc -c hello.bin hello.hex</kbd>
+ 476 hello.bin
+1389 hello.hex
+1865 total
+<kbd>$ test $(stat -c %s hello.elf) -gt 50000 &amp;&amp; echo &quot;the ELF file is larger than 50000 bytes&quot;</kbd>
+the ELF file is larger than 50000 bytes</samp></pre></figure>
+<p>(<code class="whole">build</code> and <code class="whole">board</code> are the abbreviations from the last chapters: the compiler for the Cortex-M3 with its options, and QEMU. <code class="whole">-O binary</code> and <code class="whole">-O ihex</code> choose the form of the output. <code class="whole">stat -c %s</code> prints the size of a file.)</p>
+<p>The program itself has 476 bytes (text + data). Everything else in the files is information <em>about</em> it:</p>
+<ul>
+<li><strong>ELF</strong> contains the program, its addresses, the names of all functions, and with <code class="whole">-g</code> everything that a debugger needs. That is why it is so much larger. None of this gets into the chip.</li>
+<li><strong>BIN</strong> contains the pure bytes, exactly as they will lie in the flash, and <em>nothing else</em>. Not even the address at which they belong. You have to know it yourself.</li>
+<li><strong>HEX</strong> contains the bytes <em>and</em> their addresses, as readable text, with a checksum in each line.</li>
+</ul>
+<p>The bytes that finally lie in the flash are called the <strong>image</strong> of the program. All three files contain it, each packed in a different way.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Furniture on its way</span></p><p>The ELF file is the whole removal van from <a href="16-07-cross-compiling.html">Cross compiling</a>: furniture, lists, labels, the plans of the architect. The BIN file is only the furniture, in one long row, in the right order. Whoever unloads it must be told where the row begins. The HEX file is the furniture in numbered packets. On each packet, there is a note: &quot;room 0x10, 16 pieces, checksum so-and-so.&quot;</p>
+<p><strong>Where this breaks down:</strong> in a row of furniture, one can leave a gap. A BIN file cannot. If two things are far apart in the memory, all the empty space between them is filled in with real bytes.</p>
+</section>
+
+<h3 id="the-puzzle-of-the-half-gigabyte">The puzzle of the half gigabyte</h3>
+<p>This last sentence solves the puzzle. In a right script, the block for <code class="whole">.data</code> ends with <code class="whole">} &gt; ram AT &gt; flash</code>. The author of this one had forgotten the last part, <code class="whole">AT &gt; flash</code>. So the starting values were not stored behind the code in the flash, but at <code class="whole">0x20000000</code>, in the RAM. We build this mistake again (<code class="whole">sed</code> removes the words from our script):</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/ AT &gt; flash//&#x27; placement.ld &gt; bad.ld</kbd>
+<kbd>$ build -T bad.ld startup.c say.c main.c -o bad.elf</kbd>
+<kbd>$ arm-none-eabi-readelf -l -W bad.elf | grep -E &#x27;VirtAddr|LOAD&#x27; | tr -s &#x27; &#x27;</kbd>
+ Type Offset VirtAddr PhysAddr FileSiz MemSiz Flg Align
+ LOAD 0x010000 0x00000000 0x00000000 0x001d8 0x001d8 R E 0x10000
+ LOAD 0x020000 0x20000000 0x20000000 0x00004 0x00004 RW 0x10000
+<kbd>$ echo $((0x20000000 + 4))</kbd>
+536870916</samp></pre></figure>
+<p>Look at the column PhysAddr. This is the LMA, the address at which something is stored. The first part goes to 0, and the second one, with 4 bytes, to <code class="whole">0x20000000</code>.</p>
+<p>A BIN file knows no addresses. The first byte in the file is the one for the lowest address, the second byte is for the next address, and so on. So the 4 bytes for <code class="whole">0x20000000</code> can only stand at place <code class="whole">0x20000000</code> in the file, and <code class="whole">objcopy</code> has to fill in everything before them: more than 500 million zeros. The last line calculates where the file ends, behind these 4 bytes. This is the size from the beginning of the chapter.</p>
+<p>And why did it work in QEMU? QEMU read the ELF file, and put the 4 bytes directly into the RAM. A real chip cannot do that. There, the RAM is empty after switching on.</p>
+<p>A HEX file of the same program would have only about 1400 bytes, because it can give a new address in the middle. But it would be just as useless on the chip, for the same reason.</p>
+<p>So if a BIN file is much larger than <code class="whole">text + data</code>, look at the PhysAddr column.</p>
+
+<h2 id="reading-a-hex-file">Reading a HEX file</h2>
+<p>The HEX format is plain text. Here are the first three lines and the last four:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ head -3 hello.hex</kbd>
+:1000000000500020430000004100000051010000AA
+:1000100051010000510100005101000000000000EA
+:10002000000000000000000000000000410000008F
+<kbd>$ tail -4 hello.hex</kbd>
+:0801D0006E73776572000000F8
+:0401D8002A000000F9
+:0400000300000043B6
+:00000001FF</samp></pre></figure>
+<p>Each line is a <strong>record</strong>. It begins with a colon, and then there are only hexadecimal digits, two for each byte. Take the second of the last four lines, <code class="whole">:0401D8002A000000F9</code>. It contains the 42:</p>
+
+<figure class="diagram layers" role="img" aria-label="The record 04 01D8 00 2A000000 F9: 4 data bytes, address 01D8, type 00, the data 2A 00 00 00, and the checksum F9."><div aria-hidden="true"><div class="grid" style="--cols:5"><div class="layer"><b><strong><code class="whole">:</code></strong></b><span><strong><code class="whole">04</code></strong></span><span><strong><code class="whole">01D8</code></strong></span><span><strong><code class="whole">00</code></strong></span><span><strong><code class="whole">2A000000</code></strong></span><span><strong><code class="whole">F9</code></strong></span></div><div class="layer"><b>begin</b><span>how many data bytes</span><span>address</span><span>type</span><span>the data</span><span>checksum</span></div></div></div></figure>
+<p>So: 4 bytes belong to the address <code class="whole">0x01D8</code>, and they are <code class="whole">2A 00 00 00</code>. <code class="whole">0x2A</code> is 42, and in the <em>data</em>, the smallest byte comes first, as in the memory of the chip. In the <em>address</em>, it is the other way round: <code class="whole">01D8</code> is written as we write numbers. This is the starting value of <code class="whole">answer</code>, directly behind the code.</p>
+<p>The <strong>type</strong> says what kind of record it is:</p>
+<table>
+<thead>
+<tr>
+  <th>Type</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">00</code></td>
+  <td>data</td>
+</tr>
+<tr>
+  <td><code class="whole">01</code></td>
+  <td>the end of the file. Always the last line: <code class="whole">:00000001FF</code></td>
+</tr>
+<tr>
+  <td><code class="whole">04</code></td>
+  <td>the upper 16 bits of all following addresses</td>
+</tr>
+<tr>
+  <td><code class="whole">03</code>, <code class="whole">05</code></td>
+  <td>the address at which the program starts (two ways of writing it). A Cortex-M takes it from the vector table, so it is ignored</td>
+</tr>
+</tbody>
+</table>
+<p>Type <code class="whole">04</code> is necessary because there is only room for 16 bits of address in each line. Many chips have their flash at <code class="whole">0x08000000</code>. There, the file begins with <code class="whole">:020000040800F2</code>. This means: &quot;from now on, put <code class="whole">0x0800</code> in front of every address.&quot;</p>
+<p>The <strong>checksum</strong> protects against mistakes on the way. You add up all bytes of the line, and take only the lowest 8 bits. The checksum is the number that one has to add so that these lowest 8 bits become <code class="whole">00</code>:</p>
+<p><code>04 + 01 + D8 + 00 + 2A + 00 + 00 + 00 = 0x107</code>. The lowest 8 bits are <code class="whole">07</code>. And <code class="whole">07 + F9 = 0x100</code>, so the lowest 8 bits are 0. Right.</p>
+<p>If one digit arrives wrongly, the sum is no longer 0, and the programming device refuses the line.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A format for paper</span></p><p>Why is there text in it, and not simply the bytes? The format is from Intel, from 1973. It was made for the <em>Intellec</em>, the computer with which one developed programs for the first microprocessors. Such a program was stored on a long strip of paper with punched holes, one row of holes for each character. The devices for these strips were made for text, so the program had to become text, too. And paper is not reliable: a strip can tear, or a hole can be blocked by dust. So each line got its own length and its own checksum, and the reader could notice the mistake.</p>
+<p>The paper tape has long disappeared. But the format has survived, because it can do two things that a BIN file cannot: it knows its addresses, and one can look at it with any editor. Motorola had a similar idea. Their format is called <em>S-record</em>, and its lines begin with <code class="whole">S</code>. (<code class="whole">objcopy -O srec</code> makes it.)</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the line <code class="whole">:020000040800F2</code> mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>2 bytes of data for the address 0x0408</span><span class="fb" hidden>Count: the address is <code class="whole">0000</code>, and then comes the type <code class="whole">04</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The following addresses belong to 0x0800xxxx</span><span class="fb" hidden>Yes. 2 bytes, type 04, and the bytes are <code class="whole">08 00</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The program has 0x0800 bytes</span><span class="fb" hidden>No record contains the length of the whole program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Length 02, address 0000, type 04, data 0800, checksum F2.</p></details></fieldset>
+
+<h2 id="flash-is-not-ram">Flash is not RAM</h2>
+<p>Now the bytes have to get into the flash. In the RAM, one simply writes. Flash has three rules of its own, and they explain everything that programming devices do:</p>
+<p><strong>1. Erased flash contains only ones.</strong> Every byte reads <code class="whole">0xFF</code>.</p>
+<p><strong>2. Writing can only turn ones into zeros.</strong> Never the other way round. (Some chips are even stricter, see the section for experts.)</p>
+<p><strong>3. Erasing works only for a whole block at a time.</strong> Such a block is called a <strong>page</strong> or <strong>sector</strong>. Depending on the chip, it has 1 KB, 4 KB, or even 128 KB. Erasing one takes some milliseconds up to more than a second.</p>
+<p>What happens if somebody forgets to erase? This program imitates one byte of flash:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">flash-byte.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint8_t cell = <span class="t-num">0xFF</span>;                     <span class="t-com">/* erased */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">program</span>(uint8_t value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    cell &amp;= value;                              <span class="t-com">/* only 1 -&gt; 0 is possible */</span>
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wrote %02X, now there is %02X%s\n&quot;</span>, (<span class="t-key">unsigned</span>)value, (<span class="t-key">unsigned</span>)cell,
+</span><span class="ln" data-n="10">           cell == value ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot;  &lt;- wrong&quot;</span>);
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">program</span>(<span class="t-num">0xA5</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">program</span>(<span class="t-num">0x5A</span>);
+</span><span class="ln" data-n="17">    cell = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;erased\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">program</span>(<span class="t-num">0x5A</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic flash-byte.c -o flash-byte</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic flash-byte.c -o flash-byte">Copy</button></div><div class="cmd"><code>./flash-byte</code><button type="button" class="copy" data-copy="./flash-byte">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>wrote A5, now there is A5
+wrote 5A, now there is 00  &lt;- wrong
+erased
+wrote 5A, now there is 5A</samp></pre></figure></div></div></div>
+<p>The first writing is right. The second one goes wrong: where a 0 was already, it remains. A 1 survives only where <em>both</em> values have one. <code class="whole">A5</code> is 1010 0101, and <code class="whole">5A</code> is 0101 1010, so there is no such place, and everything is 0. After erasing, it works.</p>
+<p>So the order is always: <strong>erase, write, check</strong>.</p>
+<p>A flash does not last for ever, either. Each erasing wears out the page a little. Typical chips promise 10,000 or 100,000 times. If you only install new firmware now and then, you will never reach this. But a program that writes a setting into the same page every second reaches 10,000 in less than three hours. How one does this better follows in Part 19.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The neighbour in the same page</span></p><p><strong>What you see:</strong> a device saves the new target temperature. Afterwards, the target is right, but the serial number of the device is gone. There, one now reads <code class="whole">FFFFFFFF</code>.</p>
+<p><strong>Why:</strong> both lie in the same page. To write the target, the program had to erase the page, and this erased the serial number as well. Then it wrote back only the target.</p>
+<p><strong>How to avoid it:</strong> put things that change at different times into different pages. If this is impossible: copy the page into the RAM, change it there, erase, and write back the <em>whole</em> page. (If the power fails in between, everything is lost. So the first way is better.)</p>
+</section>
+
+<h2 id="ways-into-the-chip">Ways into the chip</h2>
+<p>There are three usual ways from your PC into the flash:</p>
+
+<figure class="diagram flow" role="img" aria-label="From the ELF, HEX or BIN file to the flash: through a debug probe with SWD, through the bootloader of the maker with a serial port or USB, or through your own bootloader."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Program file</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Which way?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node "><span>A debug probe writes the flash through the debug pins</span></span></div><div class="down" style="grid-area:4/3/5/4"></div><div class="at" style="grid-area:5/3/6/4"><span class="node jump"><span><i>↓ go on at:</i> New program in the flash</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>SWD</b></div><div class="at" style="grid-area:7/3/8/4"><span class="node "><span>The bootloader of the maker receives it over serial port or USB</span></span></div><div class="down" style="grid-area:8/3/9/4"></div><div class="at" style="grid-area:9/3/10/4"><span class="node jump"><span><i>↓ go on at:</i> New program in the flash</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>boot pin</b></div><div class="half" style="grid-area:7/1/8/2"></div><div class="down" style="grid-area:4/1/9/2"></div><div class="word" style="grid-area:8/1/9/2"><b>update</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>Your own bootloader receives it</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node good"><span>New program in the flash</span></span></div></div></div></figure>
+<p><strong>1. With a debug probe.</strong> Every Cortex-M has a debug connection with two pins, called <strong>SWD</strong> (<em>serial wire debug</em>). A small device between USB and these pins, the <em>debug probe</em>, can read and write the memory of the chip, stop the core, and set breakpoints. On many boards for beginners, it is already on the board. This works even if the flash is empty, because the debug connection is part of the hardware. It needs no program in the chip that would answer.</p>
+<p><strong>2. With the bootloader of the maker.</strong> Many chips have a small fixed program in a ROM, as you saw in <a href="16-08-startup-code.html">Startup code</a>. A certain pin decides at the start whether this program runs. If it does, it receives your new program over a serial port or USB. You need no additional device.</p>
+<p><strong>3. With a bootloader of your own.</strong> For devices that are already with the customer: the update comes over the network, a cable, or a memory card. Part 19 builds one.</p>
+<p>How does a debug probe write into the flash? Writing into the RAM is easy for it, but flash has to be erased, and needs certain register accesses. So it uses a trick: it first writes a tiny program into the <em>RAM</em>, the <strong>flash loader</strong>, and lets the core run it. This one erases and writes the flash. The probe only delivers the data. So it is exactly the function in the RAM from <a href="16-10-attributes-and-placement.html">Attributes and placement</a>. For each family of chips, one needs a different flash loader. This is why you have to tell the flashing software on the PC which chip you have.</p>
+
+<h3 id="loading-with-the-debugger">Loading with the debugger</h3>
+<p>GDB can do all this with one command, <code class="whole">load</code>. In our experiment, QEMU takes the part of the probe and the chip. (Its simulated flash behaves like RAM, so nothing has to be erased, and no flash loader is needed.) The commands are in a file:</p>
+<ul>
+<li><code class="whole">target remote | ...</code> starts QEMU, and connects GDB to it directly. <code class="whole">-S</code> means: do not start the program yet. What the serial port sends goes into the file <code class="whole">out.txt</code>.</li>
+<li><code class="whole">monitor</code> sends a command to the other side, here to QEMU: do a reset.</li>
+</ul>
+
+<figure class="code"><figcaption><span class="file">flash.gdb</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">target remote | qemu-system-arm -M mps2-an385 -display none -monitor none -serial file:out.txt -semihosting -S -gdb stdio
+</span><span class="ln" data-n="2">load
+</span><span class="ln" data-n="3">compare-sections
+</span><span class="ln" data-n="4">monitor system_reset
+</span><span class="ln" data-n="5">continue
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gdb-multiarch -q -batch -x flash.gdb hello.elf 2&gt;&amp;1 | grep -E &#x27;Loading|matched|exited&#x27;</kbd>
+Loading section .text, size 0x1d8 lma 0x0
+Loading section .data, size 0x4 lma 0x1d8
+Section .text, range 0x0 -- 0x1d8: matched.
+Section .data, range 0x1d8 -- 0x1dc: matched.
+[Inferior 1 (process 1) exited normally]
+<kbd>$ cat out.txt</kbd>
+answer 42</samp></pre></figure>
+<ul>
+<li><code class="whole">load</code> writes <code class="whole">.text</code> to 0 and <code class="whole">.data</code> behind it, to the LMA. So GDB takes the addresses from the ELF file.</li>
+<li><code class="whole">compare-sections</code> reads everything back, and compares. <strong>matched</strong> means that it is right.</li>
+<li><code>[Inferior 1 ... exited normally]</code> is GDB's way of saying that our program has ended.</li>
+<li>After loading, there must be a <em>reset</em>. Otherwise, the core would go on somewhere in the old program, with the old stack address.</li>
+</ul>
+<p>With a real board, only the first line of the script is different. There, one connects to a program that talks to the probe, for example OpenOCD.</p>
+
+<h3 id="the-usual-commands">The usual commands</h3>
+<p>NOT TESTED: the following commands need a real board. They are here so that you recognise them. <em>OpenOCD</em> and <em>st-flash</em> are two free programs that talk to a debug probe. The chip is an STM32F103, whose flash begins at <code class="whole">0x08000000</code>, and the probe is an ST-Link, as on many boards. The two <code class="whole">.cfg</code> files describe the probe and the chip to OpenOCD:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">openocd -f interface/stlink.cfg -f target/stm32f1x.cfg -c <span class="t-str">&quot;program hello.elf verify reset exit&quot;</span>
+</span><span class="ln" data-n="2">st-flash write hello.bin 0x08000000
+</span></code></pre></figure>
+<p>Notice the difference. With the ELF file, no address is necessary. With the BIN file, you have to give it, and nobody can check whether it is right.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The right file at the wrong place</span></p><p><strong>What you see:</strong> the programming program reports success. The device does nothing.</p>
+<p><strong>Why:</strong> the BIN file was written to <code class="whole">0x08000000</code>, but it was linked for <code class="whole">0x08004000</code>, behind a bootloader. Every address in it, beginning with the vector table, is wrong by <code class="whole">0x4000</code>. So the core jumps to places where there is nothing. (The opposite happens as well: a file for <code class="whole">0x08000000</code> is written to <code class="whole">0x08004000</code>.)</p>
+<p><strong>How to avoid it:</strong> use ELF or HEX wherever possible, because they know their address. If it has to be a BIN file, look at the second word, for example with <code>xxd -e -g 4 -l 8 program.bin</code>. This is the address of <code class="whole">reset</code> (plus 1). It must lie directly behind the address to which you are writing. <code class="whole">0x08004043</code> in a file that you are writing to <code class="whole">0x08000000</code> is suspicious.</p>
+</section>
+
+<h2 id="is-the-right-program-in-the-chip">Is the right program in the chip?</h2>
+<p>&quot;I have flashed it, but nothing has changed.&quot; Everybody who writes firmware says this sentence some day. Mostly, one of these is the reason:</p>
+<ul>
+<li>An old file was flashed, because the build had failed without anybody noticing.</li>
+<li>Two folders contain nearly the same project. You changed the one, and flashed the file from the other.</li>
+<li>The flashing broke off with an error, and nobody read the message.</li>
+</ul>
+<p>Three habits help:</p>
+<p><strong>1. Read back and compare.</strong> All programming tools can do this. In OpenOCD, it is the word <code class="whole">verify</code>.</p>
+<p><strong>2. Let the program say who it is.</strong> Print a version at the start. The best one comes from Git, as in <a href="11-11-git-basics.html">Git basics</a>, so that it changes by itself.</p>
+<p><strong>3. Put a checksum into the image.</strong> Then the bootloader can check before each start whether the program is complete. For this, one first makes the image a fixed size. All places that the program does not use get <code class="whole">0xFF</code>, like erased flash:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-objcopy -O binary --gap-fill 0xFF --pad-to 0x400 hello.elf padded.bin</kbd>
+<kbd>$ wc -c padded.bin</kbd>
+1024 padded.bin
+<kbd>$ xxd -R never -s 0x1d0 -l 32 padded.bin</kbd>
+000001d0: 6e73 7765 7200 0000 2a00 0000 ffff ffff  nswer...*.......
+000001e0: ffff ffff ffff ffff ffff ffff ffff ffff  ................</samp></pre></figure>
+<p>You see the end of the last text, the <code class="whole">2A</code> of <code class="whole">answer</code>, and from then on only <code class="whole">ff</code>. The file now has exactly 1024 bytes. Next, one needs a small program on the PC, which you write yourself. It calculates a checksum over these 1024 bytes, and appends it to the file. Because the size is fixed, the bootloader in the chip knows where to find it: directly behind the 1024th byte. It does the same calculation, and compares. (One byte, as in the HEX file, is too weak for this. One takes a <em>CRC</em>, a better kind of checksum with 32 bits. It follows in Part 18.)</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Keep the ELF file</span></p><p>Only the BIN or HEX file goes to the factory. But keep the ELF file of <em>every</em> version that has left your house. Suppose that a device notes the address of its last crash, and a customer sends you this number two years later. With <code class="whole">addr2line</code> and this file, you get the line in the source. A file that you build anew may have other addresses.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Locking the door</span></p><p>Whoever can connect to SWD can also read your program and copy it. That is why most chips have a <em>read-out protection</em>: after setting it, the debugger can no longer read the flash. In many chips, one can remove the protection again, but this erases the whole flash. In some, there is a highest level that can never be undone. Then even you can no longer get in. So never try out this setting on the only board that you have.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the program run in QEMU although I have never flashed it?</strong> With <code class="whole">-kernel</code>, QEMU writes the file directly into its simulated memory. It understands ELF and BIN files. For HEX files, there is <code>-device loader,file=hello.hex</code>.</p>
+<p><strong>Is my program gone if the power fails while flashing?</strong> Yes, at least in part. With SWD, you simply start again. In a device at the customer's, nobody can do this. That is why one needs a bootloader that is <em>never</em> erased, and best of all room for two versions of the program, as in exercise 5 of <a href="16-08-startup-code.html">Startup code</a>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="two-programs-one-file">Two programs, one file</h2><span class="tag">Deeper</span></summary><p>A factory wants <em>one</em> file for the bootloader and the program together. In HEX files, this is easy, because they contain the addresses. (If the programs lie above the first 64 KB, make sure that the second file begins with a record of type 04 of its own. <code class="whole">objcopy</code> writes one.) One takes the first file without its last line (the end record), and appends the second one:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/ORIGIN = 0x00000000, LENGTH = 64K/ORIGIN = 0x00004000, LENGTH = 48K/&#x27; placement.ld &gt; second.ld</kbd>
+<kbd>$ build -T second.ld startup.c say.c main.c -o second.elf</kbd>
+<kbd>$ arm-none-eabi-objcopy -O ihex hello.elf boot.hex</kbd>
+<kbd>$ arm-none-eabi-objcopy -O ihex second.elf app.hex</kbd>
+<kbd>$ (grep -v &#x27;^:00000001FF&#x27; boot.hex; cat app.hex) &gt; both.hex</kbd>
+<kbd>$ grep -c &#x27;^:00000001FF&#x27; both.hex</kbd>
+1
+<kbd>$ arm-none-eabi-objcopy -I ihex -O binary both.hex both.bin</kbd>
+<kbd>$ xxd -R never -s 0x4000 -l 16 both.bin</kbd>
+00004000: 0050 0020 4340 0000 4140 0000 5141 0000  .P. C@..A@..QA..</samp></pre></figure>
+<p>Here, both are our small program, only linked for different places. <code class="whole">-I ihex</code> says that the input is a HEX file. At <code class="whole">0x4000</code>, there is the vector table of the second program: again the stack address, and then <code class="whole">4340 0000</code>. The smallest byte comes first, so this is <code class="whole">0x4043</code>, the address of its own <code class="whole">reset</code>. In the first program, it was <code class="whole">0x43</code>. (Nobody starts the second one here. A bootloader would do this.) (For real work, there is the tool <code class="whole">srec_cat</code>, which also notices if two files overlap.)</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="more-about-files-and-flash">More about files and flash</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>UF2</strong> is a format for boards that appear as a USB stick. You drag the file onto it, and it is flashed. It consists of blocks of 512 bytes, and each one contains its own address. So it does not matter in which order the PC writes them.</li>
+<li><strong>Smallest unit:</strong> many chips cannot write single bytes, but only 2, 4, 8 or 16 at a time, at suitable addresses. Newer ones store additional check bits for each unit (<em>ECC</em>), with which they can find and repair wrong bits. There, one may write each unit only <em>once</em> after erasing. Otherwise, the check bits would no longer fit.</li>
+<li><strong>Flash outside of the chip</strong> is connected with a few wires. The program often runs directly from there through a cache (<em>execute in place</em>, XIP). In this case, functions that write into the flash must lie in the RAM.</li>
+<li><strong><code class="whole">--only-section</code></strong> and <strong><code class="whole">--remove-section</code></strong> of <code class="whole">objcopy</code> take single sections. This is useful for chips with settings at a far-away address, whose section would otherwise blow up the BIN file.</li>
+<li><strong>Settings of the chip</strong> (<em>option bytes</em> or <em>fuses</em>) are flash cells of their own: read-out protection, boot source, watchdog. Changing them wrongly can make a chip unusable.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/16-12/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Without erasing</span></h3><p>What does this program print? Work it out on paper first, bit by bit.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint8_t cell = <span class="t-num">0xFF</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint8_t values[] = {<span class="t-num">0xF0</span>, <span class="t-num">0x3C</span>, <span class="t-num">0x31</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="10">        cell &amp;= values[i];
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)cell);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Which value could you write as a fourth one so that it is stored correctly without erasing? Try your answer.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">F0</code> is 1111 0000, and <code class="whole">3C</code> is 0011 1100. A 1 remains only where both have a 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>F0
+30
+30</samp></pre></figure>
+<p>After the third writing, only two ones are left: <code class="whole">30</code> is 0011 0000. So without erasing, one can now store only <code class="whole">30</code> itself, <code class="whole">20</code>, <code class="whole">10</code>, and <code class="whole">00</code>. Some programs use this on purpose: they strike off entries in a list by writing <code class="whole">00</code> over them, and erase the page only when it is full.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The check number</span></h3><p>Complete <code class="whole">checksum</code>. It gets the bytes of a HEX record without the colon and without the checksum, and returns the checksum.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)bytes;
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)count;
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> uint8_t data[] = {<span class="t-num">0x04</span>, <span class="t-num">0x01</span>, <span class="t-num">0xD8</span>, <span class="t-num">0x00</span>, <span class="t-num">0x2A</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> uint8_t upper[] = {<span class="t-num">0x02</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x04</span>, <span class="t-num">0x08</span>, <span class="t-num">0x00</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint8_t end[] = {<span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x01</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint8_t zero[] = {<span class="t-num">0x80</span>, <span class="t-num">0x80</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(data, <span class="t-num">8</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(upper, <span class="t-num">6</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(end, <span class="t-num">4</span>));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(zero, <span class="t-num">2</span>));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Add everything up in an <code class="whole">unsigned int</code>. The number that you have to add to <code class="whole">sum</code> to reach 0 is <code class="whole">0u - sum</code>, and of this, only the lowest 8 bits are wanted.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="9">        sum += bytes[i];
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (uint8_t)(<span class="t-num">0u</span> - sum);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint8_t data[] = {<span class="t-num">0x04</span>, <span class="t-num">0x01</span>, <span class="t-num">0xD8</span>, <span class="t-num">0x00</span>, <span class="t-num">0x2A</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint8_t upper[] = {<span class="t-num">0x02</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x04</span>, <span class="t-num">0x08</span>, <span class="t-num">0x00</span>};
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> uint8_t end[] = {<span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x01</span>};
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> uint8_t zero[] = {<span class="t-num">0x80</span>, <span class="t-num">0x80</span>};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(data, <span class="t-num">8</span>));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(upper, <span class="t-num">6</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(end, <span class="t-num">4</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(zero, <span class="t-num">2</span>));
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>F9
+F2
+FF
+00</samp></pre></figure></div></div></div>
+<p>You know the first three from the chapter. The last one shows a frequent mistake: whoever calculates <code class="whole">256 - sum % 256</code> gets 256 here. In a <code class="whole">uint8_t</code>, this happens to become 0 again, but not in an <code class="whole">int</code>.</p>
+</details><p>Save your program as <code>my-work/16-12/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-12 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-12 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-12#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The serial number disappears</span></h3><p>This program imitates a page of flash with 8 bytes. The serial number is in bytes 0 to 3, and the target temperature in byte 4. After saving the target, the serial number should still be there, but it is erased. Repair <code class="whole">save_target</code>. <code class="whole">erase_page</code> and <code class="whole">program_byte</code> must stay as they are, because the hardware works like this.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PAGE = <span class="t-num">8</span>, TARGET = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint8_t page[PAGE] = {<span class="t-num">0x12</span>, <span class="t-num">0x34</span>, <span class="t-num">0x56</span>, <span class="t-num">0x78</span>, <span class="t-num">21</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">erase_page</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">memset</span>(page, <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> page);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">program_byte</span>(<span class="t-key">int</span> place, uint8_t value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    page[place] &amp;= value;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save_target</span>(uint8_t target)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-fn">erase_page</span>();
+</span><span class="ln" data-n="22">    <span class="t-fn">program_byte</span>(TARGET, target);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-fn">save_target</span>(<span class="t-num">24</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PAGE; i++) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)page[i]);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Before erasing, you need a copy in the RAM.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PAGE = <span class="t-num">8</span>, TARGET = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint8_t page[PAGE] = {<span class="t-num">0x12</span>, <span class="t-num">0x34</span>, <span class="t-num">0x56</span>, <span class="t-num">0x78</span>, <span class="t-num">21</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">erase_page</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">memset</span>(page, <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> page);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">program_byte</span>(<span class="t-key">int</span> place, uint8_t value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    page[place] &amp;= value;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save_target</span>(uint8_t target)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint8_t copy[PAGE];
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">memcpy</span>(copy, page, <span class="t-key">sizeof</span> copy);
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (copy[TARGET] == target) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span>;                                 <span class="t-com">/* nothing to do: saves an erase */</span>
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    copy[TARGET] = target;
+</span><span class="ln" data-n="28">    <span class="t-fn">erase_page</span>();
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PAGE; i++) {
+</span><span class="ln" data-n="30">        <span class="t-fn">program_byte</span>(i, copy[i]);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-fn">save_target</span>(<span class="t-num">24</span>);
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PAGE; i++) {
+</span><span class="ln" data-n="38">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)page[i]);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>12 34 56 78 18 FF FF FF</samp></pre></figure></div></div></div>
+<p><code class="whole">18</code> is 24 in hexadecimal. The comparison before erasing is not necessary for the exercise, but it makes the flash live longer: if somebody saves the same value again, nothing is erased.</p>
+</details><p>Save your program as <code>my-work/16-12/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-12 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-12 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-12#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">What is in this HEX file?</span></h3><p>Write <code class="whole">ex4.c</code>. It reads a HEX file from standard input, and prints which areas of the memory it fills. An area ends where the next data record does not begin directly behind the last one. For each area: <code class="whole">0x08000000: 20 bytes</code>. At the end, <code class="whole">total 20 bytes</code>.</p>
+<p>It must understand the types <code class="whole">00</code>, <code class="whole">01</code> and <code class="whole">04</code>. For the types <code class="whole">03</code> and <code class="whole">05</code>, only the length and the checksum are checked. Otherwise, they are ignored. Type <code class="whole">04</code> must have exactly 2 data bytes. A data record with 0 bytes changes nothing. Lines may end in <code class="whole">\n</code> or <code class="whole">\r\n</code>. After the end record, reading stops. An example:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">:020000040800F2
+</span><span class="ln" data-n="2">:0400100001020304E2
+</span><span class="ln" data-n="3">:020100001234B7
+</span><span class="ln" data-n="4">:00000001FF
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0x08000010: 4 bytes
+</span><span class="ln" data-n="2">0x08000100: 2 bytes
+</span><span class="ln" data-n="3">total 6 bytes
+</span></code></pre></figure>
+<p>Mistakes (the number is the exit status): a line that does not begin with a colon, with wrong digits, a wrong length, or an unknown type: <code class="whole">line N: wrong</code> on stderr and 1. A wrong checksum: <code class="whole">line N: checksum</code> on stderr and 1. If the end record is missing: <code class="whole">no end</code> on stderr and 1. The areas that were finished before may already have been printed.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a function that turns a line into an array of bytes. <code>strspn(text, &quot;0123456789ABCDEFabcdef&quot;)</code> (from <code class="whole">string.h</code>) counts how many characters at the beginning of <code class="whole">text</code> are hexadecimal digits.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With the checksum, the sum of all bytes is 0 (in 8 bits). The number of bytes must be the length plus 5.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">255</span> + <span class="t-num">5</span>, LINE = <span class="t-num">2</span> * MOST + <span class="t-num">10</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> area {
+</span><span class="ln" data-n="9">    uint32_t begin;
+</span><span class="ln" data-n="10">    uint32_t length;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* The number of bytes, or -1 for a wrong line. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, uint8_t *bytes)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    size_t digits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (line[<span class="t-num">0</span>] != <span class="t-str">&#x27;:&#x27;</span>) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    line++;
+</span><span class="ln" data-n="22">    digits = <span class="t-fn">strspn</span>(line, <span class="t-str">&quot;0123456789ABCDEFabcdef&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (digits % <span class="t-num">2</span> != <span class="t-num">0</span> || digits &lt; <span class="t-num">10</span> || digits / <span class="t-num">2</span> &gt; MOST
+</span><span class="ln" data-n="24">        || line[digits + <span class="t-fn">strspn</span>(line + digits, <span class="t-str">&quot;\r\n&quot;</span>)] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; digits / <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">unsigned</span> <span class="t-key">int</span> byte = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-fn">sscanf</span>(line + <span class="t-num">2</span> * i, <span class="t-str">&quot;%2x&quot;</span>, &amp;byte);
+</span><span class="ln" data-n="31">        bytes[i] = (uint8_t)byte;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> bytes[<span class="t-num">0</span>] + <span class="t-num">5</span> == (<span class="t-key">int</span>)(digits / <span class="t-num">2</span>) ? (<span class="t-key">int</span>)(digits / <span class="t-num">2</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">checksum_ok</span>(<span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="41">        sum += bytes[i];
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> (sum &amp; <span class="t-num">0xFFu</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print</span>(<span class="t-key">const</span> <span class="t-key">struct</span> area *a)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (a-&gt;length &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">        <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X: %u bytes\n&quot;</span>, (<span class="t-key">unsigned</span>)a-&gt;begin, (<span class="t-key">unsigned</span>)a-&gt;length);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="56">    uint8_t bytes[MOST];
+</span><span class="ln" data-n="57">    <span class="t-key">struct</span> area area = {<span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="58">    uint32_t upper = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">    <span class="t-key">unsigned</span> <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="63">        <span class="t-key">int</span> count = <span class="t-fn">parse</span>(line, bytes);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        number++;
+</span><span class="ln" data-n="66">        <span class="t-key">if</span> (count == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="67">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="68">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="69">        }
+</span><span class="ln" data-n="70">        <span class="t-key">if</span> (!<span class="t-fn">checksum_ok</span>(bytes, count)) {
+</span><span class="ln" data-n="71">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: checksum\n&quot;</span>, number);
+</span><span class="ln" data-n="72">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        uint32_t length = bytes[<span class="t-num">0</span>];
+</span><span class="ln" data-n="76">        uint32_t address = upper | (uint32_t)bytes[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | bytes[<span class="t-num">2</span>];
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78">        <span class="t-key">switch</span> (bytes[<span class="t-num">3</span>]) {
+</span><span class="ln" data-n="79">        <span class="t-key">case</span> <span class="t-num">0</span>:
+</span><span class="ln" data-n="80">            <span class="t-key">if</span> (length &gt; <span class="t-num">0</span> &amp;&amp; address != area.begin + area.length) {
+</span><span class="ln" data-n="81">                <span class="t-fn">print</span>(&amp;area);
+</span><span class="ln" data-n="82">                area.begin = address;
+</span><span class="ln" data-n="83">                area.length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="84">            }
+</span><span class="ln" data-n="85">            area.length += length;
+</span><span class="ln" data-n="86">            total += length;
+</span><span class="ln" data-n="87">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="88">        <span class="t-key">case</span> <span class="t-num">1</span>:
+</span><span class="ln" data-n="89">            <span class="t-fn">print</span>(&amp;area);
+</span><span class="ln" data-n="90">            <span class="t-fn">printf</span>(<span class="t-str">&quot;total %u bytes\n&quot;</span>, total);
+</span><span class="ln" data-n="91">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="92">        <span class="t-key">case</span> <span class="t-num">4</span>:
+</span><span class="ln" data-n="93">            <span class="t-key">if</span> (length != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="94">                <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="95">                <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="96">            }
+</span><span class="ln" data-n="97">            upper = (uint32_t)bytes[<span class="t-num">4</span>] &lt;&lt; <span class="t-num">24</span> | (uint32_t)bytes[<span class="t-num">5</span>] &lt;&lt; <span class="t-num">16</span>;
+</span><span class="ln" data-n="98">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="99">        <span class="t-key">case</span> <span class="t-num">3</span>:
+</span><span class="ln" data-n="100">        <span class="t-key">case</span> <span class="t-num">5</span>:
+</span><span class="ln" data-n="101">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="102">        <span class="t-key">default</span>:
+</span><span class="ln" data-n="103">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="104">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="105">        }
+</span><span class="ln" data-n="106">    }
+</span><span class="ln" data-n="107">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no end\n&quot;</span>);
+</span><span class="ln" data-n="108">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="109">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0x08000000: 20 bytes
+0x08000100: 2 bytes
+total 22 bytes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>:0400100001020304E3
+line 1: checksum</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>:0400100001020304E2
+no end</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>hello
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Try it with a real file: <code class="whole">./ex4 &lt; hello.hex</code>. If you do this with the HEX file of the broken linker script, you see a second area at <code class="whole">0x20000000</code> at once.</p>
+</details><p>Save your program as <code>my-work/16-12/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-12 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-12 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-12#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own objcopy</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 ADDRESS</code> reads any bytes from standard input, and prints a HEX file that puts them at this address (hexadecimal, with or without <code class="whole">0x</code>). It should look like this:</p>
+<ul>
+<li>At most 16 data bytes in each record, capital letters.</li>
+<li>A record of type <code class="whole">04</code> whenever the upper 16 bits of the address are different from the ones before. At the beginning, they are 0.</li>
+<li>No data record may go across an address that is divisible by <code class="whole">0x10000</code>, because the lower 16 bits of the address would overflow inside it. So the record ends directly before it, and the next one begins there.</li>
+<li>At the end, the end record. No records of type 03 or 05. Lines end in <code class="whole">\n</code>.</li>
+</ul>
+<p>Wrong use: <code class="whole">Usage: ex5 ADDRESS</code> on stderr and 2. If the data would go beyond <code class="whole">0xFFFFFFFF</code>, <code class="whole">too long</code> on stderr and 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Collect bytes in a small array. Print it when it has 16 bytes, when the next address is divisible by <code class="whole">0x10000</code>, or at the end of the input.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>One function <code>record(type, address, bytes, count)</code> for all kinds of records also calculates the checksum.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PER_RECORD = <span class="t-num">16</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint32_t *value)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">unsigned</span> <span class="t-key">long</span> n = <span class="t-fn">strtoul</span>(text, &amp;end, <span class="t-num">16</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || text[<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span> || errno != <span class="t-num">0</span> || n &gt; UINT32_MAX) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    *value = (uint32_t)n;
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">record</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> type, uint32_t address, <span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">unsigned</span> <span class="t-key">int</span> high = address &gt;&gt; <span class="t-num">8</span> &amp; <span class="t-num">0xFFu</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">unsigned</span> <span class="t-key">int</span> low = address &amp; <span class="t-num">0xFFu</span>;
+</span><span class="ln" data-n="28">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = (<span class="t-key">unsigned</span> <span class="t-key">int</span>)count + high + low + type;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;:%02X%02X%02X%02X&quot;</span>, (<span class="t-key">unsigned</span>)count, high, low, type);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X&quot;</span>, (<span class="t-key">unsigned</span>)bytes[i]);
+</span><span class="ln" data-n="33">        sum += bytes[i];
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X\n&quot;</span>, (<span class="t-num">0u</span> - sum) &amp; <span class="t-num">0xFFu</span>);
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-com">/* A data record, and before it the upper bits if they have changed. */</span>
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">data</span>(uint32_t address, <span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count, uint32_t *upper)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    uint32_t now = address &gt;&gt; <span class="t-num">16</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (now != *upper) {
+</span><span class="ln" data-n="44">        <span class="t-key">const</span> uint8_t two[<span class="t-num">2</span>] = {(uint8_t)(now &gt;&gt; <span class="t-num">8</span>), (uint8_t)now};
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-fn">record</span>(<span class="t-num">4</span>, <span class="t-num">0</span>, two, <span class="t-num">2</span>);
+</span><span class="ln" data-n="47">        *upper = now;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">record</span>(<span class="t-num">0</span>, address, bytes, count);
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    uint8_t bytes[PER_RECORD];
+</span><span class="ln" data-n="55">    uint32_t begin = <span class="t-num">0</span>;                         <span class="t-com">/* the address of bytes[0] */</span>
+</span><span class="ln" data-n="56">    uint32_t upper = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], &amp;begin)) {
+</span><span class="ln" data-n="61">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 ADDRESS\n&quot;</span>);
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    uint64_t next = begin;                      <span class="t-com">/* 64 bits: may be one too far */</span>
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">while</span> ((c = <span class="t-fn">getchar</span>()) != EOF) {
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (next &gt; UINT32_MAX) {
+</span><span class="ln" data-n="69">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;too long\n&quot;</span>);
+</span><span class="ln" data-n="70">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">        bytes[count] = (uint8_t)c;
+</span><span class="ln" data-n="73">        count++;
+</span><span class="ln" data-n="74">        next++;
+</span><span class="ln" data-n="75">        <span class="t-key">if</span> (count == PER_RECORD || (next &amp; <span class="t-num">0xFFFFu</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="76">            <span class="t-fn">data</span>(begin, bytes, count, &amp;upper);
+</span><span class="ln" data-n="77">            begin = (uint32_t)next;
+</span><span class="ln" data-n="78">            count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="82">        <span class="t-fn">data</span>(begin, bytes, count, &amp;upper);
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-fn">record</span>(<span class="t-num">1</span>, <span class="t-num">0</span>, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 0800FFF8</code><button type="button" class="copy" data-copy="./ex5 0800FFF8">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0800FFF8)</span></figcaption><pre tabindex="0"><samp>:020000040800F2
+:08FFF8005468652070726F6708
+:020000040801F1
+:1000000072616D20696E2074686520636869702E66
+:010010000AE5
+:00000001FF</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0)</span></figcaption><pre tabindex="0"><samp>:0100000041BE
+:00000001FF</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 FFFFFFFF; exit status 1)</span></figcaption><pre tabindex="0"><samp>AB
+:02000004FFFFFC
+:01FFFF0041C0
+too long</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 xyz; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 ADDRESS</samp></pre></figure></div></div></div>
+<p>Is it right? The best test is the original. <code class="whole">objcopy</code> can make a HEX file out of any bytes, too:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=gnu17 -Wall -Wextra ex5.c -o ex5</kbd>
+<kbd>$ head -c 3000 ex5.c &gt; input.bin</kbd>
+<kbd>$ ./ex5 0800FF00 &lt; input.bin &gt; mine.hex</kbd>
+<kbd>$ arm-none-eabi-objcopy -I binary -O ihex --change-addresses 0x0800FF00 input.bin original.hex</kbd>
+<kbd>$ tr -d &#x27;\r&#x27; &lt; original.hex | grep -v &#x27;^:0400000[35]&#x27; | cmp - mine.hex &amp;&amp; echo &quot;no difference&quot;</kbd>
+no difference</samp></pre></figure>
+<p>(<code class="whole">objcopy</code> ends each line in <code class="whole">\r\n</code>. <code class="whole">tr -d '\r'</code> removes the <code class="whole">\r</code>. It also adds a record with a start address, type 03 or 05, which we do not need. <code class="whole">grep -v</code> removes it. <code class="whole">cmp</code> says nothing if two files are equal.)</p>
+</details><p>Save your program as <code>my-work/16-12/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-12 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-12 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-12#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You have only a BIN file. What do you need in addition to flash it?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the address at which it belongs</span><span class="fb" hidden>Yes. It contains only the pure bytes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the source code</span><span class="fb" hidden>This is needed for debugging, not for flashing.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the names of the functions</span><span class="fb" hidden>The chip knows no names.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>ELF and HEX files contain addresses. BIN files do not.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program of 500 bytes becomes a BIN file of half a gigabyte. What is wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">-g</code> was used</span><span class="fb" hidden>Debug information does not get into the BIN file.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>One section has its LMA in the RAM, far away from the flash</span><span class="fb" hidden>Yes. Everything in between is filled in.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The flash is erased</span><span class="fb" hidden>The file knows nothing about the state of the chip.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Usually, <code class="whole">AT &gt; flash</code> is missing in the linker script.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A byte in the flash contains 0x0F. You write 0xF0 without erasing. What is there afterwards?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>0xF0</span><span class="fb" hidden>For this, zeros would have to become ones.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>0xFF</span><span class="fb" hidden>This is what one gets by erasing.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>0x0F</span><span class="fb" hidden>The four ones become zeros, because 0xF0 has zeros there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>0x00</span><span class="fb" hidden>Yes. A 1 survives only where both have a 1.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Writing works like <code class="whole">&amp;=</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which file do you keep for every version that has been delivered?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the BIN file, as it is the smallest</span><span class="fb" hidden>One cannot find a line in the source with it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the HEX file, as it has addresses</span><span class="fb" hidden>It has no names and no lines.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>the ELF file</span><span class="fb" hidden>Yes. It leads from an address back to the line in the source.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>From an ELF file, you can make the other two at any time, but not the other way round.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why can a debug probe write into a chip whose flash is empty?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The core has a small operating system</span><span class="fb" hidden>There is none.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It has direct access to the memory through the debug pins, without a program in the chip</span><span class="fb" hidden>Yes. Then it even puts its own small program into the RAM.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It uses the serial port</span><span class="fb" hidden>This is the way of the bootloader.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>SWD is part of the hardware of the core.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>ELF: everything, with addresses and names. HEX: bytes with addresses, as text. BIN: only the bytes.</li>
+<li>A HEX record: <code class="whole">:</code> length, address, type, data, checksum. All bytes together give 0.</li>
+<li>Flash: erased means <code class="whole">0xFF</code>. Writing only turns 1 into 0. Erasing works only for whole pages.</li>
+<li>Ways into the chip: a debug probe with SWD, the bootloader of the maker, or your own one.</li>
+<li>After flashing: compare, reset, and let the program print its version. Keep each ELF file.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>objcopy -O binary a.elf a.bin</code></td>
+  <td>the pure bytes</td>
+</tr>
+<tr>
+  <td><code>objcopy -O ihex a.elf a.hex</code></td>
+  <td>a HEX file</td>
+</tr>
+<tr>
+  <td><code>--gap-fill 0xFF --pad-to 0x400</code></td>
+  <td>fill gaps, and fill up to this address</td>
+</tr>
+<tr>
+  <td><code class="whole">readelf -l a.elf</code></td>
+  <td>PhysAddr: what goes where in the flash</td>
+</tr>
+<tr>
+  <td><code class="whole">load</code>, <code class="whole">compare-sections</code> in GDB</td>
+  <td>write, and compare</td>
+</tr>
+<tr>
+  <td><code class="whole">:00000001FF</code></td>
+  <td>the last line of a HEX file</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The program is in the chip, and its main loop runs in a circle. But until now, it has to ask for everything itself: is there a character? Is the time over? Is the button pressed? While it is asking one, it does not notice the others. There is a much better way: the hardware calls <em>you</em>. This is the subject of <a href="16-13-interrupt-basics.html">Interrupt basics</a>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-12-images-and-flashing"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-11-a-small-c-library.html"><small>Previous</small>A small C library</a><a class="next" href="16-13-interrupt-basics.html"><small>Next</small>Interrupt basics</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

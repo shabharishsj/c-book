@@ -744,11 +744,11 @@ Before finishing a chapter, check its text against its lines here and update the
 16-11 | reviewed | syscall stubs
 16-11 | reviewed | printf without an OS
 16-11 | reviewed | semihosting
-16-12 | todo | ELF/HEX/BIN files
-16-12 | todo | flashing
-16-13 | todo | interrupt basics, before timers and DMA
-16-13 | todo | a first SysTick interrupt
-16-13 | todo | sharing a flag with main
+16-12 | reviewed | ELF/HEX/BIN files
+16-12 | reviewed | flashing
+16-13 | written | interrupt basics, before timers and DMA
+16-13 | written | a first SysTick interrupt
+16-13 | written | sharing a flag with main
 16-99 | todo | part project and mixed revision quiz
 
 ## Part 17: Embedded peripherals
