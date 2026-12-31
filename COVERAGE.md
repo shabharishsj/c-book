@@ -755,11 +755,11 @@ Before finishing a chapter, check its text against its lines here and update the
 17-01 | reviewed | GPIO
 17-01 | reviewed | a driver tested against simulated registers
 17-02 | reviewed | button debounce
-17-03 | todo | timers
-17-03 | todo | prescaler and reload
-17-03 | todo | timer interrupts
-17-04 | todo | input capture
-17-04 | todo | encoder mode
+17-03 | reviewed | timers
+17-03 | reviewed | prescaler and reload
+17-03 | reviewed | timer interrupts
+17-04 | reviewed | input capture
+17-04 | reviewed | encoder mode
 17-05 | todo | PWM
 17-05 | todo | duty cycle and resolution
 17-06 | todo | RTC

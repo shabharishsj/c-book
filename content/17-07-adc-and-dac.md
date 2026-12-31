@@ -22,6 +22,12 @@ An **ADC** (*analog-to-digital converter*) measures the voltage at a pin, and de
 
 The number of bits is called **resolution**. It says how large one step is: 3.3 V / 4096 = 0.8 millivolts.
 
+```layers alt="A sensor turns a temperature into a voltage. The ADC turns the voltage into a number. The program turns the number into millivolts and then into a temperature."
+**Sensor** | 25.0 degrees become 750 mV
+**ADC**, 12 bits, 3300 mV | 750 mV become 931
+**Program** | 931 becomes 750 mV, and this becomes 25.0 degrees
+```
+
 ::: mental-model A ruler with 4096 marks
 An ADC is a ruler that is as long as the reference voltage. It has 4096 marks. You hold it beside the voltage, and read the mark that is just below it. What lies between two marks, it cannot see.
 

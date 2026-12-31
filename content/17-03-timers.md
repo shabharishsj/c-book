@@ -1,12 +1,10 @@
 # Timers
 
-In 1981, the clock of the first IBM PC ticked 18.2 times per second. Not 10 times, not 100 times, but 18.2. Programs that wanted to wait for a second waited for 18 ticks, and were a little wrong each time. How does somebody get the idea of building such a clock?
-
-Nobody wanted this number. It is the result of a calculation with three steps, and each step alone was sensible:
+In 1981, the clock of the first IBM PC ticked 18.2 times per second. Not 10 times, not 100 times, but 18.2. Programs that wanted to wait for a second waited for 18 ticks, and this was a little too short each time. Did anybody want such a strange clock? No. The number is the result of a calculation with three steps, and each step alone was sensible:
 
 1. The computer contained a crystal with 14.31818 MHz, because colour televisions in America needed a signal derived from it, and one could buy such crystals cheaply.
-2. The timer chip got a twelfth of this: 1,193,182 beats per second.
-3. The timer could count to at most 65,536 before it began again. It was set to count as far as possible, so that the processor was interrupted as rarely as possible.
+2. This was too fast for the timer chip. So a divider passed on only every twelfth beat: 1,193,182 per second.
+3. The timer had 16 bits, so it could count at most 65,536 beats before it began again. It was set to count as far as possible, because every tick interrupted the processor and cost a little time.
 
 1,193,182 divided by 65,536 is 18.2.
 
@@ -43,13 +41,17 @@ A stream (the clock) drives a wheel. The prescaler is a gear: the wheel turns 25
 
 ### The calculation
 
-The time for one round is:
+A **round** is the way from the reload value down to 0. The time for one round, in seconds, is:
 
-`round = prescaler x (reload + 1) / clock`
+`time = prescaler x (reload + 1) / clock`
+
+And the other way round, how many rounds there are per second:
+
+`rounds per second = clock / prescaler / (reload + 1)`
 
 Why `+ 1`? The counter shows the reload value itself, and also the 0. With 4, it goes through 4, 3, 2, 1, 0. These are five beats.
 
-An example: 100 interrupts per second at 25 MHz. One round is 250,000 beats. This does not fit into 16 bits (at most 65,536). So take a prescaler of 16: 250,000 / 16 = 15,625. This fits, and there is no remainder. So `reload = 15,624`.
+An example: 100 interrupts per second at 25 MHz. One round is 25,000,000 / 100 = 250,000 beats of the clock. This does not fit into 16 bits (at most 65,536). So take a prescaler of 16: 250,000 / 16 = 15,625. This fits, and there is no remainder. So `reload = 15,624`.
 
 With a prescaler of 256, it would be 976.56. So one must round to 977, and gets 99.96 interrupts per second. This means: **take the smallest prescaler with which the number still fits.** The larger the number in the counter, the smaller the error from rounding.
 
@@ -83,28 +85,29 @@ prescaler 256: count    977, really 99.955 per second
 
 Our board has, among others, a *dual timer*: two counters in one peripheral. We use the first one. These are its registers, from address `0x40002000` on:
 
-| Register | Place | Meaning |
+| Register | Offset | Meaning |
 |---|---|---|
 | `LOAD` | `0x00` | reload value. Writing it also starts the round anew |
 | `VALUE` | `0x04` | the present count (read only) |
 | `CONTROL` | `0x08` | see below |
 | `CLEAR` | `0x0C` | writing anything deletes the flag |
+| `RAW` | `0x10` | bit 0: the flag (read only) |
 
 And the bits in `CONTROL`:
 
 | Bits | Meaning |
 |---|---|
 | 1 | 0: counts to 65,535 (16 bits). 1: 32 bits |
-| 3, 2 | prescaler: 0 is 1, 1 is 16, 2 is 256 |
+| 3, 2 | prescaler: 0 divides by 1, 1 by 16, 2 by 256 (3 is not allowed) |
 | 5 | with interrupt |
 | 6 | 1: begin again from `LOAD` each time |
 | 7 | on |
 
 ### One more switch: the NVIC
 
-With SysTick, one bit was enough to permit the interrupt. It belongs to the core. All other peripherals report to the **NVIC** (*nested vectored interrupt controller*), and it only passes on what you have permitted there. Each peripheral has a number, which is in the manual of the chip. The dual timer is number 10. In the register `ISER` (`0xE000E100`), there is one bit for each number from 0 to 31. Writing a 1 permits this interrupt, and a 0 changes nothing.
+With SysTick, one bit was enough to permit the interrupt. It belongs to the core. All other peripherals report to the **NVIC**, the interrupt controller of the Cortex-M, and it only passes on what you have permitted there. Each peripheral has a number, which is in the manual of the chip. The dual timer is number 10. In its register `ISER` (*interrupt set enable*, `0xE000E100`), there is one bit for each number from 0 to 31. Writing a 1 permits this interrupt, and a 0 changes nothing.
 
-The place in the vector table is this number plus 16, because the first 16 places belong to the core. So our function `dualtimer` is in place 26. (The startup file has names for these places from this chapter on.) How the NVIC decides between several interrupts follows in Part 18.
+The place in the vector table is this number plus 16, because the first 16 places belong to the core. So our function `dualtimer` is in place 26. (For this chapter, I have made the table in `startup.c` longer, with the names for the timers and the first serial port. If you use your own file, add `[16 + 10] = {.function = dualtimer}`, and a weak name for it, as with `systick`.) How the NVIC decides between several interrupts follows in Part 18.
 
 So for an interrupt to arrive, it must be permitted at *two* places: in the peripheral (bit 5), and in the NVIC.
 
@@ -452,7 +455,7 @@ void timer_done(void)
 }
 ```
 
-Now we compare it with SysTick. Both begin at the same time. After one second by SysTick, the timer must have come 100 times:
+Now we compare it with SysTick, which counts milliseconds. We let the timer run at three speeds, and count how many times it comes within one second of SysTick:
 
 ```c file=compare.c part
 #include "say.h"
@@ -511,7 +514,7 @@ wished 1000
 counted 1000
 ```
 
-(Such a comparison can be wrong by one, depending on which of the two comes first at the end.)
+(`<= 1000` waits for one more tick, because the first one can come at once. So the measured time is a little over a second, and with a fast timer, the count could be wrong by one in such a comparison.)
 
 ::: mistake The flag that nobody deletes
 **What you see:** after the first interrupt, the main program stands still. The debugger shows that the handler is called again and again without a pause.
@@ -524,14 +527,14 @@ counted 1000
 ::: mistake Everything set, but nothing comes
 **What you see:** the timer runs, `VALUE` changes, but the handler is never called.
 
-**Why:** one of the switches is missing. Go through them in this order: is the flag set (then the timer itself works)? Is the interrupt permitted in the timer? In the NVIC, with the right number? Does the function have exactly the name from the vector table? Has somebody locked all interrupts with `cpsid i`?
+**Why:** one of the switches is missing. Go through them in this order: is bit 0 in `RAW` set (then the timer itself works)? Is the interrupt permitted in the timer? In the NVIC, with the right number? Does the function have exactly the name from the vector table? Has somebody locked all interrupts with `cpsid i`?
 
 **How to avoid it:** put all switches into *one* function, as in `timer_start`.
 :::
 
 ## A stopwatch [Core]
 
-A timer can also run without any interrupt, only so that one can look at it. This is how you find out how long a piece of code takes. The board has another simple timer at `0x40000000`, which counts down with the full clock and 32 bits:
+A timer can also run without any interrupt, only so that one can look at it. This is how you find out how long a piece of code takes. The board has another, simpler timer at `0x40000000`. It has 32 bits and no prescaler. `RELOAD` is where it begins again, `VALUE` is the present count, which one may also write, and bit 0 in `CONTROL` switches it on:
 
 ```c file=stopwatch.c part
 #include "say.h"
@@ -589,7 +592,7 @@ ten times the work, ten times the time
 
 (We print only the comparison. QEMU does not imitate how many cycles a real Cortex-M3 needs for each instruction. So a number from it would tell you nothing about a real chip.)
 
-`now() - start` is right even if the counter has run over in between, as with the milliseconds in [Interrupt basics](16-13-interrupt-basics.md). At 25 MHz, this happens every 172 seconds.
+`now() - start` is right even if the counter has run over in between, as with the milliseconds in [Interrupt basics](16-13-interrupt-basics.md). At 25 MHz, this happens every 172 seconds. For microseconds, divide the difference by 25, because so many beats pass in one microsecond.
 
 ::: tip Which timer for what?
 Use SysTick for the general beat of the program, and count milliseconds in it. Take a peripheral timer if you need something exact, fast or special: sampling a signal 8000 times per second, creating a pulse, or measuring a time between two edges. Write a list in your project of who uses which timer. Two modules that both change timer 2 are a mistake that one searches for a long time.
@@ -602,14 +605,14 @@ Timers often do not get the full clock of the core, but a divided one, depending
 ::: wondering
 **Why do timers have a prescaler, if one could simply count further?** Each additional bit in the counter costs transistors and current. In a chip with 14 timers, 16 bits each are much cheaper than 32. And a slower counter also needs less current.
 
-**What happens if I change the reload value while the timer is running?** With many timers, a new value counts only from the next round on (*preload*). With others, it counts at once. If the counter has already passed it, it runs once through its complete range. Look into the manual, or switch the timer off first.
+**What happens if I change the reload value while the timer is running?** With many timers, a new value counts only from the next round on (*preload*). With others, it counts at once. Take a timer that counts *up* to the reload value, and is at 800 when you change it from 1000 to 500. It has already passed 500, so it runs once through its complete range. Look into the manual, or switch the timer off first.
 :::
 
 ## Long times and exact times [Deeper]
 
 **Longer than a round can be.** At 25 MHz with a prescaler of 256, a 16-bit timer reaches at most 0.67 seconds. For one minute, let it come twice per second, and count to 120 in the handler. Or, if the chip can do it, *chain* two timers: the second one counts how many times the first one has run over.
 
-**No remainder.** If the numbers do not fit, one can spread the error. For 3 rounds per 10 beats, one takes 3, 3, 4, and begins again. On average, it is right exactly. In a handler, this is a small sum:
+**When the numbers do not fit,** one can spread the error. For 3 rounds per 10 beats, one takes 3, 3, 4, and begins again. On average, it is right exactly. For this, the handler writes a new reload value for each round, with preload, so that it takes effect at the beginning of the next one. This is the calculation:
 
 ```c file=spread.c std=gnu17
 #include <stdio.h>
@@ -728,11 +731,11 @@ int main(void)
 ```
 
 ::: hint
-All in all, a round has `beats = clock / per_second` beats. The prescaler must be at least `beats / 65536`, rounded up.
+All in all, a round has `beats = clock / per_second` beats. If this is 0, it is impossible. The prescaler must be at least `beats / 65536`, rounded up.
 :::
 
 ::: hint
-Rounded up: `(beats + 65535) / 65536`. Rounded to the nearest: `(clock / prescaler + per_second / 2) / per_second`.
+Rounded up: `(beats + 65535) / 65536`. Rounded to the nearest: `(clock / prescaler + per_second / 2) / per_second`. By rounding up, this can become 65,537. Then take 65,536.
 :::
 
 ::: solution
@@ -821,7 +824,7 @@ int main(void)
     long counter = RELOAD;
     long ticks = 0;
 
-    for (long beat = 0; beat < 3600L * CLOCK / PRESCALER; beat++) {
+    for (long long beat = 0; beat < 3600LL * CLOCK / PRESCALER; beat++) {
         if (counter == 0) {
             counter = RELOAD;
             ticks++;                            /* the handler */
@@ -849,7 +852,7 @@ int main(void)
     long counter = RELOAD;
     long ticks = 0;
 
-    for (long beat = 0; beat < 3600L * CLOCK / PRESCALER; beat++) {
+    for (long long beat = 0; beat < 3600LL * CLOCK / PRESCALER; beat++) {
         if (counter == 0) {
             counter = RELOAD;
             ticks++;                            /* the handler */
@@ -871,9 +874,9 @@ With 1000, a round has 1001 beats. This is an error of only one thousandth. But 
 :::
 
 ::: exercise 4 Which frequency is best?
-A musical box is to play notes. The timer must run over 2 times per vibration (once to switch the loudspeaker on, once to switch it off). Write `ex4.c`. `./ex4 CLOCK` reads one line for each note from standard input: `NAME HZ`, for example `A 440.00`. For each one, it prints the setting (any prescaler from 1 to 65,536, as small as possible, and a reload value with 16 bits), the frequency that really comes out, and the error in *cent*. A cent is the hundredth part of a semitone: `1200 * log2(real / wished)`.
+A musical box is to play notes. The note A has 440 vibrations per second (Hz). The timer must run over 2 times for each vibration (once to switch the loudspeaker on, once to switch it off). Write `ex4.c`. `./ex4 CLOCK` reads one line for each note from standard input: `NAME HZ`, for example `A 440.00`. For each one, it prints the setting (any prescaler from 1 to 65,536, as small as possible, and a reload value with 16 bits), the frequency that really comes out, and the error in *cent*. A cent is a very small step in music, the hundredth part of the distance between two neighbouring keys of a piano: `1200 * log2(real / wished)`.
 
-The form: `A: prescaler 1, reload 18181, 439.99 Hz, -0.0 cent`. If it is impossible: `A: impossible`. At the end: `worst 0.1 cent`, the largest error without its sign (0.0 if there was none).
+The form, here for a clock of 16 MHz: `A: prescaler 1, reload 18181, 440.00 Hz, -0.0 cent`. If it is impossible: `A: impossible`. At the end: `worst 0.1 cent`, the largest error without its sign (0.0 if there was none).
 
 CLOCK is from 1000 to 200,000,000, HZ from 1 to 100,000, NAME has at most 7 characters. Wrong use: `Usage: ex4 CLOCK` on stderr and exit status 2. A wrong line: `line N: wrong` on stderr and 2. "Impossible" means that the timer would have to be faster than its clock (fewer than 1 beat for each round after rounding).
 
@@ -959,19 +962,19 @@ With 16 MHz, nobody can hear any error. Trained ears notice about 5 cent. In the
 Write `ex5.c`, a simulation of our dual timer. Standard input contains one command per line:
 
 - `load N`: writes the reload value (0 to 65,535). The counter begins anew from there.
-- `control N`: a hexadecimal number with the bits from the table in this chapter. The prescaler begins at 0 again. Bit 1 (32 bits) is ignored.
+- `control N`: a hexadecimal number (without `0x`) with the bits from the table in this chapter. The prescaler begins a new group of 1, 16 or 256 beats. Bit 1 (32 bits) is ignored.
 - `clear`: deletes the flag.
 - `beats N`: lets N beats of the clock pass (0 to 1,000,000,000).
 - `show`: prints `value 5, flag 1, interrupts 2`.
 
-The rules: if the timer is on, it counts down by one after each 1, 16 or 256 beats. If it is at 0 at such a moment, it takes the reload value again instead (if bit 6 is set), and sets the flag. If bit 6 is not set, it goes on from 65,535. `interrupts` counts how many times the flag has changed from 0 to 1 while bit 5 was set. Bits 3 and 2 with the value 3 count as 256.
+The rules: if the timer is on, it counts down by one after each 1, 16 or 256 beats. If it is at 0 at such a moment, it takes the reload value again instead (if bit 6 is set), and sets the flag. If bit 6 is not set, it goes on from 65,535, and sets the flag as well. `interrupts` counts how many times the flag has changed from 0 to 1 while bit 5 was set. Bits 3 and 2 with the value 3 count as 256.
 
 At the beginning, everything is 0, but the counter is at 65,535. A wrong line: `line N: wrong` on stderr and exit status 2.
 
 A billion beats one by one takes a few seconds. Can you do it without a loop over every beat?
 
 ::: hint
-How many steps does the counter make in N beats? `(phase + N) / prescaler`, and the new phase is the remainder.
+How many steps does the counter make in N beats? The prescaler has already collected some beats for its present group. If these are `collected`, the counter makes `(collected + N) / prescaler` steps, and the remainder is the new `collected`.
 :::
 
 ::: hint
@@ -1102,10 +1105,10 @@ Q: The handler of a timer is called again and again, and `main` stands still. Wh
 - [ ] permitting it in the NVIC :: Then the handler would never be called.
 why: First line of each handler: delete the flag.
 
-Q: At how many places must the interrupt of a peripheral be permitted?
-- [ ] at one, in the peripheral :: This was enough for SysTick, because it belongs to the core.
-- [x] in the peripheral and in the NVIC, and it must not be locked by `cpsid i` :: Yes.
-- [ ] in the vector table only :: There, the address of the function is, but no permission.
+Q: What must be permitted so that the interrupt of a peripheral reaches the core?
+- [ ] only the bit in the peripheral :: This was enough for SysTick, because it belongs to the core.
+- [x] the bit in the peripheral and the one in the NVIC, and interrupts must not be locked by `cpsid i` :: Yes.
+- [ ] only the place in the vector table :: There, the address of the function is, but no permission.
 why: If one switch is missing, nothing comes, without any message.
 
 Q: You want an interrupt once per minute, but the timer reaches at most 0.67 seconds. What do you do?
@@ -1120,12 +1123,12 @@ why: Or chain two timers, if the chip can do it.
 - `rounds per second = clock / prescaler / (reload + 1)`. Do not forget the `+ 1`.
 - Take the smallest prescaler with which the number still fits.
 - Interrupts of peripherals need two permissions: in the peripheral and in the NVIC. And the handler deletes the flag first.
-- A free-running timer is a stopwatch: `now() - start`.
+- A timer that runs without interrupts is a stopwatch: `now() - start`.
 
 | You see | Look at |
 |---|---|
 | all times wrong by a factor of 2 or 4 | clock of the timer |
-| slightly wrong, 1 in 1000 | the forgotten `- 1` |
+| slightly wrong | the forgotten `- 1` |
 | handler never comes | peripheral, NVIC, name, `cpsid i` |
 | handler comes without end | the flag |
 :::

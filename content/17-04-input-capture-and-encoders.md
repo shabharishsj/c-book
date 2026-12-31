@@ -1,6 +1,8 @@
 # Input capture and encoders
 
-How fast does this wheel turn? There is a magnet on it, and a sensor beside it. Once per revolution, the wire goes high for a moment. So you only have to measure the time between two rising edges. A handler reads the clock at each edge, and subtracts:
+How fast does this wheel turn? There is a magnet on it, and a sensor stands beside it. Each time the magnet passes, the sensor makes its wire high for a moment. This happens once per turn. So you only have to measure the time between two rising edges. This time is called the **period**. And the **frequency** says how many periods there are in one second: 1 divided by the period in seconds. Its unit is the hertz (Hz).
+
+The wheel here turns once per millisecond. A handler reads the clock at each edge, and subtracts:
 
 | | First edge | Second edge | Measured |
 |---|---|---|---|
@@ -9,7 +11,7 @@ How fast does this wheel turn? There is a magnet on it, and a sensor beside it. 
 
 The wheel turns completely evenly. And yet, the program sees it jump. The first time, the handler began 2.1 microseconds after the edge. The second time, another interrupt was in the way, and it took 9.6. The clock itself is exact. It is only read too late, and each time by a different amount.
 
-The solution is as simple as it is elegant: do not let the program read the clock at all. Let the timer do it. In the same clock beat in which the edge comes, it copies its count into a register, and there, the number waits until somebody has time.
+There is a simple solution: do not let the program read the clock at all. Let the timer do it. In the same clock beat in which the edge comes, it copies its count into a register, and there, the number waits until somebody has time.
 
 ::: goals
 - Explain why a time from a handler is inexact, and one from the timer is not
@@ -27,7 +29,7 @@ This function of a timer is called **input capture**. A pin is connected to the 
 2. A flag is set.
 3. If it is permitted, there is an interrupt.
 
-The handler may come a little late now. It does not read the clock, but the capture register, and there, the right number is waiting. It only has to be there before the *next* edge comes. Otherwise, the old number is overwritten. Many timers report this with a second flag, *overcapture*.
+The handler may come a little late now. It does not read the clock, but the capture register, and there, the right number is waiting. The handler only has to fetch it before the *next* edge comes. Otherwise, the old number is overwritten. Many timers report this with a second flag, *overcapture*.
 
 ::: mental-model The photo finish
 At a race, one could have somebody stand at the finish with a stopwatch. They see the runner, think, press. Each time, this takes a little longer or shorter. So there is a camera at the finish that is triggered by the runner itself. The photo shows the clock at exactly this moment. The judge can look at it later, after a coffee. The time in it does not change any more.
@@ -92,7 +94,7 @@ int main(void)
     struct capture c = {0};
 
     for (unsigned int i = 0; i < sizeof edges / sizeof edges[0]; i++) {
-        uint16_t captured = (uint16_t)edges[i];         /* so much is left of it */
+        uint16_t captured = (uint16_t)edges[i];         /* the lower 16 bits */
         uint32_t f = 0;
 
         capture_edge(&c, captured);
@@ -114,20 +116,20 @@ captured 44464, period 25000, 40.0 Hz
 
 Look at the fourth line. The count has run over, and 19464 is *smaller* than 60000. But the difference is still right, because `uint16_t` calculates in a circle, just like the timer. The cast to `(uint16_t)` is necessary for this. Without it, C would calculate with `int`, and get -40536.
 
-This only works if there is *at most one* overflow between two edges, or more exactly: if the period is shorter than one complete round. Here, this is 65,536 microseconds, so about 15 Hz. For a slower wheel, choose a larger prescaler, or count the overflows as well (see Deeper).
+This only works if there is *at most one* overflow between two edges, or more exactly: if the period is shorter than one complete round. Here, a round has 65,536 microseconds, so 0.0655 seconds. So the wheel must have at least 1 / 0.0655 = 15.3 Hz. For a slower wheel, choose a larger prescaler, or count the overflows as well (see Deeper).
 
 ### How long is it high?
 
-If one captures both edges, one can calculate more: the **pulse width** from the rising to the falling edge, and from it the **duty cycle**, the share of the time in which the signal is high. Many sensors tell their measurement in exactly this way. And radio receivers for model cars deliver a pulse of 1 to 2 milliseconds for each channel, 50 times per second: 1.5 is the middle.
+One can tell the timer to capture both edges, the rising and the falling ones. (The handler looks at the pin to find out which one it was, or one uses a capture register for each of them.) Then one can calculate more. Take a rising edge at 1000, a falling one at 1250, and the next rising one at 2000. The signal was high for 250. This is the **pulse width**. The period is 1000. So it was high for 25 percent of each period. This share is called the **duty cycle**. Many sensors tell their measurement in exactly this way. And radio receivers for model cars deliver a pulse of 1 to 2 milliseconds for each channel, 50 times per second: 1.5 means that the stick of the remote control is in the middle.
 
 ## Measure the time or count the edges? [Core]
 
 There are two ways to a frequency:
 
 - **Measure the period:** the time between two edges. Good for slow signals.
-- **Count the edges** in a fixed time, for example one second. Good for fast signals. (For this, one can use the signal itself as the clock of a timer. So the timer counts it without any interrupt.)
+- **Count the edges** in a fixed time, for example one second. Good for fast signals. (For this, one connects the signal to a timer in place of the clock. Then each edge moves the counter on by one, without any interrupt.)
 
-How exact is each of them? Both have an uncertainty of one step. With a timer that counts microseconds, and a gate of one second:
+How exact is each of them? Both can be wrong by one. But by one *what*? With the period, it is one microsecond, if the timer counts microseconds. With counting, it is one edge. The program calculates how many percent this is, if one counts for one second:
 
 ```c file=which.c std=gnu17
 #include <stdio.h>
@@ -155,10 +157,10 @@ signal in Hz   error by period   error by counting
       400000         40.0000 %            0.0003 %
 ```
 
-At 2 Hz, counting is useless: in one second, there are two edges, or perhaps three. At 400 kHz, the period is 2.5 steps long, and is measured as 2 or 3. The two ways meet at 1000 Hz. (With other clocks and gates, it is a different place.)
+For the period, 1 of 500,000 microseconds is wrong at 2 Hz, and this is nothing. For counting, 1 of 2 edges is wrong, so 50 percent. At 2 Hz, counting is useless: in one second, there are two edges, or perhaps three. At 400 kHz, the period is 2.5 steps long, and is measured as 2 or 3. At 1000 Hz, both ways are equally good. (With another clock, or another counting time, this point is somewhere else.)
 
 ```quiz
-Q: A flow meter delivers about 5 pulses per second. You want to know the flow exactly, and once per second. What do you do?
+Q: A sensor in a water pipe delivers about 5 pulses per second. You want to know the flow exactly, and once per second. What do you do?
 - [ ] count the pulses in one second :: 5 or 6: this is an error of 20 percent.
 - [x] measure the time between two pulses :: Yes. 200,000 microseconds, with an error of one.
 - [ ] make the timer faster :: With counting, the clock of the timer does not matter.
@@ -170,12 +172,12 @@ why: Slow signals: measure the time. Fast ones: count.
 
 **Why:** when nothing turns, no edge comes. So no new period is calculated, and the last value remains for ever. Nobody has made a mistake in calculating.
 
-**How to avoid it:** note *when* the last edge came. If it is longer ago than, say, half a second, the speed is 0. Every measurement that depends on events from outside needs such a time limit.
+**How to avoid it:** note *when* the last edge came. If it is longer ago than, say, half a second, the speed is 0. For this, use the milliseconds from SysTick, because our timer has gone round several times in half a second. In the handler: `last_edge = ms;`, and when displaying: `if (ms - last_edge > 500)`. Every measurement that depends on events from outside needs such a time limit.
 :::
 
 ## Encoders: how far, and in which direction? [Core]
 
-With one signal, one learns how fast something turns, but not in which direction. An **encoder** has two sensors, A and B, which are a little apart. They see the same pattern, but shifted by a quarter:
+With one signal, one learns how fast something turns, but not in which direction. An **encoder** solves this with two sensors. On the wheel, there is a disc with slots. The two sensors, A and B, look at the same slots, but B is placed a little further on. So B sees every slot a little later than A, by a quarter of a period:
 
 ```timeline alt="Two signals A and B, both high half of the time. B follows A by a quarter of a period."
 unit: steps
@@ -273,43 +275,46 @@ int main(void)
 00: position 2, errors 1
 ```
 
-The nicest property of this method is that it does not need to be debounced. If contact A bounces, the pair goes back and forth between two neighbours: +1, -1, +1. In the end, the position is right. The knobs for volume on many devices are encoders, and they are read in this way.
+Cheap encoders, such as the knobs for volume, have metal contacts in place of light sensors, and these bounce like buttons. But this method does not need to be debounced. If contact A bounces while B is quiet, the pair goes back and forth between two neighbours: +1, -1, +1. In the end, the position is right. 
 
 ### The timer can do this, too
 
-A motor with 1000 steps per revolution and 3000 revolutions per minute delivers 200,000 edges per second. No handler can keep up with this. So many timers have an **encoder mode**: A and B go directly into the timer, and it counts up or down by itself, with exactly the table from above built in hardware. The program only reads the counter now and then.
+Take a motor with 1000 slots in its disc and 3000 turns per minute, so 50 per second. Each slot gives 4 steps. These are 200,000 steps per second. No handler can keep up with this. So many timers have an **encoder mode**: A and B go directly into the timer, and it counts up or down by itself, with exactly the table from above built in hardware. The program only reads the counter now and then.
 
 The counter has 16 bits, and runs over. But if you read it often enough, you know how to deal with this: the difference as a signed number.
 
 ```c
+/* static: uint16_t last; int32_t position; */
+uint16_t now = (uint16_t)TIMER_VALUE;               /* the counter of the timer */
 int16_t moved = (int16_t)(uint16_t)(now - last);    /* forward or backward */
 
-position += moved;                                  /* a large int32_t */
+position += moved;
+last = now;
 ```
 
 This is right as long as the wheel has moved by less than 32,768 steps between two readings. (The conversion of large values into `int16_t` is implementation-defined. GCC wraps around, as wished here.)
 
 ::: fun-fact A wheel for each direction
-The first computer mouse, from Douglas Engelbart's laboratory in the 1960s, was a wooden box with two wheels: one for left and right, one for forward and backward. In the ball mice that later stood on every desk, a rubber ball turned two small rollers. On each of them, there was a disc with slots, and two light barriers slightly apart. This is exactly an encoder with A and B, one for each direction. Whoever used such a mouse also remembers cleaning the rollers.
+The first computer mouse, from Douglas Engelbart's laboratory in the 1960s, was a wooden box with two wheels: one for left and right, one for forward and backward. In the ball mice that later stood on every desk, a rubber ball turned two small rollers. On each of them, there was a disc with slots, and beside it two small lights with light sensors, slightly apart. This is exactly an encoder with A and B, one for each direction. Whoever used such a mouse also remembers cleaning the rollers.
 :::
 
 ::: tip Which way is right?
-If the position counts backwards, simply exchange A and B, in the wiring or in the program. This happens on every second device. So make the direction a setting from the beginning, and do not search for a mistake in your table.
+If the position counts backwards, simply exchange A and B, in the wiring or in the program. This happens with about half of all devices. So make the direction a setting from the beginning, and do not search for a mistake in your table.
 :::
 
 ::: in-firmware Lost steps
-If `errors` is not 0, you ask too rarely, or there is interference on the wires. The position is then wrong, and *remains* wrong, because an encoder only tells changes. That is why machines drive to a fixed point at the start (*homing*): a switch at the end of the way says "here is zero". Many encoders also have a third wire, *index*, which gives one pulse per revolution. With it, one notices errors, and can correct them.
+If `errors` is not 0, your program calls `encoder_update` too rarely, or there are disturbances on the wires. The position is then wrong, and *remains* wrong, because an encoder only tells changes. That is why machines drive to a fixed point at the start (*homing*): a switch at the end of the rail says "here is zero". Many encoders also have a third wire, *index*, which gives one pulse per revolution. Between two of these pulses, the position must have changed by exactly one full turn. If it has not, one knows that steps were lost, and how many.
 :::
 
 ::: wondering
-**Does the chip really copy the count in the same clock beat?** Nearly. The signal first goes through a small circuit that adapts it to the clock of the chip, and this takes two or three beats. But it is the same delay each time. So it disappears in the difference.
+**Does the chip really copy the count in the same clock beat?** Nearly. The signal first goes through a small circuit that adapts it to the clock of the chip, and this takes about two or three beats. But this delay is the same for every edge, except for one beat at most. So nearly all of it disappears in the difference.
 
-**Why not simply one sensor and a second one for the direction?** This is exactly what B is. When A rises, B says the direction. But then, one would use only one edge in four, and bouncing would be counted wrongly.
+**Could one not simply look at B whenever A rises?** Yes, B then says the direction, and many simple programs do so. But they use only one of the four steps, and if A bounces, each bounce counts as a new step. Exercise 3 shows this.
 :::
 
 ## More than one round [Deeper]
 
-For periods longer than a round of the timer, one also counts the overflows. The full time is `overflows * 65536 + captured`. This looks simple, but it has a famous trap. If the edge comes almost at the same time as the overflow, the handler sees *both* flags. Did the edge come before or after it?
+For periods longer than a round of the timer, one also counts the overflows, in the handler of the timer. The full time is `overflows * 65536 + captured`. This looks simple, but it has a famous trap. If the edge comes almost at the same time as the overflow, the handler sees *both* flags. Did the edge come before or after it?
 
 ```c file=extend.c std=gnu17
 #include <stdbool.h>
@@ -341,9 +346,9 @@ int main(void)
 131077
 ```
 
-The captured number itself gives the answer. A large one such as 65,530 belongs to the end of the old round. A small one such as 5 belongs to the beginning of the new one. Without this `if`, a measurement is wrong by 65,536 once in a thousand times, and this is a mistake that one can search for weeks.
+The captured number itself gives the answer. A large one such as 65,530 belongs to the end of the old round. A small one such as 5 belongs to the beginning of the new one. The border `0x8000` is half a round. So this works as long as the handler is less than half a round late. Without this `if`, a measurement is wrong by 65,536 now and then, always when both come together. One can search for such a mistake for weeks.
 
-Other extras of many timers: a **filter** accepts an edge only if the level remains the same for some beats. And in **PWM input mode**, one pin is connected to two capture registers, one for each edge. Then period and pulse width are there without any calculation.
+Other extras of many timers: a **filter** accepts an edge only if the level remains the same for some beats. And in a mode that is often called **PWM input**, one pin is connected to two capture registers, one for each edge. Then period and pulse width are there without any calculation.
 
 ## Exercises [Core]
 
@@ -388,7 +393,7 @@ What would happen if the real period were 300?
 :::
 
 ::: exercise 2 The duty cycle
-Complete `duty`: the share of the high time, in percent, rounded to the nearest whole number. It gets three captured values: rising edge, falling edge, next rising edge. The timer has 16 bits, and may run over in between. If the period is 0, it returns -1.
+Complete `duty`. It gets three captured values: a rising edge, the falling edge after it, and the next rising edge. It returns for how many percent of the period the signal was high, rounded to the nearest whole number. The period is the time from one rising edge to the next. The timer has 16 bits, and may run over in between. If the period is 0, it returns -1.
 
 ```c file=ex2-start.c std=gnu17 starter
 #include <stdint.h>
@@ -542,12 +547,12 @@ The old version looked only at rising edges of A. When A bounced, it counted 4 t
 :::
 
 ::: exercise 4 The speedometer
-A bicycle has a magnet on its wheel, and the circumference of the wheel is 2.10 metres. Write `ex4.c`. Standard input contains one line per second or more often:
+A bicycle has a magnet on its wheel, and the circumference of the wheel is 2.10 metres. Write `ex4.c`. Standard input contains lines of two kinds, at least one every 3 seconds:
 
 - `edge N`: a pulse. N is the content of the capture register, 16 bits. The timer counts 10,000 beats per second.
 - `show N`: somebody looks at the display. N is the present count of the same timer.
 
-At `show`, print the speed: `21.6 km/h`, with one decimal place. If there were fewer than two pulses so far, `0.0 km/h`. If the last pulse came more than 3 seconds ago (30,000 beats), `0.0 km/h` as well, and the next pulse is a first one again. A `show` comes at least every 5 seconds, so the difference is always unambiguous.
+At `show`, print the speed: `21.6 km/h`, with one decimal place. If there were fewer than two pulses so far, `0.0 km/h`. If the last pulse came more than 3 seconds ago (30,000 beats), `0.0 km/h` as well, and the next pulse is a first one again. (The counter goes round after 6.5 seconds. Because at least every 3 seconds something happens, the program always notices in time that a pulse is too old.)
 
 A wrong line, or N above 65,535: `line N: wrong` on stderr and exit status 2. A period of 0 is ignored: the pulse is treated as if it had not come.
 
@@ -639,13 +644,13 @@ Between the two pulses with 63500 and 1464, the counter has run over, and the pe
 :::
 
 ::: challenge 5 A knob with a feeling for speed
-Whoever turns a knob slowly wants to set something exactly. Whoever turns it quickly wants to go far. Write `ex5.c`, a volume control with an encoder. It reads lines `TIME AB` from standard input, for example `1200 10`: the time in milliseconds (rising, from 0 to 1,000,000,000), and the new levels. The first line is the starting position.
+Whoever turns a knob slowly wants to set something exactly. Whoever turns it quickly wants to go far. Write `ex5.c`, a volume control with an encoder. It reads lines `TIME AB` from standard input, for example `1200 10`: the time in milliseconds (rising, from 0 to 1,000,000,000), and the new levels. The first line is the starting position. If it is not `00`, the first movement counts only from the next `00` on.
 
-The knob has a *detent*: it clicks into place every 4 quarter steps, always at `00`. Only a whole click counts. (So go back to `00` from the other side after 4 steps in the same direction, all in all. Turning a little and going back is no click.)
+The knob has a *detent*: it clicks into place every 4 quarter steps, always at `00`. A click is a movement from `00` through 4 steps to the next `00`. Turning a little and then back to the same `00` is no click.
 
-A click changes the volume by 1. If it comes at most 50 milliseconds after the last click *in the same direction*, by 5. The volume is from 0 to 100, and begins at 50. It is limited at both ends.
+A click changes the volume by 1. But if the click before it went in the same direction, and was at most 50 milliseconds ago, it changes it by 5. The volume is from 0 to 100, and begins at 50. It is limited at both ends.
 
-After each click, print `1250 ms: 51`. If a step is lost (both bits at once), print `1300 ms: lost`, and the present movement begins anew at the next `00`. At the end: `volume N, lost M`. A wrong line: `line N: wrong` on stderr and exit status 2.
+After each click, print `1250 ms: 51`. If a step is lost (both bits at once), print `1300 ms: lost`, and the present movement begins anew at the next `00`. At the end: `volume N, lost M`. A line with a wrong form, with a time that is smaller than the one before, or with other characters than 0 and 1 for AB: `line N: wrong` on stderr and exit status 2.
 
 ::: hint
 Count the quarter steps since the last `00`. When you arrive at `00`, 4 is a click to the right, -4 one to the left, and everything else nothing. Then set it to 0.

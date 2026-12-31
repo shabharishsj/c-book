@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-03 to 17-99 one after the other** (17-03 and 17-04 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
+**Write 17-08 to 17-99 one after the other** (17-05 to 17-07 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-04, the mouse of Douglas Engelbart with two wheels, ball mice: general knowledge. Everything else tried out on the PC.
+- 17-03, the clock of the IBM PC, 14.31818 MHz / 12 / 65536 = 18.2: general knowledge. Dual timer, timer 0 and NVIC of the board: tried out in QEMU.
 - 17-02, Jack Ganssle and 18 switches, up to 157 ms when released (seen in a search): ganssle.com/debouncing.htm. Everything else tried out on the PC and in QEMU.
 - 17-01, Nick Holonyak, the visible red LED, 1962, "the magic one": general knowledge. The driver and the fake: tried out on the PC and compiled for Arm.
 - 16-99, Voyager 1, November 2023 to April 2024 (seen in a search): science.nasa.gov/blogs/voyager/2024/04/04/engineers-pinpoint-cause-of-voyager-1-issue-are-working-on-solution, blogs.nasa.gov/voyager/2024/04, spectrum.ieee.org/voyager-1. Distance and time of travel: general knowledge.
@@ -354,6 +356,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 17-04: input capture and encoder mode are not in QEMU for our board, so everything is simulated on the PC.
 - 16-99: thermostat 11 ran only in QEMU, never on a real board. Characters that arrive faster than one per millisecond would be lost there; the chapter says so.
 - 16-13: the race before `wfi`, tail-chaining and jitter are only described.
 - 16-12: the commands for OpenOCD and st-flash were not run (no board). GDB's `load` was tried with QEMU.
@@ -608,6 +611,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | border to the hardware | (a rule, not an analogy) | - | 16-99 |
 | GPIO port | a team of 16 workers with a list on the wall, in a dark room | a worker would complain about the dark, a port says nothing | 17-01 |
 | debouncing | the cautious receptionist who notes who is in the building | a receptionist recognises the person | 17-02 |
+| timer | a water wheel with a gear and a bucket that tips over | a stream changes its speed, a quartz hardly does | 17-03 |
+| input capture | the photo at the finish of a race | the camera takes many photos, the timer has one place | 17-04 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -815,6 +820,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-99 | thermostat 11: board.h with chip.c, sim.c and a test board, app.c, print.c (`%T`), kept settings in `.noinit`, reset by software (`0xE000ED0C`), `__assert_func`, soft `double` (`__aeabi_d...`), `nm -S` |
 | 17-01 | GPIO, port (A, B), MODE, PULL, IN, OUT, SET, CLEAR, driver, gpio.h, reg.h (`reg_write`, `reg_read`), fake (fake.h, fake.c, `fake_level`, `fake_was`), pin names in one file, scanning a keypad, [Deeper] bit-banging, slew rate, lock |
 | 17-02 | bouncing, falling and rising edge, debouncing, button.h (`button_update`, `BUTTON_PRESSED`, `BUTTON_RELEASED`), event against state, long press, capacitor, [Deeper] vertical counters |
+| 17-03 | timer, prescaler, reload value, round, flag, timer.h (`timer_calculate`, `timer_start`, `timer_done`), NVIC, `ISER`, startup.c with 32 more places, stopwatch, preload, [Deeper] chaining timers, spreading the remainder |
+| 17-04 | period, frequency, hertz, input capture, capture register, overcapture, pulse width, duty cycle (short), measuring the time against counting, encoder, quadrature, A and B, lost step, homing, index, [Deeper] counting overflows, filter |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1019,6 +1026,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-99 | a library that only calculates runs everywhere; one header is the border to the device | a program for a chip can only be tested on the chip | true story: Voyager 1 and the lost memory chip |
 | 17-01 | clock, level, mode; all accesses through two functions, and the PC can play the chip | a test on the PC is worth nothing without the chip | broken lines: the lamp that stays dark |
 | 17-02 | believe a new level only after 20 ms of quiet; once needs an event, as long as needs a state | an interrupt is best for a button | true story with numbers: the red button |
+| 17-03 | clock / prescaler / (reload + 1); smallest prescaler that fits; the handler deletes the flag first | an interrupt needs only one permission | true story: 18.2 ticks per second |
+| 17-04 | the timer notes the time itself; differences in the width of the timer; no edge means no new value | an encoder must be debounced | numbers: 1007.5 in place of 1000 |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1304,8 +1313,8 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 17: Embedded peripherals
 - 17-01-gpio | GPIO | reviewed
 - 17-02-button-debounce | Button debounce | reviewed
-- 17-03-timers | Timers | todo
-- 17-04-input-capture-and-encoders | Input capture and encoders | todo
+- 17-03-timers | Timers | reviewed
+- 17-04-input-capture-and-encoders | Input capture and encoders | reviewed
 - 17-05-pwm | PWM | todo
 - 17-06-real-time-clock | Real-time clock | todo
 - 17-07-adc-and-dac | ADC and DAC | todo

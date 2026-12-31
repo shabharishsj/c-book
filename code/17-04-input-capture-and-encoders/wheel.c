@@ -8,7 +8,7 @@ int main(void)
     struct capture c = {0};
 
     for (unsigned int i = 0; i < sizeof edges / sizeof edges[0]; i++) {
-        uint16_t captured = (uint16_t)edges[i];         /* so much is left of it */
+        uint16_t captured = (uint16_t)edges[i];         /* the lower 16 bits */
         uint32_t f = 0;
 
         capture_edge(&c, captured);

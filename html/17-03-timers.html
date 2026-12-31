@@ -23,12 +23,11 @@
 <main id="main">
 <div class="opening"><p class="chapter-id">Chapter 17-03</p>
 <h1>Timers</h1><span class="huge" aria-hidden="true">17</span></div>
-<p>In 1981, the clock of the first IBM PC ticked 18.2 times per second. Not 10 times, not 100 times, but 18.2. Programs that wanted to wait for a second waited for 18 ticks, and were a little wrong each time. How does somebody get the idea of building such a clock?</p>
-<p>Nobody wanted this number. It is the result of a calculation with three steps, and each step alone was sensible:</p>
+<p>In 1981, the clock of the first IBM PC ticked 18.2 times per second. Not 10 times, not 100 times, but 18.2. Programs that wanted to wait for a second waited for 18 ticks, and this was a little too short each time. Did anybody want such a strange clock? No. The number is the result of a calculation with three steps, and each step alone was sensible:</p>
 <ol>
 <li>The computer contained a crystal with 14.31818 MHz, because colour televisions in America needed a signal derived from it, and one could buy such crystals cheaply.</li>
-<li>The timer chip got a twelfth of this: 1,193,182 beats per second.</li>
-<li>The timer could count to at most 65,536 before it began again. It was set to count as far as possible, so that the processor was interrupted as rarely as possible.</li>
+<li>This was too fast for the timer chip. So a divider passed on only every twelfth beat: 1,193,182 per second.</li>
+<li>The timer had 16 bits, so it could count at most 65,536 beats before it began again. It was set to count as far as possible, because every tick interrupted the processor and cost a little time.</li>
 </ol>
 <p>1,193,182 divided by 65,536 is 18.2.</p>
 <p>Every timer in every chip works in this way until today: a clock, a divider, and a counter with a limit. After this chapter, you can do this calculation in both directions. And you know how to choose the numbers so that 100 comes out, and not 18.2.</p>
@@ -57,10 +56,12 @@
 </section>
 
 <h3 id="the-calculation">The calculation</h3>
-<p>The time for one round is:</p>
-<p><code>round = prescaler x (reload + 1) / clock</code></p>
+<p>A <strong>round</strong> is the way from the reload value down to 0. The time for one round, in seconds, is:</p>
+<p><code>time = prescaler x (reload + 1) / clock</code></p>
+<p>And the other way round, how many rounds there are per second:</p>
+<p><code>rounds per second = clock / prescaler / (reload + 1)</code></p>
 <p>Why <code class="whole">+ 1</code>? The counter shows the reload value itself, and also the 0. With 4, it goes through 4, 3, 2, 1, 0. These are five beats.</p>
-<p>An example: 100 interrupts per second at 25 MHz. One round is 250,000 beats. This does not fit into 16 bits (at most 65,536). So take a prescaler of 16: 250,000 / 16 = 15,625. This fits, and there is no remainder. So <code class="whole">reload = 15,624</code>.</p>
+<p>An example: 100 interrupts per second at 25 MHz. One round is 25,000,000 / 100 = 250,000 beats of the clock. This does not fit into 16 bits (at most 65,536). So take a prescaler of 16: 250,000 / 16 = 15,625. This fits, and there is no remainder. So <code class="whole">reload = 15,624</code>.</p>
 <p>With a prescaler of 256, it would be 976.56. So one must round to 977, and gets 99.96 interrupts per second. This means: <strong>take the smallest prescaler with which the number still fits.</strong> The larger the number in the counter, the smaller the error from rounding.</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">choose.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
@@ -89,7 +90,7 @@ prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div
 <thead>
 <tr>
   <th>Register</th>
-  <th>Place</th>
+  <th>Offset</th>
   <th>Meaning</th>
 </tr>
 </thead>
@@ -114,6 +115,11 @@ prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div
   <td><code class="whole">0x0C</code></td>
   <td>writing anything deletes the flag</td>
 </tr>
+<tr>
+  <td><code class="whole">RAW</code></td>
+  <td><code class="whole">0x10</code></td>
+  <td>bit 0: the flag (read only)</td>
+</tr>
 </tbody>
 </table>
 <p>And the bits in <code class="whole">CONTROL</code>:</p>
@@ -131,7 +137,7 @@ prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div
 </tr>
 <tr>
   <td>3, 2</td>
-  <td>prescaler: 0 is 1, 1 is 16, 2 is 256</td>
+  <td>prescaler: 0 divides by 1, 1 by 16, 2 by 256 (3 is not allowed)</td>
 </tr>
 <tr>
   <td>5</td>
@@ -149,8 +155,8 @@ prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div
 </table>
 
 <h3 id="one-more-switch-the-nvic">One more switch: the NVIC</h3>
-<p>With SysTick, one bit was enough to permit the interrupt. It belongs to the core. All other peripherals report to the <strong>NVIC</strong> (<em>nested vectored interrupt controller</em>), and it only passes on what you have permitted there. Each peripheral has a number, which is in the manual of the chip. The dual timer is number 10. In the register <code class="whole">ISER</code> (<code class="whole">0xE000E100</code>), there is one bit for each number from 0 to 31. Writing a 1 permits this interrupt, and a 0 changes nothing.</p>
-<p>The place in the vector table is this number plus 16, because the first 16 places belong to the core. So our function <code class="whole">dualtimer</code> is in place 26. (The startup file has names for these places from this chapter on.) How the NVIC decides between several interrupts follows in Part 18.</p>
+<p>With SysTick, one bit was enough to permit the interrupt. It belongs to the core. All other peripherals report to the <strong>NVIC</strong>, the interrupt controller of the Cortex-M, and it only passes on what you have permitted there. Each peripheral has a number, which is in the manual of the chip. The dual timer is number 10. In its register <code class="whole">ISER</code> (<em>interrupt set enable</em>, <code class="whole">0xE000E100</code>), there is one bit for each number from 0 to 31. Writing a 1 permits this interrupt, and a 0 changes nothing.</p>
+<p>The place in the vector table is this number plus 16, because the first 16 places belong to the core. So our function <code class="whole">dualtimer</code> is in place 26. (For this chapter, I have made the table in <code class="whole">startup.c</code> longer, with the names for the timers and the first serial port. If you use your own file, add <code>[16 + 10] = {.function = dualtimer}</code>, and a weak name for it, as with <code class="whole">systick</code>.) How the NVIC decides between several interrupts follows in Part 18.</p>
 <p>So for an interrupt to arrive, it must be permitted at <em>two</em> places: in the peripheral (bit 5), and in the NVIC.</p>
 
 <h3 id="the-driver">The driver</h3>
@@ -271,7 +277,7 @@ prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div
 </span><span class="ln" data-n="36">    DUALTIMER-&gt;clear = <span class="t-num">1</span>;
 </span><span class="ln" data-n="37">}
 </span></code></pre></figure>
-<p>Now we compare it with SysTick. Both begin at the same time. After one second by SysTick, the timer must have come 100 times:</p>
+<p>Now we compare it with SysTick, which counts milliseconds. We let the timer run at three speeds, and count how many times it comes within one second of SysTick:</p>
 
 <figure class="code"><figcaption><span class="file">compare.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
@@ -326,7 +332,7 @@ wished 50
 counted 50
 wished 1000
 counted 1000</samp></pre></figure>
-<p>(Such a comparison can be wrong by one, depending on which of the two comes first at the end.)</p>
+<p>(<code class="whole">&lt;= 1000</code> waits for one more tick, because the first one can come at once. So the measured time is a little over a second, and with a fast timer, the count could be wrong by one in such a comparison.)</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The flag that nobody deletes</span></p><p><strong>What you see:</strong> after the first interrupt, the main program stands still. The debugger shows that the handler is called again and again without a pause.</p>
 <p><strong>Why:</strong> the flag in the timer is still set. As long as it is, the timer says &quot;interrupt, please&quot;. So the handler ends, and is called again at once. SysTick was an exception: there, nothing has to be deleted.</p>
@@ -334,12 +340,12 @@ counted 1000</samp></pre></figure>
 </section>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Everything set, but nothing comes</span></p><p><strong>What you see:</strong> the timer runs, <code class="whole">VALUE</code> changes, but the handler is never called.</p>
-<p><strong>Why:</strong> one of the switches is missing. Go through them in this order: is the flag set (then the timer itself works)? Is the interrupt permitted in the timer? In the NVIC, with the right number? Does the function have exactly the name from the vector table? Has somebody locked all interrupts with <code class="whole">cpsid i</code>?</p>
+<p><strong>Why:</strong> one of the switches is missing. Go through them in this order: is bit 0 in <code class="whole">RAW</code> set (then the timer itself works)? Is the interrupt permitted in the timer? In the NVIC, with the right number? Does the function have exactly the name from the vector table? Has somebody locked all interrupts with <code class="whole">cpsid i</code>?</p>
 <p><strong>How to avoid it:</strong> put all switches into <em>one</em> function, as in <code class="whole">timer_start</code>.</p>
 </section>
 
 <h2 id="a-stopwatch">A stopwatch</h2>
-<p>A timer can also run without any interrupt, only so that one can look at it. This is how you find out how long a piece of code takes. The board has another simple timer at <code class="whole">0x40000000</code>, which counts down with the full clock and 32 bits:</p>
+<p>A timer can also run without any interrupt, only so that one can look at it. This is how you find out how long a piece of code takes. The board has another, simpler timer at <code class="whole">0x40000000</code>. It has 32 bits and no prescaler. <code class="whole">RELOAD</code> is where it begins again, <code class="whole">VALUE</code> is the present count, which one may also write, and bit 0 in <code class="whole">CONTROL</code> switches it on:</p>
 
 <figure class="code"><figcaption><span class="file">stopwatch.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
 </span><span class="ln" data-n="2"> 
@@ -392,7 +398,7 @@ counted 1000</samp></pre></figure>
 <kbd>$ board -kernel stopwatch.elf</kbd>
 ten times the work, ten times the time</samp></pre></figure>
 <p>(We print only the comparison. QEMU does not imitate how many cycles a real Cortex-M3 needs for each instruction. So a number from it would tell you nothing about a real chip.)</p>
-<p><code class="whole">now() - start</code> is right even if the counter has run over in between, as with the milliseconds in <a href="16-13-interrupt-basics.html">Interrupt basics</a>. At 25 MHz, this happens every 172 seconds.</p>
+<p><code class="whole">now() - start</code> is right even if the counter has run over in between, as with the milliseconds in <a href="16-13-interrupt-basics.html">Interrupt basics</a>. At 25 MHz, this happens every 172 seconds. For microseconds, divide the difference by 25, because so many beats pass in one microsecond.</p>
 
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Which timer for what?</span></p><p>Use SysTick for the general beat of the program, and count milliseconds in it. Take a peripheral timer if you need something exact, fast or special: sampling a signal 8000 times per second, creating a pulse, or measuring a time between two edges. Write a list in your project of who uses which timer. Two modules that both change timer 2 are a mistake that one searches for a long time.</p>
 </section>
@@ -401,11 +407,11 @@ ten times the work, ten times the time</samp></pre></figure>
 </section>
 
 <section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why do timers have a prescaler, if one could simply count further?</strong> Each additional bit in the counter costs transistors and current. In a chip with 14 timers, 16 bits each are much cheaper than 32. And a slower counter also needs less current.</p>
-<p><strong>What happens if I change the reload value while the timer is running?</strong> With many timers, a new value counts only from the next round on (<em>preload</em>). With others, it counts at once. If the counter has already passed it, it runs once through its complete range. Look into the manual, or switch the timer off first.</p>
+<p><strong>What happens if I change the reload value while the timer is running?</strong> With many timers, a new value counts only from the next round on (<em>preload</em>). With others, it counts at once. Take a timer that counts <em>up</em> to the reload value, and is at 800 when you change it from 1000 to 500. It has already passed 500, so it runs once through its complete range. Look into the manual, or switch the timer off first.</p>
 </section>
 
 <details class="tier tier-deeper"><summary><h2 id="long-times-and-exact-times">Long times and exact times</h2><span class="tag">Deeper</span></summary><p><strong>Longer than a round can be.</strong> At 25 MHz with a prescaler of 256, a 16-bit timer reaches at most 0.67 seconds. For one minute, let it come twice per second, and count to 120 in the handler. Or, if the chip can do it, <em>chain</em> two timers: the second one counts how many times the first one has run over.</p>
-<p><strong>No remainder.</strong> If the numbers do not fit, one can spread the error. For 3 rounds per 10 beats, one takes 3, 3, 4, and begins again. On average, it is right exactly. In a handler, this is a small sum:</p>
+<p><strong>When the numbers do not fit,</strong> one can spread the error. For 3 rounds per 10 beats, one takes 3, 3, 4, and begins again. On average, it is right exactly. For this, the handler writes a new reload value for each round, with preload, so that it takes effect at the beginning of the next one. This is the calculation:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">spread.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"> 
@@ -504,10 +510,10 @@ ten times the work, ten times the time</samp></pre></figure>
 </span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="41">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
-<details class="hint"><summary>Hint</summary><p>All in all, a round has <code>beats = clock / per_second</code> beats. The prescaler must be at least <code class="whole">beats / 65536</code>, rounded up.</p>
+<details class="hint"><summary>Hint</summary><p>All in all, a round has <code>beats = clock / per_second</code> beats. If this is 0, it is impossible. The prescaler must be at least <code class="whole">beats / 65536</code>, rounded up.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>Rounded up: <code class="whole">(beats + 65535) / 65536</code>. Rounded to the nearest: <code>(clock / prescaler + per_second / 2) / per_second</code>.</p>
+<details class="hint"><summary>Hint</summary><p>Rounded up: <code class="whole">(beats + 65535) / 65536</code>. Rounded to the nearest: <code>(clock / prescaler + per_second / 2) / per_second</code>. By rounding up, this can become 65,537. Then take 65,536.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
@@ -586,7 +592,7 @@ ten times the work, ten times the time</samp></pre></figure>
 </span><span class="ln" data-n="7">    <span class="t-key">long</span> counter = RELOAD;
 </span><span class="ln" data-n="8">    <span class="t-key">long</span> ticks = <span class="t-num">0</span>;
 </span><span class="ln" data-n="9"> 
-</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600L</span> * CLOCK / PRESCALER; beat++) {
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> <span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600LL</span> * CLOCK / PRESCALER; beat++) {
 </span><span class="ln" data-n="11">        <span class="t-key">if</span> (counter == <span class="t-num">0</span>) {
 </span><span class="ln" data-n="12">            counter = RELOAD;
 </span><span class="ln" data-n="13">            ticks++;                            <span class="t-com">/* the handler */</span>
@@ -610,7 +616,7 @@ ten times the work, ten times the time</samp></pre></figure>
 </span><span class="ln" data-n="7">    <span class="t-key">long</span> counter = RELOAD;
 </span><span class="ln" data-n="8">    <span class="t-key">long</span> ticks = <span class="t-num">0</span>;
 </span><span class="ln" data-n="9"> 
-</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600L</span> * CLOCK / PRESCALER; beat++) {
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> <span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600LL</span> * CLOCK / PRESCALER; beat++) {
 </span><span class="ln" data-n="11">        <span class="t-key">if</span> (counter == <span class="t-num">0</span>) {
 </span><span class="ln" data-n="12">            counter = RELOAD;
 </span><span class="ln" data-n="13">            ticks++;                            <span class="t-com">/* the handler */</span>
@@ -625,8 +631,8 @@ ten times the work, ten times the time</samp></pre></figure>
 <p>With 1000, a round has 1001 beats. This is an error of only one thousandth. But in an hour, it is nearly 4 seconds, and in a day, a minute and a half. So calculate the constant out of the wish, and write the <code class="whole">- 1</code> visibly behind it.</p>
 </details><p>Save your program as <code>my-work/17-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Which frequency is best?</span></h3><p>A musical box is to play notes. The timer must run over 2 times per vibration (once to switch the loudspeaker on, once to switch it off). Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 CLOCK</code> reads one line for each note from standard input: <code class="whole">NAME HZ</code>, for example <code class="whole">A 440.00</code>. For each one, it prints the setting (any prescaler from 1 to 65,536, as small as possible, and a reload value with 16 bits), the frequency that really comes out, and the error in <em>cent</em>. A cent is the hundredth part of a semitone: <code>1200 * log2(real / wished)</code>.</p>
-<p>The form: <code>A: prescaler 1, reload 18181, 439.99 Hz, -0.0 cent</code>. If it is impossible: <code class="whole">A: impossible</code>. At the end: <code class="whole">worst 0.1 cent</code>, the largest error without its sign (0.0 if there was none).</p>
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Which frequency is best?</span></h3><p>A musical box is to play notes. The note A has 440 vibrations per second (Hz). The timer must run over 2 times for each vibration (once to switch the loudspeaker on, once to switch it off). Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 CLOCK</code> reads one line for each note from standard input: <code class="whole">NAME HZ</code>, for example <code class="whole">A 440.00</code>. For each one, it prints the setting (any prescaler from 1 to 65,536, as small as possible, and a reload value with 16 bits), the frequency that really comes out, and the error in <em>cent</em>. A cent is a very small step in music, the hundredth part of the distance between two neighbouring keys of a piano: <code>1200 * log2(real / wished)</code>.</p>
+<p>The form, here for a clock of 16 MHz: <code>A: prescaler 1, reload 18181, 440.00 Hz, -0.0 cent</code>. If it is impossible: <code class="whole">A: impossible</code>. At the end: <code class="whole">worst 0.1 cent</code>, the largest error without its sign (0.0 if there was none).</p>
 <p>CLOCK is from 1000 to 200,000,000, HZ from 1 to 100,000, NAME has at most 7 characters. Wrong use: <code class="whole">Usage: ex4 CLOCK</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2. &quot;Impossible&quot; means that the timer would have to be faster than its clock (fewer than 1 beat for each round after rounding).</p>
 
 <details class="hint"><summary>Hint</summary><p>Calculate with <code class="whole">double</code>. <code class="whole">beats = CLOCK / (2 * HZ)</code>, then the prescaler, then <code class="whole">round(beats / prescaler)</code>. <code class="whole">log2</code> and <code class="whole">round</code> are in <code class="whole">math.h</code>, so link with <code class="whole">-lm</code>.</p>
@@ -693,16 +699,16 @@ worst 221.3 cent</samp></pre></figure><figure class="term"><figcaption>Output <s
 <section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A timer made of registers</span></h3><p>Write <code class="whole">ex5.c</code>, a simulation of our dual timer. Standard input contains one command per line:</p>
 <ul>
 <li><code class="whole">load N</code>: writes the reload value (0 to 65,535). The counter begins anew from there.</li>
-<li><code class="whole">control N</code>: a hexadecimal number with the bits from the table in this chapter. The prescaler begins at 0 again. Bit 1 (32 bits) is ignored.</li>
+<li><code class="whole">control N</code>: a hexadecimal number (without <code class="whole">0x</code>) with the bits from the table in this chapter. The prescaler begins a new group of 1, 16 or 256 beats. Bit 1 (32 bits) is ignored.</li>
 <li><code class="whole">clear</code>: deletes the flag.</li>
 <li><code class="whole">beats N</code>: lets N beats of the clock pass (0 to 1,000,000,000).</li>
 <li><code class="whole">show</code>: prints <code>value 5, flag 1, interrupts 2</code>.</li>
 </ul>
-<p>The rules: if the timer is on, it counts down by one after each 1, 16 or 256 beats. If it is at 0 at such a moment, it takes the reload value again instead (if bit 6 is set), and sets the flag. If bit 6 is not set, it goes on from 65,535. <code class="whole">interrupts</code> counts how many times the flag has changed from 0 to 1 while bit 5 was set. Bits 3 and 2 with the value 3 count as 256.</p>
+<p>The rules: if the timer is on, it counts down by one after each 1, 16 or 256 beats. If it is at 0 at such a moment, it takes the reload value again instead (if bit 6 is set), and sets the flag. If bit 6 is not set, it goes on from 65,535, and sets the flag as well. <code class="whole">interrupts</code> counts how many times the flag has changed from 0 to 1 while bit 5 was set. Bits 3 and 2 with the value 3 count as 256.</p>
 <p>At the beginning, everything is 0, but the counter is at 65,535. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
 <p>A billion beats one by one takes a few seconds. Can you do it without a loop over every beat?</p>
 
-<details class="hint"><summary>Hint</summary><p>How many steps does the counter make in N beats? <code class="whole">(phase + N) / prescaler</code>, and the new phase is the remainder.</p>
+<details class="hint"><summary>Hint</summary><p>How many steps does the counter make in N beats? The prescaler has already collected some beats for its present group. If these are <code class="whole">collected</code>, the counter makes <code>(collected + N) / prescaler</code> steps, and the remainder is the new <code class="whole">collected</code>.</p>
 </details>
 
 <details class="hint"><summary>Hint</summary><p>As long as <code class="whole">steps &gt; value</code>, a round comes to its end. That is a loop over the <em>rounds</em>, and not over the beats. With a reload value of 0, there are still a billion of them. There, division helps: only the first round can change the flag from 0 to 1.</p>
@@ -807,8 +813,8 @@ line 1: wrong</samp></pre></figure></div></div></div>
 <label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It saves current</span><span class="fb" hidden>It is the other way round: a slower counter needs less.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>Otherwise, the counter overflows</span><span class="fb" hidden>A larger prescaler makes the numbers smaller.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>Then the counter has more steps, and the error from rounding is smaller</span><span class="fb" hidden>Yes. 15,625 without a remainder, instead of 976.56.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Dividing roughly first throws away exactness that the counter cannot bring back.</p></details></fieldset>
 <fieldset class="activity quiz"><legend>Quick question</legend><p>The handler of a timer is called again and again, and <code class="whole">main</code> stands still. What is missing?</p>
 <label class="opt" data-ok="1"><input type="radio" name="q3"> <span>deleting the flag in the timer</span><span class="fb" hidden>Yes. As long as it is set, it asks for an interrupt.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">volatile</code> at the counter variable</span><span class="fb" hidden>Then <code class="whole">main</code> would run, but read an old number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>permitting it in the NVIC</span><span class="fb" hidden>Then the handler would never be called.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First line of each handler: delete the flag.</p></details></fieldset>
-<fieldset class="activity quiz"><legend>Quick question</legend><p>At how many places must the interrupt of a peripheral be permitted?</p>
-<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>at one, in the peripheral</span><span class="fb" hidden>This was enough for SysTick, because it belongs to the core.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>in the peripheral and in the NVIC, and it must not be locked by <code class="whole">cpsid i</code></span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>in the vector table only</span><span class="fb" hidden>There, the address of the function is, but no permission.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If one switch is missing, nothing comes, without any message.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What must be permitted so that the interrupt of a peripheral reaches the core?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>only the bit in the peripheral</span><span class="fb" hidden>This was enough for SysTick, because it belongs to the core.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>the bit in the peripheral and the one in the NVIC, and interrupts must not be locked by <code class="whole">cpsid i</code></span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>only the place in the vector table</span><span class="fb" hidden>There, the address of the function is, but no permission.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If one switch is missing, nothing comes, without any message.</p></details></fieldset>
 <fieldset class="activity quiz"><legend>Quick question</legend><p>You want an interrupt once per minute, but the timer reaches at most 0.67 seconds. What do you do?</p>
 <label class="opt" data-ok="0"><input type="radio" name="q5"> <span>use a larger reload value</span><span class="fb" hidden>It has only 16 bits.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>lower the clock of the whole chip</span><span class="fb" hidden>Then everything else becomes slower.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>let it come twice per second, and count to 120 in the handler</span><span class="fb" hidden>Yes. This costs nearly nothing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Or chain two timers, if the chip can do it.</p></details></fieldset>
 
@@ -817,7 +823,7 @@ line 1: wrong</samp></pre></figure></div></div></div>
 <li><code>rounds per second = clock / prescaler / (reload + 1)</code>. Do not forget the <code class="whole">+ 1</code>.</li>
 <li>Take the smallest prescaler with which the number still fits.</li>
 <li>Interrupts of peripherals need two permissions: in the peripheral and in the NVIC. And the handler deletes the flag first.</li>
-<li>A free-running timer is a stopwatch: <code class="whole">now() - start</code>.</li>
+<li>A timer that runs without interrupts is a stopwatch: <code class="whole">now() - start</code>.</li>
 </ul>
 <table>
 <thead>
@@ -832,7 +838,7 @@ line 1: wrong</samp></pre></figure></div></div></div>
   <td>clock of the timer</td>
 </tr>
 <tr>
-  <td>slightly wrong, 1 in 1000</td>
+  <td>slightly wrong</td>
   <td>the forgotten <code class="whole">- 1</code></td>
 </tr>
 <tr>

@@ -7,7 +7,7 @@ int main(void)
     long counter = RELOAD;
     long ticks = 0;
 
-    for (long beat = 0; beat < 3600L * CLOCK / PRESCALER; beat++) {
+    for (long long beat = 0; beat < 3600LL * CLOCK / PRESCALER; beat++) {
         if (counter == 0) {
             counter = RELOAD;
             ticks++;                            /* the handler */

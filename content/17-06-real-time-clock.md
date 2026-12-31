@@ -47,6 +47,11 @@ int main(void)
 
 Halving is the simplest thing that a digital circuit can do: a single flip-flop is enough for it. So 15 flip-flops in a row make a beat of exactly one per second out of the quartz. (The Astron, with 8192, needed 13.) Lower frequencies need a larger quartz, and higher ones more current. In between, 32,768 has become the standard.
 
+```layers alt="The main supply feeds the core, the memory and the peripherals. The button cell at VBAT feeds only the quartz, the clock and the backup registers."
+**Main supply** | core | RAM | peripherals | off when the device is off
+**Button cell at `VBAT`** | quartz | clock | backup registers | always on
+```
+
 ::: mental-model The night watchman
 In the evening, everybody in the factory goes home, and the lights go out. Only one person remains: the night watchman, with a small lamp and a clock. They do nothing all night except look after the clock. In the morning, when the others come back, nobody has to guess how late it is. They ask the watchman.
 
