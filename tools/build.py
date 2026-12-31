@@ -7,6 +7,7 @@
 
 Needs the Markdown library mistune in tools/.venv (see ui-kit/KIT.md).
 """
+import base64
 import json
 import random
 import re
@@ -450,6 +451,17 @@ def number_of(slug):
     return "★" if number == "99" else number
 
 
+def style_with_fonts():
+    """style.css with the fonts inside. The browser waits for the style sheet, so
+    the first text on the screen already has the right font."""
+    def inline(match):
+        data = base64.b64encode((lib.KIT / match[1]).read_bytes()).decode("ascii")
+        return f'url("data:font/woff2;base64,{data}")'
+
+    css = (lib.KIT / "style.css").read_text(encoding="utf-8")
+    return re.sub(r'url\("(fonts/[^"]+\.woff2)"\)', inline, css)
+
+
 def build_site(source, target):
     book = Book(source)
     template = (lib.KIT / "page.html").read_text(encoding="utf-8")
@@ -509,8 +521,8 @@ def build_site(source, target):
         (target / name).write_text(text, encoding="utf-8", newline="\n")
     (target / "book.js").write_text("window.BOOK = " + json.dumps(data, ensure_ascii=False)
                                     + ";\n", encoding="utf-8", newline="\n")
-    for name in ("style.css", "script.js"):
-        shutil.copyfile(lib.KIT / name, target / name)
+    shutil.copyfile(lib.KIT / "script.js", target / "script.js")
+    (target / "style.css").write_text(style_with_fonts(), encoding="utf-8")
     shutil.copytree(lib.KIT / "fonts", target / "fonts", dirs_exist_ok=True)
     print(f"OK built {len(order)} chapter pages and index.html in "
           f"{target.relative_to(lib.ROOT)}/")
