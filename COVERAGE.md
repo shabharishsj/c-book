@@ -762,8 +762,8 @@ Before finishing a chapter, check its text against its lines here and update the
 17-04 | reviewed | encoder mode
 17-05 | reviewed | PWM
 17-05 | reviewed | duty cycle and resolution
-17-06 | todo | RTC
-17-06 | todo | keeping time without power
+17-06 | reviewed | RTC
+17-06 | reviewed | keeping time without power
 17-07 | todo | ADC
 17-07 | todo | DAC
 17-07 | todo | resolution, sampling and noise

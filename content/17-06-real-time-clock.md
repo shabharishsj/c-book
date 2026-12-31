@@ -1,10 +1,10 @@
 # Real-time clock
 
-On 25 December 1969, a wristwatch went on sale in Tokyo that cost as much as a car: 450,000 yen. Its maker, Seiko, called it the *Quartz Astron*. There was no spring in it that had to be wound up, and no balance wheel. Instead, a tiny piece of quartz vibrated in it, 8192 times per second, driven by a battery.
+On 25 December 1969, a wristwatch went on sale in Tokyo that cost as much as a car: 450,000 yen. Its maker, Seiko, called it the *Quartz Astron*. There was no spring in it that had to be wound up. Instead, a battery made a tiny piece of quartz (a crystal) vibrate 8192 times per second. An electronic circuit counted the vibrations, and moved the second hand on after each 8192 of them.
 
 A good mechanical watch was wrong by several seconds each day at that time. This one was wrong by at most five seconds in a *month*. So the most exact watch that one could wear was suddenly one that was full of electronics.
 
-Today, a quartz of this kind costs a few cents, and it is in nearly every device that has to know what time it is. Usually, it vibrates 32,768 times per second. Why this strange number? This chapter answers it, and also this one: how does a device know after a power failure how late it is, although it was switched off?
+Today, a quartz of this kind costs a few cents, and it is in nearly every device that has to know what time it is. Usually, it vibrates 32,768 times per second. Why this strange number? This chapter answers it, and also this one: how does a device know after a power failure what time it is, although it was switched off?
 
 ::: goals
 - Explain how a clock can go on running while the device is off
@@ -18,9 +18,9 @@ Today, a quartz of this kind costs a few cents, and it is in nearly every device
 
 The milliseconds from SysTick begin at 0 after every start. For "it is 7:30, switch on the heating", this is useless. For this, many chips have a **real-time clock** (**RTC**). It is a small, independent part of the chip, with three peculiarities:
 
-- **Its own supply.** An additional pin, often called `VBAT`, is connected to a button cell or a large capacitor. If the main supply fails, only the clock and a few registers go on living from it.
+- **Its own supply.** An additional pin, often called `VBAT`, is connected to a button cell (a small round battery). If the main supply fails, only the clock and a few registers go on living from it.
 - **Its own crystal,** with 32,768 Hz. It needs very little current. The RTC of a typical chip takes about one *millionth* of an ampere. So a button cell lasts for years.
-- **Protection against writing.** So that a program running wild does not set the clock, one must first write a certain key into a register.
+- **Protection against writing.** So that a crashed program does not change the clock by accident, one must first write a certain key into a register.
 
 And why 32,768? It is 2 to the power of 15. If one halves it 15 times, exactly 1 is left:
 
@@ -45,7 +45,7 @@ int main(void)
 15 steps
 ```
 
-Halving is the simplest thing that a digital circuit can do: a single flip-flop is enough for it. So 15 flip-flops in a row make a beat of exactly one per second out of the quartz. (The Astron, with 8192, needed 13.) Lower frequencies need a larger quartz, and higher ones more current. In between, 32,768 has become the standard.
+Halving is the simplest thing that an electronic circuit can do. It is a small switch that changes its position at every beat: on, off, on, off. So it is "on" only at every second beat, and passes on half as many. Such a circuit is called a *flip-flop*. With 15 of them in a row, one after the other, only one beat per second is left of the 32,768. (The Astron, with 8192, needed 13.) Lower frequencies need a larger quartz, and higher ones more current. In between, 32,768 has become the standard.
 
 ```layers alt="The main supply feeds the core, the memory and the peripherals. The button cell at VBAT feeds only the quartz, the clock and the backup registers."
 **Main supply** | core | RAM | peripherals | off when the device is off
@@ -53,7 +53,7 @@ Halving is the simplest thing that a digital circuit can do: a single flip-flop 
 ```
 
 ::: mental-model The night watchman
-In the evening, everybody in the factory goes home, and the lights go out. Only one person remains: the night watchman, with a small lamp and a clock. They do nothing all night except look after the clock. In the morning, when the others come back, nobody has to guess how late it is. They ask the watchman.
+In the evening, everybody in the factory goes home, and the lights go out. Only one person remains: the night watchman, with a small lamp and a clock. They do nothing all night except look after the clock. In the morning, when the others come back, nobody has to guess what time it is. They ask the watchman.
 
 **Where this breaks down:** a watchman whose lamp has gone out says: "I do not know what time it is." The RTC simply shows *some* time after an empty battery, and it looks completely normal.
 :::
@@ -62,7 +62,7 @@ In the evening, everybody in the factory goes home, and the lights go out. Only 
 
 There are two kinds. The simple RTC is only a counter with 32 bits that counts seconds. You know what this means from [Time](10-07-time.md): seconds since a fixed day, and `gmtime` makes a date out of it.
 
-The other kind is a complete calendar in hardware. It has registers for hours, minutes, seconds, day, month and year, and even knows leap years. The numbers in it are usually stored as **BCD** (*binary-coded decimal*): each decimal digit gets 4 bits of its own. So 59 is stored as `0x59`, and not as `0x3B`. In hexadecimal, one can read it directly.
+The other kind is a complete calendar in hardware. It has registers for hours, minutes, seconds, day, month and year, and even knows leap years. The numbers in it are usually stored as **BCD** (*binary-coded decimal*): each decimal digit gets 4 bits of its own. So 59 is stored as `0x59`. (As an ordinary number, 59 would be `0x3B`.) If one prints a BCD value in hexadecimal, one sees the decimal digits.
 
 This comes from the time when such chips were connected directly to a display. For us, it means: convert it when reading, and convert it when writing.
 
@@ -176,7 +176,7 @@ int main(void)
 
 This moment is almost 24 hours in the future. If somebody calculates with it, the heating pauses for a day, or a log is full of nonsense. And it happens only if somebody asks at exactly this second. During a year of testing, probably never.
 
-You know this problem from [Interrupt basics](16-13-interrupt-basics.md). There, we locked the interrupts. This does not help here, because nobody can lock the clock. The solution is: **read, and check whether anything has changed in between.** If the time is the same before and after reading the date, all three belong together:
+You know this problem from [Interrupt basics](16-13-interrupt-basics.md). There, we locked the interrupts. This does not help here, because nobody can lock the clock. The solution is: **read, and check whether anything has changed in between.** If `TIME` is the same before and after reading `DATE`, no second has passed in between. So the date belongs to this time:
 
 ```c file=rtc.c std=gnu17 part
 #include "bcd.h"
@@ -221,7 +221,9 @@ int main(void)
 2027-01-01 00:00:00
 ```
 
-How many times does the loop run at most? Twice, because the next change comes only a second later. Some chips solve it in hardware: reading `TIME` freezes `DATE` until it has been read as well. Then the *order* is prescribed: first `TIME`, then `DATE`. And one must always read both, otherwise the date remains frozen. The manual says which kind you have.
+The three reads take only a few microseconds. So if a second has just passed, the next one is far away, and the second attempt succeeds.
+
+Some chips solve it in hardware: reading `TIME` freezes `DATE` until it has been read as well. There, one needs no loop, and must not use this one, because its last read would leave the date frozen. One simply reads first `TIME` and then `DATE`, always both, and always in this order. The manual says which kind you have.
 
 ```quiz
 Q: Why does locking the interrupts not help when reading the RTC?
@@ -235,12 +237,22 @@ why: Read twice, and compare.
 
 A new device, or one with an empty battery, shows any time, often `2000-01-01 00:00:00`. It *runs* from there on, and looks completely normal. How does the program notice?
 
-Together with the RTC, a few **backup registers** live from the battery. When the clock is set, the program writes a number into one of them that hardly appears by chance, for example `0x5E7C10C5`. At the start, it looks: if the number is there, the battery has held, and the time can be trusted. If not, it is up to the user.
+Together with the RTC, a few **backup registers** live from the battery. When the clock is set, the program writes a number into one of them that hardly appears by chance, for example `0x5E7C10C5`. At the start, it looks: if the number is there, the battery has held, and the time can be trusted. If not, somebody has to set the clock.
+
+```c
+enum { CLOCK_IS_SET = 0x5E7C10C5 };
+
+backup[0] = CLOCK_IS_SET;               /* after setting the clock */
+
+if (backup[0] != CLOCK_IS_SET) {        /* at every start */
+    show("--:--");
+}
+```
 
 You know this pattern from the kept settings in the [last project](16-99-wrap-up.md). And here is what a program should do if the time is not valid: say so. A display that shows `--:--` is better than a wrong time. A heating should go on with a fixed temperature, and not with a night programme in the middle of the day.
 
-::: mistake 00:00 blinks
-**What you see:** after every power failure, the device wants to have its clock set again, although a new battery is in it.
+::: mistake The clock that begins at 00:00 again and again
+**What you see:** after every power failure, the device shows 00:00, and wants to have its clock set again, although a new battery is in it.
 
 **Why:** the setup code runs at *every* start, and it contains lines such as "switch on the crystal, set the time to 0". So the program itself destroys what the battery has kept.
 
@@ -258,7 +270,7 @@ int main(void)
 {
     const int ppm[] = {1, 20, 100, 10000};
     const char *const names[] = {
-        "very good, with compensation", "ordinary quartz", "quartz in the cold",
+        "very good, corrected by the chip", "ordinary quartz", "quartz in the cold",
         "oscillator without a quartz"
     };
 
@@ -273,15 +285,15 @@ int main(void)
 ```
 
 ```output for=drift.c
-    1 ppm:     0.1 s per day,        3 s in 30 days (very good, with compensation)
+    1 ppm:     0.1 s per day,        3 s in 30 days (very good, corrected by the chip)
    20 ppm:     1.7 s per day,       52 s in 30 days (ordinary quartz)
   100 ppm:     8.6 s per day,      259 s in 30 days (quartz in the cold)
 10000 ppm:   864.0 s per day,    25920 s in 30 days (oscillator without a quartz)
 ```
 
-An ordinary quartz is wrong by up to a minute per month. The oscillator that is built into every chip, without any quartz, is wrong by a quarter of an hour per day. For a serial port, it is just about good enough, but not for a clock.
+An ordinary quartz is wrong by up to a minute per month. Many chips also have a simple clock source without a quartz inside (an *oscillator*). It is wrong by about a quarter of an hour per day. This is good enough for the program itself, but not for the time of day.
 
-Because the error of a certain device hardly changes, one can *measure and correct* it. Compare the RTC with an exact clock for a week. If it is 6 seconds slow, this is about 10 ppm. Most RTCs have a **calibration register**. One writes this number there, and the hardware then inserts or leaves out single beats.
+Because the error of a certain device hardly changes, one can *measure and correct* it. Compare the RTC with an exact clock for a week. If it is 6 seconds slow, the error is 6 of 604,800 seconds. Multiplied by a million, this is about 10 ppm. Most RTCs have a **calibration register**. One writes there how many beats the hardware should add or leave out now and then, so that a slow clock gets faster, or a fast one slower. In which steps, the manual says. (Exercise 4 calculates it.)
 
 Temperature is also important: these quartzes are most exact at 25 degrees, and go slower when it is warmer *or* colder. A clock on the balcony is slow in winter and in summer.
 
@@ -294,19 +306,19 @@ An RTC can do one more thing: an **alarm**. When the time is equal to the one in
 :::
 
 ::: wondering
-**Why does the year have only two digits?** It saved a few flip-flops. The hardware counts to 99 and begins at 00 again. The program decides which century is meant. In the year 2100, there will also be a problem with the leap year: 2100 is none, but the simple rule "divisible by 4" in the hardware says it is one. Whoever builds a device for more than 70 years should write this down.
+**Why does the year have only two digits?** It saved a few flip-flops. The hardware counts to 99 and begins at 00 again. The program decides which century is meant. In the year 2100, there will be one more problem: the simple rule "divisible by 4" in the hardware makes it a leap year, but it is not one. So after February 2100, these clocks will be wrong by a day.
 
-**Do I need an RTC if the device is on the internet?** It can ask there what time it is (NTP). But until the connection stands, it does not know, and without a network, never. Many devices have both: the network sets the RTC, and the RTC bridges the gaps.
+**Do I need an RTC if the device is on the internet?** It can ask a server there what time it is. But until the connection stands, it does not know, and without a network, never. Many devices have both: the network sets the RTC, and the RTC bridges the gaps.
 :::
 
 ## Setting it without losing a second [Deeper]
 
 A person sets the clock with buttons, and does not care about half a second. But if a device sets it from the network, it wants to be exact. Two things to know:
 
-- When one writes the seconds, most RTCs also set the divider with the 15 steps to 0. So a new second begins at exactly this moment. The best time for writing is therefore the *beginning* of a second. If the network says 12:00:07.6, one waits for 0.4 seconds, and writes 12:00:08.
-- Some chips let you read the content of the divider (*subseconds*). It counts from 32,767 down to 0. With it, you know the time to about 30 microseconds.
+- When one writes the seconds, most RTCs also set their 15 flip-flops to 0. (Together, they are called the *divider*.) So a new second begins at exactly this moment. The best time for writing is therefore the *beginning* of a second. If the network says 12:00:07.6, one waits for 0.4 seconds, and writes 12:00:08.
+- Some chips let you read the content of the divider (*subseconds*). It counts from 32,767 down to 0 during each second. So if it shows 16,384, half of the second is over. With it, you know the time to about 30 microseconds.
 
-And one more trap: the registers of the RTC live in the slow world with 32,768 Hz, and the core in the fast one. After writing, it takes up to two slow beats, about 60 microseconds, until a value has arrived. For the core, this is an eternity of 1500 cycles. There is a flag for this ("synchronised", "write finished"). Whoever does not wait for it reads the old value directly after writing.
+And one more trap: the registers of the RTC live in the slow world with 32,768 Hz, and the core in the fast one. After writing, it takes up to two slow beats, about 60 microseconds, until a value has arrived. With a core at 25 MHz, these are 1500 clock cycles, in which the program goes on. There is a flag for this ("synchronised", "write finished"). Whoever does not wait for it reads the old value directly after writing.
 
 ## Exercises [Core]
 
@@ -351,7 +363,7 @@ After 49 should come 50, but `0x49 + 1` is `0x4A`. This is not a valid BCD numbe
 :::
 
 ::: exercise 2 Setting the clock
-Complete `encode`. It turns hours, minutes and seconds into the content of `TIME`, and returns `false` without changing `*reg` if the time does not exist.
+Complete `encode`. It turns hours, minutes and seconds into the content of `TIME`, and returns `false` without changing `*reg` if the time does not exist. Write the conversion to BCD yourself.
 
 ```c file=ex2-start.c std=gnu17 starter
 #include <stdbool.h>
@@ -534,12 +546,12 @@ int main(void)
 right
 ```
 
-If the minute is the same before and after, the seconds in the middle belong to it. Always compare the *upper* part, the one that changes rarely. The same method works for a 64-bit counter that consists of two registers with 32 bits.
+If the minute is the same before and after, the seconds in the middle belong to it. If both registers belong to one number, as here, one compares the *upper* part, the one that changes rarely. (The lower one would be different nearly every time, and the loop would never end.) The same method works for a 64-bit counter that consists of two registers with 32 bits.
 :::
 :::
 
 ::: exercise 4 The calibration
-A device was compared with an exact clock at two times. Write `ex4.c`. `./ex4 DAYS DEVIATION` gets the number of days between the two comparisons (1 to 1000), and how many seconds the device was wrong afterwards (a decimal number, from -3600 to 3600; positive: it goes fast). It prints three lines:
+A device was compared with an exact clock at two times. Write `ex4.c`. `./ex4 DAYS DEVIATION` gets the number of days between the two comparisons (1 to 1000), and how many seconds the device was wrong afterwards (a decimal number, from -3600 to 3600; positive: it goes fast). It prints three lines. For `./ex4 7 6`, so 6 seconds too fast in a week:
 
 ```text
 error 9.9 ppm
@@ -547,7 +559,7 @@ in one year 313 s
 correction -10
 ```
 
-The correction is for a calibration register with steps of 0.954 ppm (this is how it is in many chips: one beat in 1,048,576). It has the opposite sign, is rounded to a whole number, and limited to -511 to 512. If it has to be limited, a line `not enough` follows. A year has 365 days. Rounded to one decimal place or to whole seconds. Wrong use: `Usage: ex4 DAYS DEVIATION` on stderr and exit status 2.
+The correction is for a calibration register with steps of 0.954 ppm (this is how it is in many chips: one beat in 1,048,576). It has the opposite sign, is rounded to a whole number, and limited to -511 to 512. If it has to be limited, a line `not enough` follows. A year has 365 days. For a slow clock, the first two numbers are negative. The error is rounded to one decimal place, and the year to whole seconds. Wrong use: `Usage: ex4 DAYS DEVIATION` on stderr and exit status 2.
 
 ::: hint
 `ppm = deviation / (days * 86400) * 1e6`. One step is `1e6 / 1048576` ppm.
@@ -616,7 +628,7 @@ In the factory, one does not wait for a week. One lets the RTC put out its beat 
 :::
 
 ::: challenge 5 When does it ring?
-An alarm clock has one alarm time and a list of weekdays. Write `ex5.c`. `./ex5 "YYYY-MM-DD HH:MM" HH:MM DAYS` gets the present moment, the alarm time, and the weekdays as digits, `1` for Monday to `7` for Sunday, for example `12345`. It prints when it rings next, and how long this will be:
+An alarm clock has one alarm time and a list of weekdays. Write `ex5.c`. `./ex5 "YYYY-MM-DD HH:MM" HH:MM DAYS` gets the present moment, the alarm time, and the weekdays as digits, `1` for Monday to `7` for Sunday, for example `12345`. It prints when it rings next, and how long this will be. For `./ex5 "2027-01-01 06:45" 06:30 12345`, this is
 
 `Monday, 2027-01-04 06:30, in 2 days 23 h 45 min`
 
@@ -750,8 +762,8 @@ In the second test, 28 February 2028 is a Monday, and the alarm rings on Tuesday
 ```quiz
 Q: Why do clock quartzes vibrate at 32,768 Hz?
 - [ ] It is the most exact frequency :: Other quartzes are more exact, but they need more current.
-- [x] One halves it 15 times, and gets exactly one second :: Yes. 2 to the power of 15.
-- [ ] It fits into 16 bits :: It does, but this is not the reason.
+- [x] One halves it 15 times, and gets exactly one beat per second :: Yes. 2 to the power of 15.
+- [ ] A quartz cannot vibrate faster :: Others vibrate many million times per second.
 why: Each halving is a single flip-flop.
 
 Q: The register contains `0x23` for the hour, in BCD. What time is it?

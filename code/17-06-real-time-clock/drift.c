@@ -4,7 +4,7 @@ int main(void)
 {
     const int ppm[] = {1, 20, 100, 10000};
     const char *const names[] = {
-        "very good, with compensation", "ordinary quartz", "quartz in the cold",
+        "very good, corrected by the chip", "ordinary quartz", "quartz in the cold",
         "oscillator without a quartz"
     };
 
