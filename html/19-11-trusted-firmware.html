@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trusted firmware - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-11" data-slug="19-11-trusted-firmware">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Trusted firmware</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-11</p>
+<h1>Trusted firmware</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>The last two chapters have built a careful device. It checks a CRC before it starts a program. This finds every accident on the way. But what if somebody changes the program <em>on purpose</em>, for example an attacker who sends a manipulated update to a door lock? This program plays three updates:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">forge.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> image {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> program[<span class="t-num">32</span>];
+</span><span class="ln" data-n="8">    uint32_t crc;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p = data;
+</span><span class="ln" data-n="14">    uint32_t crc = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="17">        crc ^= p[i];
+</span><span class="ln" data-n="18">        <span class="t-key">for</span> (<span class="t-key">int</span> bit = <span class="t-num">0</span>; bit &lt; <span class="t-num">8</span>; bit++) {
+</span><span class="ln" data-n="19">            crc = crc &gt;&gt; <span class="t-num">1</span> ^ (crc &amp; <span class="t-num">1</span> ? <span class="t-num">0xEDB88320</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> ~crc;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* The device. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">install</span>(<span class="t-key">const</span> <span class="t-key">struct</span> image *image)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">bool</span> good = image-&gt;crc == <span class="t-fn">crc32</span>(image-&gt;program, <span class="t-key">sizeof</span> image-&gt;program);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, image-&gt;program, good ? <span class="t-str">&quot;installed&quot;</span> : <span class="t-str">&quot;refused&quot;</span>);
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> image image = {.program = <span class="t-str">&quot;open only with the right code&quot;</span>};
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    image.crc = <span class="t-fn">crc32</span>(image.program, <span class="t-key">sizeof</span> image.program);     <span class="t-com">/* the maker */</span>
+</span><span class="ln" data-n="38">    <span class="t-fn">install</span>(&amp;image);
+</span><span class="ln" data-n="39">    <span class="t-fn">strcpy</span>(image.program, <span class="t-str">&quot;open for everybody&quot;</span>);                <span class="t-com">/* the attacker */</span>
+</span><span class="ln" data-n="40">    <span class="t-fn">install</span>(&amp;image);
+</span><span class="ln" data-n="41">    image.crc = <span class="t-fn">crc32</span>(image.program, <span class="t-key">sizeof</span> image.program);     <span class="t-com">/* knows CRC-32, too */</span>
+</span><span class="ln" data-n="42">    <span class="t-fn">install</span>(&amp;image);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic forge.c -o forge</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic forge.c -o forge">Copy</button></div><div class="cmd"><code>./forge</code><button type="button" class="copy" data-copy="./forge">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>open only with the right code: installed
+open for everybody: refused
+open for everybody: installed</samp></pre></figure></details></section></div></div></div>
+<p>The first image comes from the maker, and it is installed. The second one has been changed, and the CRC notices it. The third one has been changed as well. But this time, the attacker has calculated the CRC anew. It is no secret how this works. You have written it yourself in <a href="18-11-crc.html">CRC</a>.</p>
+<p>So the CRC answers the question &quot;did it arrive without a mistake?&quot;. It does not answer the question &quot;<em>who</em> has made it?&quot;. For this, one needs something that can be checked by everybody, but calculated by only one. This sounds impossible. But it exists, it is called a <strong>digital signature</strong>, and it is the basis of all trust in firmware.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what a hash is, and why a CRC is not a safe one</li>
+<li>Explain with small numbers how a signature works</li>
+<li>Sign and check a file with a real tool</li>
+<li>Follow the chain of trust from the first instruction to the application</li>
+<li>Name the attacks that remain even with a right signature</li>
+</ul>
+</section>
+
+<h2 id="a-fingerprint-of-a-file">A fingerprint of a file</h2>
+<p>The first building block is a <strong>hash function</strong>. It turns data of any length into a number of fixed length, the <em>hash</em>. This is also what a CRC does. But a <strong>cryptographic</strong> hash function has three more properties:</p>
+<ol>
+<li>From the hash, one cannot find the data.</li>
+<li>If one knows some data, one cannot find <em>other</em> data with the same hash.</li>
+<li>One cannot find any two different pieces of data with the same hash.</li>
+</ol>
+<p>&quot;Cannot&quot; means here: it would take all computers in the world longer than anybody can wait. With a CRC-32, all three are easy. It was made against noise on a cable, not against people.</p>
+<p>The most widely used one is <strong>SHA-256</strong>. Its result has 256 bits, so 32 bytes. It works with the same operations as your other programs: XOR, AND, adding, and moving bits in a circle (what falls out on the right comes in again on the left, see <code class="whole">turn</code>). Here it is completely, with less than 100 lines:</p>
+
+<figure class="code"><figcaption><span class="file">sha256.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SHA256_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SHA256_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SHA256_SIZE = <span class="t-num">32</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">sha256</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size, uint8_t hash[SHA256_SIZE]);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">sha256.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;sha256.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t K[<span class="t-num">64</span>] = {
+</span><span class="ln" data-n="6">    <span class="t-num">0x428a2f98</span>, <span class="t-num">0x71374491</span>, <span class="t-num">0xb5c0fbcf</span>, <span class="t-num">0xe9b5dba5</span>, <span class="t-num">0x3956c25b</span>, <span class="t-num">0x59f111f1</span>, <span class="t-num">0x923f82a4</span>, <span class="t-num">0xab1c5ed5</span>,
+</span><span class="ln" data-n="7">    <span class="t-num">0xd807aa98</span>, <span class="t-num">0x12835b01</span>, <span class="t-num">0x243185be</span>, <span class="t-num">0x550c7dc3</span>, <span class="t-num">0x72be5d74</span>, <span class="t-num">0x80deb1fe</span>, <span class="t-num">0x9bdc06a7</span>, <span class="t-num">0xc19bf174</span>,
+</span><span class="ln" data-n="8">    <span class="t-num">0xe49b69c1</span>, <span class="t-num">0xefbe4786</span>, <span class="t-num">0x0fc19dc6</span>, <span class="t-num">0x240ca1cc</span>, <span class="t-num">0x2de92c6f</span>, <span class="t-num">0x4a7484aa</span>, <span class="t-num">0x5cb0a9dc</span>, <span class="t-num">0x76f988da</span>,
+</span><span class="ln" data-n="9">    <span class="t-num">0x983e5152</span>, <span class="t-num">0xa831c66d</span>, <span class="t-num">0xb00327c8</span>, <span class="t-num">0xbf597fc7</span>, <span class="t-num">0xc6e00bf3</span>, <span class="t-num">0xd5a79147</span>, <span class="t-num">0x06ca6351</span>, <span class="t-num">0x14292967</span>,
+</span><span class="ln" data-n="10">    <span class="t-num">0x27b70a85</span>, <span class="t-num">0x2e1b2138</span>, <span class="t-num">0x4d2c6dfc</span>, <span class="t-num">0x53380d13</span>, <span class="t-num">0x650a7354</span>, <span class="t-num">0x766a0abb</span>, <span class="t-num">0x81c2c92e</span>, <span class="t-num">0x92722c85</span>,
+</span><span class="ln" data-n="11">    <span class="t-num">0xa2bfe8a1</span>, <span class="t-num">0xa81a664b</span>, <span class="t-num">0xc24b8b70</span>, <span class="t-num">0xc76c51a3</span>, <span class="t-num">0xd192e819</span>, <span class="t-num">0xd6990624</span>, <span class="t-num">0xf40e3585</span>, <span class="t-num">0x106aa070</span>,
+</span><span class="ln" data-n="12">    <span class="t-num">0x19a4c116</span>, <span class="t-num">0x1e376c08</span>, <span class="t-num">0x2748774c</span>, <span class="t-num">0x34b0bcb5</span>, <span class="t-num">0x391c0cb3</span>, <span class="t-num">0x4ed8aa4a</span>, <span class="t-num">0x5b9cca4f</span>, <span class="t-num">0x682e6ff3</span>,
+</span><span class="ln" data-n="13">    <span class="t-num">0x748f82ee</span>, <span class="t-num">0x78a5636f</span>, <span class="t-num">0x84c87814</span>, <span class="t-num">0x8cc70208</span>, <span class="t-num">0x90befffa</span>, <span class="t-num">0xa4506ceb</span>, <span class="t-num">0xbef9a3f7</span>, <span class="t-num">0xc67178f2</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> uint32_t <span class="t-fn">turn</span>(uint32_t x, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> x &gt;&gt; n | x &lt;&lt; (<span class="t-num">32</span> - n);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* Mixes 64 bytes into the state. */</span>
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">mix</span>(uint32_t state[<span class="t-num">8</span>], <span class="t-key">const</span> uint8_t block[<span class="t-num">64</span>])
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    uint32_t w[<span class="t-num">64</span>];
+</span><span class="ln" data-n="25">    uint32_t s[<span class="t-num">8</span>];
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">16</span>; i++) {
+</span><span class="ln" data-n="28">        w[i] = (uint32_t)block[<span class="t-num">4</span> * i] &lt;&lt; <span class="t-num">24</span> | (uint32_t)block[<span class="t-num">4</span> * i + <span class="t-num">1</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="29">               | (uint32_t)block[<span class="t-num">4</span> * i + <span class="t-num">2</span>] &lt;&lt; <span class="t-num">8</span> | block[<span class="t-num">4</span> * i + <span class="t-num">3</span>];
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">16</span>; i &lt; <span class="t-num">64</span>; i++) {
+</span><span class="ln" data-n="32">        uint32_t a = <span class="t-fn">turn</span>(w[i - <span class="t-num">15</span>], <span class="t-num">7</span>) ^ <span class="t-fn">turn</span>(w[i - <span class="t-num">15</span>], <span class="t-num">18</span>) ^ w[i - <span class="t-num">15</span>] &gt;&gt; <span class="t-num">3</span>;
+</span><span class="ln" data-n="33">        uint32_t b = <span class="t-fn">turn</span>(w[i - <span class="t-num">2</span>], <span class="t-num">17</span>) ^ <span class="t-fn">turn</span>(w[i - <span class="t-num">2</span>], <span class="t-num">19</span>) ^ w[i - <span class="t-num">2</span>] &gt;&gt; <span class="t-num">10</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        w[i] = w[i - <span class="t-num">16</span>] + a + w[i - <span class="t-num">7</span>] + b;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">memcpy</span>(s, state, <span class="t-key">sizeof</span> s);
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">64</span>; i++) {
+</span><span class="ln" data-n="39">        uint32_t a = <span class="t-fn">turn</span>(s[<span class="t-num">4</span>], <span class="t-num">6</span>) ^ <span class="t-fn">turn</span>(s[<span class="t-num">4</span>], <span class="t-num">11</span>) ^ <span class="t-fn">turn</span>(s[<span class="t-num">4</span>], <span class="t-num">25</span>);
+</span><span class="ln" data-n="40">        uint32_t b = <span class="t-fn">turn</span>(s[<span class="t-num">0</span>], <span class="t-num">2</span>) ^ <span class="t-fn">turn</span>(s[<span class="t-num">0</span>], <span class="t-num">13</span>) ^ <span class="t-fn">turn</span>(s[<span class="t-num">0</span>], <span class="t-num">22</span>);
+</span><span class="ln" data-n="41">        uint32_t t1 = s[<span class="t-num">7</span>] + a + ((s[<span class="t-num">4</span>] &amp; s[<span class="t-num">5</span>]) ^ (~s[<span class="t-num">4</span>] &amp; s[<span class="t-num">6</span>])) + K[i] + w[i];
+</span><span class="ln" data-n="42">        uint32_t t2 = b + ((s[<span class="t-num">0</span>] &amp; s[<span class="t-num">1</span>]) ^ (s[<span class="t-num">0</span>] &amp; s[<span class="t-num">2</span>]) ^ (s[<span class="t-num">1</span>] &amp; s[<span class="t-num">2</span>]));
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-fn">memmove</span>(s + <span class="t-num">1</span>, s, <span class="t-num">7</span> * <span class="t-key">sizeof</span> s[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="45">        s[<span class="t-num">4</span>] += t1;
+</span><span class="ln" data-n="46">        s[<span class="t-num">0</span>] = t1 + t2;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="49">        state[i] += s[i];
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">void</span> <span class="t-fn">sha256</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size, uint8_t hash[SHA256_SIZE])
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    uint32_t state[<span class="t-num">8</span>] = {<span class="t-num">0x6a09e667</span>, <span class="t-num">0xbb67ae85</span>, <span class="t-num">0x3c6ef372</span>, <span class="t-num">0xa54ff53a</span>,
+</span><span class="ln" data-n="56">                         <span class="t-num">0x510e527f</span>, <span class="t-num">0x9b05688c</span>, <span class="t-num">0x1f83d9ab</span>, <span class="t-num">0x5be0cd19</span>};
+</span><span class="ln" data-n="57">    <span class="t-key">const</span> uint8_t *p = data;
+</span><span class="ln" data-n="58">    uint8_t last[<span class="t-num">128</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="59">    size_t rest = size % <span class="t-num">64</span>;
+</span><span class="ln" data-n="60">    size_t end = rest &lt; <span class="t-num">56</span> ? <span class="t-num">64</span> : <span class="t-num">128</span>;
+</span><span class="ln" data-n="61">    uint64_t bits = (uint64_t)size * <span class="t-num">8</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i + <span class="t-num">64</span> &lt;= size; i += <span class="t-num">64</span>) {
+</span><span class="ln" data-n="64">        <span class="t-fn">mix</span>(state, p + i);
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-com">/* The rest, then a 1 bit, zeros, and the length in the last 8 bytes. */</span>
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (rest &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="68">        <span class="t-fn">memcpy</span>(last, p + size - rest, rest);
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70">    last[rest] = <span class="t-num">0x80</span>;
+</span><span class="ln" data-n="71">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="72">        last[end - <span class="t-num">1</span> - (size_t)i] = (uint8_t)(bits &gt;&gt; <span class="t-num">8</span> * i);
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    <span class="t-fn">mix</span>(state, last);
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (end == <span class="t-num">128</span>) {
+</span><span class="ln" data-n="76">        <span class="t-fn">mix</span>(state, last + <span class="t-num">64</span>);
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SHA256_SIZE; i++) {
+</span><span class="ln" data-n="79">        hash[i] = (uint8_t)(state[i / <span class="t-num">4</span>] &gt;&gt; (<span class="t-num">24</span> - <span class="t-num">8</span> * (i % <span class="t-num">4</span>)));
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">}
+</span></code></pre></figure>
+<p>You need not understand each line. The structure is what matters. The data are divided into blocks of 64 bytes. <code class="whole">state</code> consists of eight numbers. For each block, <code class="whole">mix</code> stirs the 64 bytes into this state. Its last large loop does this 64 times in a slightly different way, so that in the end, each bit of the input influences every bit of the result. At the very end, the length is added, so that a text and the same text with zeros behind it have different hashes.</p>
+<p>(The strange numbers in <code class="whole">K</code> and at the beginning of <code class="whole">state</code> are the digits behind the point of the square roots and cube roots of the first prime numbers. Everybody can calculate them again. If they were simply &quot;any numbers&quot;, one would have to ask whether the inventors had chosen them so that they know a secret way in.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">hash.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;sha256.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    uint8_t hash[SHA256_SIZE];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">sha256</span>(text, <span class="t-fn">strlen</span>(text), hash);
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SHA256_SIZE; i++) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x&quot;</span>, hash[i]);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;  %s\n&quot;</span>, text);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">show</span>(<span class="t-str">&quot;open the door&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">show</span>(<span class="t-str">&quot;open the doos&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">show</span>(<span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic hash.c sha256.c -o hash</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic hash.c sha256.c -o hash">Copy</button></div><div class="cmd"><code>./hash</code><button type="button" class="copy" data-copy="./hash">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>d9838e1c9988b250a659061807ee71e85dad768230cece4ad0ef2e0e65f20403  open the door
+42dd49e3cf457ab49cbb4636efd3dca24c0db7fc4b36ed951e4fb4f7c508b7f7  open the doos
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</samp></pre></figure></div></div></div>
+<p>In the first two lines, the texts differ in a single letter, and the hashes have nothing in common. The third line is the hash of nothing at all. Many programmers recognise it: if you see <code class="whole">e3b0c442...</code> somewhere, then somebody has probably calculated the hash of an empty file by mistake.</p>
+<p>Is our function right? Linux has a tool for it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;open the door&#x27; | sha256sum</kbd>
+d9838e1c9988b250a659061807ee71e85dad768230cece4ad0ef2e0e65f20403  -</samp></pre></figure>
+<p>It is the same number. In a product, you should not write such a function yourself, but take a tested library. Many chips also have a unit that calculates SHA-256 in hardware.</p>
+<p>But a hash alone does not help yet. The attacker can calculate a new SHA-256 just as easily as a new CRC. What is missing is a secret.</p>
+
+<h2 id="two-keys">Two keys</h2>
+<p>In normal life, one and the same key closes and opens a door. For firmware, this would be bad. The device would have to contain the key with which images are signed. There are ten thousand devices, and it is enough if somebody opens <em>one</em> and reads its memory. Then this person can sign for all others.</p>
+<p>So one uses <em>two</em> keys that belong together:</p>
+<ul>
+<li>The <strong>private key</strong> is secret. Only the maker has it. With it, one can <em>sign</em>.</li>
+<li>The <strong>public key</strong> may be known to everybody. It is in each device. With it, one can only <em>check</em>.</li>
+</ul>
+<p>In real sizes, nobody can find the private key from the public one.</p>
+
+<h3 id="with-small-numbers">With small numbers</h3>
+<p>How can this be possible? Here is the method RSA with numbers so small that you can check them with a pocket calculator. The maker has chosen three numbers: N = 3233, the public key 17, and the private key 2753. They have a strange relation:</p>
+<p><strong>Take any number below 3233. Take it to the power of 2753, and the result to the power of 17, always only with the remainder of the division by 3233. Then you get the first number back.</strong></p>
+<p>So &quot;to the power of 17&quot; undoes &quot;to the power of 2753&quot;. Whoever knows only 17 and 3233 can undo, but cannot do the first step. (Why does this fit? 3233 is 53 × 61, two prime numbers. The maker has calculated 2753 from them. Whoever finds these two primes finds the private key, too. With 3233, this is easy, and you do it in the last exercise. With 600 digits, nobody can.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">toy.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* A TOY: the numbers are far too small. It only shows the idea. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span> <span class="t-str">&quot;sha256.h&quot;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> {
+</span><span class="ln" data-n="10">    N = <span class="t-num">3233</span>,                                   <span class="t-com">/* public */</span>
+</span><span class="ln" data-n="11">    PUBLIC_KEY = <span class="t-num">17</span>,                            <span class="t-com">/* public: is in every device */</span>
+</span><span class="ln" data-n="12">    PRIVATE_KEY = <span class="t-num">2753</span>                          <span class="t-com">/* secret: only the maker has it */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* base to the power of exponent, and of this the remainder when divided by N. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> uint32_t <span class="t-fn">power</span>(uint32_t base, uint32_t exponent)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    uint32_t result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; exponent; i++) {
+</span><span class="ln" data-n="21">        result = result * base % N;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* The hash of the text, cut down to a number below N. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> uint32_t <span class="t-fn">small_hash</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    uint8_t hash[SHA256_SIZE];
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-fn">sha256</span>(text, <span class="t-fn">strlen</span>(text), hash);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> ((uint32_t)hash[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">16</span> | (uint32_t)hash[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | hash[<span class="t-num">2</span>]) % N;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> uint32_t <span class="t-fn">sign</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-fn">power</span>(<span class="t-fn">small_hash</span>(text), PRIVATE_KEY);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">verify</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint32_t signature)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-fn">power</span>(signature, PUBLIC_KEY) == <span class="t-fn">small_hash</span>(text);
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">const</span> <span class="t-key">char</span> *good = <span class="t-str">&quot;open only with the right code&quot;</span>;
+</span><span class="ln" data-n="48">    <span class="t-key">const</span> <span class="t-key">char</span> *evil = <span class="t-str">&quot;open for everybody&quot;</span>;
+</span><span class="ln" data-n="49">    uint32_t signature = <span class="t-fn">sign</span>(good);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hash %u, signature %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)<span class="t-fn">small_hash</span>(good), (<span class="t-key">unsigned</span> <span class="t-key">int</span>)signature);
+</span><span class="ln" data-n="52">    <span class="t-fn">printf</span>(<span class="t-str">&quot;device: signature to the power of %d gives %u\n&quot;</span>, PUBLIC_KEY,
+</span><span class="ln" data-n="53">           (<span class="t-key">unsigned</span> <span class="t-key">int</span>)<span class="t-fn">power</span>(signature, PUBLIC_KEY));
+</span><span class="ln" data-n="54">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, good, <span class="t-fn">verify</span>(good, signature) ? <span class="t-str">&quot;installed&quot;</span> : <span class="t-str">&quot;refused&quot;</span>);
+</span><span class="ln" data-n="55">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, evil, <span class="t-fn">verify</span>(evil, signature) ? <span class="t-str">&quot;installed&quot;</span> : <span class="t-str">&quot;refused&quot;</span>);
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic toy.c sha256.c -o toy</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic toy.c sha256.c -o toy">Copy</button></div><div class="cmd"><code>./toy</code><button type="button" class="copy" data-copy="./toy">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>hash 3208, signature 493
+device: signature to the power of 17 gives 3208
+open only with the right code: installed
+open for everybody: refused</samp></pre></figure></div></div></div>
+<p>Follow it line by line:</p>
+<ol>
+<li>The maker calculates the hash of the program: 3208. (Here, it is cut down to a number below 3233.)</li>
+<li>The maker takes it to the power of the private key. The result, 493, is the <strong>signature</strong>. It is sent along with the program.</li>
+<li>The device calculates the hash of what it has received: 3208.</li>
+<li>The device takes the signature to the power of the public key: also 3208. Both are equal, so the program is installed.</li>
+</ol>
+<p>For the forged program, the hash is a different one, and the old signature does not fit it. The attacker would need a number that gives the new hash when it is taken to the power of 17. With such small numbers, one can try them all. With real ones, which have more than 600 digits, nobody can.</p>
+
+<figure class="diagram flow" role="img" aria-label="Signing at the maker: program, hash, with the private key a signature. Checking in the device: the program gives a hash, the signature with the public key gives a number, both must be equal."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Maker: hash of the program</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Maker: private key makes the signature</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Program and signature travel to the device</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Do hash and signature fit together?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span>Refuse</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>no</b></div><div class="down" style="grid-area:8/1/9/2"><b>yes</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>Install</span></span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The king's seal</span></p><p>A king presses his ring into hot wax under each letter. Everybody in the country knows what the seal looks like, and can compare it. But only the king has the ring. So everybody can <em>check</em>, and only one can <em>sign</em>.</p>
+<p><strong>Where this breaks down:</strong> a seal of wax can be taken from one letter and glued under another. A digital signature cannot, because it is calculated from the <em>content</em>. It fits exactly one letter. And a good engraver could copy the ring after looking at the seal for a long time. From a public key, nobody can find the private one.</p>
+</section>
+
+<h3 id="with-a-real-tool">With a real tool</h3>
+<p>For real firmware, one uses a tested library and large keys. A popular method today is <strong>Ed25519</strong>. Its keys have only 32 bytes, and a signature 64. The tool <code class="whole">openssl</code> can do it on the command line:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;this is the firmware, version 5&#x27; &gt; firmware.bin</kbd>
+<kbd>$ openssl genpkey -algorithm ed25519 -out private.pem</kbd>
+<kbd>$ openssl pkey -in private.pem -pubout -out public.pem</kbd>
+<kbd>$ openssl pkeyutl -sign -inkey private.pem -rawin -in firmware.bin -out firmware.sig</kbd>
+<kbd>$ wc -c firmware.sig</kbd>
+64 firmware.sig
+<kbd>$ openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in firmware.bin -sigfile firmware.sig</kbd>
+Signature Verified Successfully</samp></pre></figure>
+<p>The first two commands with <code class="whole">openssl</code> create the pair of keys. This is done once in the life of a product. The third one signs, and the last one checks. Now somebody changes one digit:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;this is the firmware, version 6&#x27; &gt; firmware.bin</kbd>
+<kbd>$ openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in firmware.bin -sigfile firmware.sig 2&gt; /dev/null</kbd>
+Signature Verification Failure</samp></pre></figure>
+<p>(<code class="whole">2&gt; /dev/null</code> hides a long technical message here.)</p>
+<p>In a bootloader, the check is a call of a small library, such as TinyCrypt, Mbed TLS or Monocypher. It needs some 10 to 30 KB of flash, and on a Cortex-M3 up to some hundred milliseconds. The signature lies behind the program, and the public key is in the bootloader.</p>
+
+<h2 id="the-chain-of-trust">The chain of trust</h2>
+<p>Now the bootloader refuses every strange application. But who checks the bootloader? If an attacker can replace it, all of its checks are gone.</p>
+<p>So there must be a first piece that nobody can change. In many modern chips, the <em>manufacturer of the chip</em> has put a small program into a ROM that cannot be written to at all. It checks the bootloader. For this, it needs <em>your</em> public key. You burn it into the chip in your factory, into <strong>fuses</strong>. These are bits that can be written once and never again. (Fuses are expensive. So one often burns only the hash of the key. The key itself then lies beside the bootloader, and the ROM first checks whether it has the right hash.)</p>
+<p>The bootloader checks the application. Each step starts the next one only if its signature is right. This is called <strong>secure boot</strong>. The first piece, the ROM together with the key in the fuses, is the <strong>root of trust</strong>:</p>
+
+<figure class="diagram layers" role="img" aria-label="The chain of trust from bottom to top: the ROM of the chip checks the bootloader with a key from the fuses. The bootloader checks the application with its own key. The application checks what comes over the network."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>ROM of the chip</b><span>cannot be changed</span><span>checks the bootloader, with the key in the fuses</span></div><div class="layer"><b>Bootloader</b><span>signed by you</span><span>checks the application</span></div><div class="layer"><b>Application</b><span>signed by you</span><span>checks what comes from outside</span></div></div></div></figure>
+<p>A chain is only as strong as its first link. If your chip has no secure boot, you can come close to it: lock the sectors of the bootloader against writing, and switch on the read-out protection, so that a debug probe can no longer get in. This helps against attackers who come over the network. Somebody who has the device on the table and a lot of time gets further.</p>
+
+<h2 id="what-a-signature-does-not-prevent">What a signature does not prevent</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">An old friend</span></p><p><strong>What you see:</strong> version 4 has a known security hole. You have corrected it in version 5. All the same, devices are attacked through this hole.</p>
+<p><strong>Why:</strong> the attacker has sent <em>version 4</em> to the devices. Its signature is right, because you have signed it yourself, a year ago. A signature never expires.</p>
+<p><strong>How to avoid it:</strong> the device remembers the smallest version that is allowed, and refuses everything below. This is called <strong>rollback protection</strong>. (Do not confuse it with the rollback of the <a href="19-10-firmware-update.html">last chapter</a>. There, the device goes back by itself if a <em>new</em> version does not run.) The number goes up with the versions: when version 5 is installed, it becomes 5. But not too early! If version 5 does not run at all, the device must still be able to go back to 4. So one raises the number only when the new version has confirmed itself. On some chips, it is stored in fuses, so that nobody can lower it again.</p>
+</section>
+<p>More things that remain:</p>
+<table>
+<thead>
+<tr>
+  <th>Attack</th>
+  <th>Remedy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the private key is stolen from the maker</td>
+  <td>keep it in a special device that signs but never gives the key away. Never in the source code, and never in Git</td>
+</tr>
+<tr>
+  <td>firmware for another model, rightly signed</td>
+  <td>the number of the product, <em>inside</em> the signed area</td>
+</tr>
+<tr>
+  <td>somebody reads your program on the way</td>
+  <td>this is not what a signature is for. <em>Encrypt</em> the image in addition: make it unreadable, so that only the device with the right key can read it</td>
+</tr>
+<tr>
+  <td>a mistake in the check itself</td>
+  <td>test it with wrong signatures, not only with right ones</td>
+</tr>
+<tr>
+  <td>a mistake in the program</td>
+  <td>a signature says who made it, not whether it is good</td>
+</tr>
+</tbody>
+</table>
+<p>The second row contains an important detail. The signature must cover <em>everything</em> that the device uses: the program, and also the header with version, product and size. (Only the signature itself stands outside, of course.) If only the program is signed, an attacker changes the version in the header.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A number that should have been different each time</span></p><p>The PlayStation 3 started only programs that Sony had signed. In December 2010, at a congress in Berlin, a group with the name fail0verflow showed how it had opened this lock. Sony used a method called ECDSA for its signatures. It is considered safe. But it has one condition: for each signature, one needs a new secret random number.</p>
+<p>Sony had always taken the same one.</p>
+<p>This sounds harmless. But each signature is a kind of equation. It contains two unknowns: the private key, and the secret random number. One equation with two unknowns cannot be solved. But if the random number is the same in two signatures, one has <em>two</em> equations with the same two unknowns. This can be solved with the mathematics of school. The solution was the private key of Sony. From this moment on, everybody could sign programs that a PlayStation 3 accepted as genuine. And the fitting public key was in millions of devices that had already been sold.</p>
+<p>No mathematics was broken. A single condition from the instructions had not been kept. This is the reason for the first rule of cryptography: <em>do not build it yourself</em>. Methods such as Ed25519 were also invented so that this mistake is no longer possible: they calculate the number from the message.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Test with the wrong ones</span></p><p>Every test of an update begins with a right image. For the check of a signature, the <em>wrong</em> ones are more important. Try at least these: one bit of the program changed, one bit of the signature changed, a signature of only zeros, a signature from another key, an old version, another product, an image without any signature. Each of them must be refused. In several well-known cases, a device has accepted an image <em>without</em> a signature, because the check was simply skipped.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">What the law says</span></p><p>For a long time, all of this was voluntary. This is changing. In the European Union, the <em>Cyber Resilience Act</em> applies to nearly all products with digital parts, fully from the end of 2027 on. It demands, among other things, that security holes are corrected with updates over years, and that updates are protected. Similar rules exist for radio devices and for cars. (This is only a rough overview. If you sell a device, read the present rules.)</p>
+<p>So plan the update, the keys and the signature <em>before</em> the first device is sold. Later, it is impossible: the public key must already be in it.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does one sign the hash, and not the whole program?</strong> The calculation with the large numbers is slow, and works only with numbers of a certain length. A hash is short, and stands for the whole program, because nobody can find a second program with the same hash.</p>
+<p><strong>Is a password in the header not enough?</strong> The device would have to know it, so it would be in every device. And everybody who records one update can see it.</p>
+<p><strong>Can I use one secret key on both sides after all?</strong> There is a method for this, HMAC: a hash over the key and the data. It is much faster and smaller. It is right if <em>both</em> sides can keep a secret, for example between two chips in the same housing, or if each single device has a key of its own. For firmware that goes to all devices, two keys are better.</p>
+<p><strong>What about quantum computers?</strong> If large ones are ever built, they could find the private key for RSA and Ed25519. New methods against this already exist (for example ML-DSA). Their signatures have some thousand bytes. For devices that are to run for 20 years, one begins to think about it today.</p>
+</section>
+
+<details class="tier tier-expert"><summary><h2 id="two-equations-with-the-same-number">Two equations with the same number</h2><span class="tag">Expert</span></summary><p>Here is the mistake from the story, with tiny numbers. In ECDSA, a signature consists of two numbers, <code class="whole">r</code> and <code class="whole">s</code>. <code class="whole">r</code> depends only on the random number <code class="whole">k</code>. And <code class="whole">s</code> is calculated like this, always with the remainder of the division by a prime number Q:</p>
+<p><strong>s = (hash + secret × r) / k</strong></p>
+<p>(Dividing means here: multiplying by the number that undoes it, the <em>inverse</em>.) In a real signature, <code class="whole">r</code> is calculated from <code class="whole">k</code> in a way that nobody can undo. Here, 29 is simply an invented number for it.</p>
+<p>Now there are two signatures with the same <code class="whole">k</code>, and so also with the same <code class="whole">r</code>:</p>
+<ul>
+<li>s1 × k = hash1 + secret × r</li>
+<li>s2 × k = hash2 + secret × r</li>
+</ul>
+<p>If one subtracts the first line from the second, <code class="whole">secret × r</code> disappears: (s2 − s1) × k = hash2 − hash1. All of these numbers are known, except for <code class="whole">k</code>. So one can calculate it. And with <code class="whole">k</code>, the first line contains only one unknown, the secret:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">repeat.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* A TOY in the style of ECDSA, with tiny numbers. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { Q = <span class="t-num">101</span>, SECRET = <span class="t-num">73</span>, R = <span class="t-num">29</span> };          <span class="t-com">/* R belongs to the secret number k */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The number x for which a * x leaves the remainder 1 when divided by Q. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">inverse</span>(<span class="t-key">int</span> a)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> x = <span class="t-num">1</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (a * x % Q != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        x++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sign</span>(<span class="t-key">int</span> hash, <span class="t-key">int</span> k)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> (hash + SECRET * R) % Q * <span class="t-fn">inverse</span>(k) % Q;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> k = <span class="t-num">44</span>;                                 <span class="t-com">/* should be new each time, but is not */</span>
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> h1 = <span class="t-num">15</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> h2 = <span class="t-num">60</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> s1 = <span class="t-fn">sign</span>(h1, k);
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> s2 = <span class="t-fn">sign</span>(h2, k);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;public: h1 %d, s1 %d, h2 %d, s2 %d, r %d\n&quot;</span>, h1, s1, h2, s2, R);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-com">/* The attacker: subtracting the two equations leaves only k. */</span>
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> found_k = (h2 - h1 + Q) % Q * <span class="t-fn">inverse</span>((s2 - s1 + Q) % Q) % Q;
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> found_secret = ((s1 * found_k - h1) % Q + Q) % Q * <span class="t-fn">inverse</span>(R) % Q;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;found: k %d, secret key %d\n&quot;</span>, found_k, found_secret);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic repeat.c -o repeat</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic repeat.c -o repeat">Copy</button></div><div class="cmd"><code>./repeat</code><button type="button" class="copy" data-copy="./repeat">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>public: h1 15, s1 76, h2 60, s2 38, r 29
+found: k 44, secret key 73</samp></pre></figure></div></div></div>
+<p><code class="whole">inverse</code> tries out all numbers here. For real sizes, there is a quick method. So the attack takes less than a second, whatever the size of the key is.</p>
+<p>And if one sees two signatures with the same <code class="whole">r</code>, one knows at once that the same <code class="whole">k</code> was used. This is how the group had noticed it.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/19-11/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Signing by hand</span></h3><p>This program works as <code class="whole">toy.c</code>, but with even smaller numbers: N = 33, the public key 3, the private key 7. What does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { N = <span class="t-num">33</span>, PUBLIC_KEY = <span class="t-num">3</span>, PRIVATE_KEY = <span class="t-num">7</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">power</span>(<span class="t-key">int</span> base, <span class="t-key">int</span> exponent)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; exponent; i++) {
+</span><span class="ln" data-n="10">        result = result * base % N;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> hash = <span class="t-num">5</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> signature = <span class="t-fn">power</span>(hash, PRIVATE_KEY);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;signature %d\n&quot;</span>, signature);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;back %d\n&quot;</span>, <span class="t-fn">power</span>(signature, PUBLIC_KEY));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;forged %d\n&quot;</span>, <span class="t-fn">power</span>(signature + <span class="t-num">1</span>, PUBLIC_KEY));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Always take the remainder at once: 5, then 5 × 5 = 25, then 25 × 5 = 125, and 125 % 33 = 26, and so on.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>signature 14
+back 5
+forged 9</samp></pre></figure>
+<p>5 to the power of 7 goes over 5, 25, 26, 31, 23, 16, 14. And 14 × 14 = 196, the remainder is 31. 31 × 14 = 434, and the remainder is 5. If the signature is changed by only 1, something completely different comes out.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Faster powers</span></h3><p><code class="whole">power</code> in <code class="whole">toy.c</code> needs 2753 multiplications. For a real key with 600 digits, the universe would not live long enough. There is a trick: one goes through the exponent <em>bit by bit</em>. An example: 5 is <code class="whole">101</code> in binary, so a to the power of 5 is a⁴ × a¹. The numbers a¹, a², a⁴, a⁸ and so on are found by squaring again and again. One multiplies only those together for which the bit is 1.</p>
+<p>Complete <code class="whole">power</code> in this way. <code class="whole">steps</code> counts the rounds of the loop. The program should print 493 and 12 steps, then 959366170 and 40 steps.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* base to the power of exponent, remainder when divided by n (n below 2^32) */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint64_t <span class="t-fn">power</span>(uint64_t base, uint64_t exponent, uint64_t n)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint64_t result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)base;
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)exponent;
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)n;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%llu\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span>)<span class="t-fn">power</span>(<span class="t-num">3208</span>, <span class="t-num">2753</span>, <span class="t-num">3233</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="22">    steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%llu\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span>)<span class="t-fn">power</span>(<span class="t-num">2</span>, <span class="t-num">1000000000000</span>, <span class="t-num">1000000007</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>While <code class="whole">exponent</code> is larger than 0: if the lowest bit is 1, <code>result = result * base % n</code>. Then <code class="whole">base = base * base % n</code>, and move <code class="whole">exponent</code> to the right by 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> steps;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* base to the power of exponent, remainder when divided by n (n below 2^32) */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint64_t <span class="t-fn">power</span>(uint64_t base, uint64_t exponent, uint64_t n)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint64_t result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (base %= n; exponent &gt; <span class="t-num">0</span>; exponent &gt;&gt;= <span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (exponent &amp; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">            result = result * base % n;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        base = base * base % n;
+</span><span class="ln" data-n="16">        steps++;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%llu\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span>)<span class="t-fn">power</span>(<span class="t-num">3208</span>, <span class="t-num">2753</span>, <span class="t-num">3233</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="25">    steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%llu\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span>)<span class="t-fn">power</span>(<span class="t-num">2</span>, <span class="t-num">1000000000000</span>, <span class="t-num">1000000007</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>493
+12 steps
+959366170
+40 steps</samp></pre></figure></div></div></div>
+<p>12 steps in place of 2753, and 40 in place of a million millions. The number of steps is the number of bits of the exponent. For a key with 2048 bits, these are about 2000 steps, only with very long numbers.</p>
+</details><p>Save your program as <code>my-work/19-11/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-11 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-11 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-11#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">A comparison with a hole</span></h3><p>This function compares two hashes. It accepts a wrong one, and this has really happened: a company used a function for <em>strings</em> to compare hashes. Correct <code class="whole">same_hash</code>, so that all 8 bytes are always compared.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { SIZE = <span class="t-num">8</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">same_hash</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> a[SIZE], <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> b[SIZE])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-fn">strncmp</span>((<span class="t-key">const</span> <span class="t-key">char</span> *)a, (<span class="t-key">const</span> <span class="t-key">char</span> *)b, SIZE) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> right[SIZE] = {<span class="t-num">0x3a</span>, <span class="t-num">0x00</span>, <span class="t-num">0x91</span>, <span class="t-num">0x44</span>, <span class="t-num">0xc2</span>, <span class="t-num">0x18</span>, <span class="t-num">0x77</span>, <span class="t-num">0x05</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> forged[SIZE] = {<span class="t-num">0x3a</span>, <span class="t-num">0x00</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> other[SIZE] = {<span class="t-num">0x3b</span>, <span class="t-num">0x00</span>, <span class="t-num">0x91</span>, <span class="t-num">0x44</span>, <span class="t-num">0xc2</span>, <span class="t-num">0x18</span>, <span class="t-num">0x77</span>, <span class="t-num">0x05</span>};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;right: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, right) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;forged: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, forged) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;other: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, other) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does the byte <code class="whole">0x00</code> mean for a function that compares strings?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Collect all differences in one variable: <code class="whole">different |= a[i] ^ b[i]</code>. The loop then always goes through all bytes, and so it always takes the same time.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">8</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">same_hash</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> a[SIZE], <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> b[SIZE])
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">char</span> different = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="11">        different |= a[i] ^ b[i];
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> different == <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> right[SIZE] = {<span class="t-num">0x3a</span>, <span class="t-num">0x00</span>, <span class="t-num">0x91</span>, <span class="t-num">0x44</span>, <span class="t-num">0xc2</span>, <span class="t-num">0x18</span>, <span class="t-num">0x77</span>, <span class="t-num">0x05</span>};
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> forged[SIZE] = {<span class="t-num">0x3a</span>, <span class="t-num">0x00</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>, <span class="t-num">0xff</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> other[SIZE] = {<span class="t-num">0x3b</span>, <span class="t-num">0x00</span>, <span class="t-num">0x91</span>, <span class="t-num">0x44</span>, <span class="t-num">0xc2</span>, <span class="t-num">0x18</span>, <span class="t-num">0x77</span>, <span class="t-num">0x05</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;right: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, right) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;forged: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, forged) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;other: %s\n&quot;</span>, <span class="t-fn">same_hash</span>(right, other) ? <span class="t-str">&quot;same&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>right: same
+forged: different
+other: different</samp></pre></figure></div></div></div>
+<p><code class="whole">strncmp</code> stops at the first 0. So only two bytes had to be right. An attacker tries out some 65,000 variants, and one of them fits. This is the story of the Wii from <a href="05-06-strings-by-hand.html">Copying and comparing strings</a>. <code class="whole">memcmp</code> would be right here as well. But it stops at the first difference, and with secret values, the time that it needs can give something away. The loop with <code class="whole">|=</code> avoids both.</p>
+</details><p>Save your program as <code>my-work/19-11/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-11 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-11 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-11#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Genuine or forged?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 N KEY</code> gets the public key, and reads signed messages from standard input: <code class="whole">SIGNATURE TEXT</code>. The hash is a very simple one: begin with 7, and for each character of the text, <code>hash = (hash * 31 + character) % N</code>. A message is genuine if the signature to the power of KEY gives this hash (always with the remainder of N). For <code class="whole">./ex4 3233 17</code> and</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">2109 open the door
+</span><span class="ln" data-n="2">2109 open the window
+</span><span class="ln" data-n="3">811 version 5
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">genuine: open the door
+</span><span class="ln" data-n="2">FORGED: open the window
+</span><span class="ln" data-n="3">genuine: version 5
+</span></code></pre></figure>
+<p>The text begins behind the first blank, and goes to the end of the line. It may be empty. N is from 2 to 1,000,000,000, KEY from 1 to 1,000,000,000, the signature from 0 to N − 1. A line has at most 200 characters. The exit status is 0 if all are genuine, otherwise 1. A line that does not begin with a number in this range, or that has no blank behind it: <code class="whole">line N: wrong</code> on stderr and exit status 2. Wrong use: <code class="whole">Usage: ex4 N KEY</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Take the fast <code class="whole">power</code> from exercise 2. With <code class="whole">uint64_t</code>, nothing overflows here.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strtoul</code> tells you with <code class="whole">end</code> where the number ends. There must be a blank, and the text begins behind it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> uint64_t <span class="t-fn">power</span>(uint64_t base, uint64_t exponent, uint64_t n)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    uint64_t result = <span class="t-num">1</span> % n;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (base %= n; exponent &gt; <span class="t-num">0</span>; exponent &gt;&gt;= <span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (exponent &amp; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="14">            result = result * base % n;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">        base = base * base % n;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> uint64_t <span class="t-fn">hash_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint64_t n)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    uint64_t hash = <span class="t-num">7</span> % n;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="26">        hash = (hash * <span class="t-num">31</span> + (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text) % n;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* A number at the beginning of the text, up to most. end: behind it. */</span>
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> most, uint64_t *value, <span class="t-key">char</span> **end)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> n = <span class="t-fn">strtoull</span>(text, end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    *value = n;
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-fn">isdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">0</span>]) &amp;&amp; n &lt;= most;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">char</span> line[<span class="t-num">220</span>];
+</span><span class="ln" data-n="43">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="44">    uint64_t n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">    uint64_t key = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">bool</span> all = <span class="t-key">true</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">1000000000</span>, &amp;n, &amp;end) || *end != <span class="t-str">&#x27;\0&#x27;</span> || n &lt; <span class="t-num">2</span>
+</span><span class="ln" data-n="49">        || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">1000000000</span>, &amp;key, &amp;end) || *end != <span class="t-str">&#x27;\0&#x27;</span> || key &lt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 N KEY\n&quot;</span>);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="54">        uint64_t signature = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="57">        <span class="t-key">if</span> (!<span class="t-fn">parse</span>(line, n - <span class="t-num">1</span>, &amp;signature, &amp;end) || *end != <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="58">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="59">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">        <span class="t-key">const</span> <span class="t-key">char</span> *text = end + <span class="t-num">1</span>;
+</span><span class="ln" data-n="63">        <span class="t-key">bool</span> genuine = <span class="t-fn">power</span>(signature, key, n) == <span class="t-fn">hash_of</span>(text, n);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, genuine ? <span class="t-str">&quot;genuine&quot;</span> : <span class="t-str">&quot;FORGED&quot;</span>, text);
+</span><span class="ln" data-n="66">        all = all &amp;&amp; genuine;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> all ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="69">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 3233 17</code><button type="button" class="copy" data-copy="./ex4 3233 17">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3233 17; exit status 1)</span></figcaption><pre tabindex="0"><samp>genuine: open the door
+FORGED: open the window
+genuine: version 5</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3233 17)</span></figcaption><pre tabindex="0"><samp>genuine: open the door</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3233 17; exit status 2)</span></figcaption><pre tabindex="0"><samp>3233 too large
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3233; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 N KEY</samp></pre></figure></div></div></div>
+<p>This simple hash is not a cryptographic one. There are only 3233 different values, so an attacker who is allowed to add some characters to the text finds one with the same hash within a moment. A signature is only as good as its hash.</p>
+</details><p>Save your program as <code>my-work/19-11/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-11 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-11 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-11#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Break the small key</span></h3><p>In RSA, the private key can be calculated from the public one, if one can find the two prime numbers P and Q whose product is N. Then:</p>
+<ul>
+<li>PHI = (P − 1) × (Q − 1)</li>
+<li>the private key D is the smallest number from 1 on for which KEY × D, divided by PHI, leaves the remainder 1.</li>
+</ul>
+<p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 N KEY</code> prints the primes, the smaller one first, and the private key. For <code class="whole">./ex5 3233 17</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3233 = 53 x 61
+</span><span class="ln" data-n="2">private key 2753
+</span></code></pre></figure>
+<p>N is from 6 to 1,000,000,000,000, KEY from 2 to 1,000,000. If N is not the product of two different primes, print <code class="whole">not a key</code> and end with exit status 1. The same if there is no such D, or if KEY is not smaller than PHI. Wrong use: <code class="whole">Usage: ex5 N KEY</code> on stderr and 2. Your program should not need more than a second.</p>
+
+<details class="hint"><summary>Hint</summary><p>Look for the smallest divisor from 2 on. It is always a prime number. It is at most the square root of N, so at most a million. Then check whether the other factor is a prime number, too.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>To find D, do not try out all numbers. &quot;KEY × D divided by PHI leaves the remainder 1&quot; means: KEY × D = 1 + i × PHI, for some whole number <code class="whole">i</code>. So go through <code class="whole">i</code> = 0, 1, 2, ... until <code class="whole">1 + i * PHI</code> can be divided by KEY without a remainder. (Since D is smaller than PHI, <code class="whole">i</code> is always smaller than KEY.)</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The smallest divisor from 2 on. For a prime number, this is n itself. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> <span class="t-fn">smallest_divisor</span>(<span class="t-key">long</span> <span class="t-key">long</span> n)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">long</span> <span class="t-key">long</span> i = <span class="t-num">2</span>; i * i &lt;= n; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (n % i == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> <span class="t-key">long</span> least, <span class="t-key">long</span> <span class="t-key">long</span> most, <span class="t-key">long</span> <span class="t-key">long</span> *value)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    *value = <span class="t-fn">strtoll</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-fn">isdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">0</span>]) &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *value &gt;= least &amp;&amp; *value &lt;= most;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">long</span> <span class="t-key">long</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> <span class="t-key">long</span> key = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">6</span>, <span class="t-num">1000000000000</span>, &amp;n) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">2</span>, <span class="t-num">1000000</span>, &amp;key)) {
+</span><span class="ln" data-n="31">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 N KEY\n&quot;</span>);
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">long</span> <span class="t-key">long</span> p = <span class="t-fn">smallest_divisor</span>(n);
+</span><span class="ln" data-n="36">    <span class="t-key">long</span> <span class="t-key">long</span> q = n / p;
+</span><span class="ln" data-n="37">    <span class="t-key">long</span> <span class="t-key">long</span> phi = (p - <span class="t-num">1</span>) * (q - <span class="t-num">1</span>);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (p == n || p == q || <span class="t-fn">smallest_divisor</span>(q) != q || key &gt;= phi) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;not a key\n&quot;</span>);
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">long</span> <span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; key; i++) {
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> ((<span class="t-num">1</span> + i * phi) % key == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="45">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld = %lld x %lld\n&quot;</span>, n, p, q);
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;private key %lld\n&quot;</span>, (<span class="t-num">1</span> + i * phi) / key);
+</span><span class="ln" data-n="47">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;not a key\n&quot;</span>);
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 3233 17</code><button type="button" class="copy" data-copy="./ex5 3233 17">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 3233 17)</span></figcaption><pre tabindex="0"><samp>3233 = 53 x 61
+private key 2753</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 999962000357 65537)</span></figcaption><pre tabindex="0"><samp>999962000357 = 999979 x 999983
+private key 839354861861</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 3233 6; exit status 1)</span></figcaption><pre tabindex="0"><samp>not a key</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 49 5; exit status 1)</span></figcaption><pre tabindex="0"><samp>not a key</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 3233; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 N KEY</samp></pre></figure></div></div></div>
+<p>A key with 12 digits falls within milliseconds. With each two more digits, it takes about ten times as long. With 600 digits, nobody knows a way. The whole safety of RSA is based on this: multiplying is easy, taking apart is hard. Nobody has <em>proved</em> that there is no fast way.</p>
+</details><p>Save your program as <code>my-work/19-11/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-11 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-11 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-11#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does a right CRC say about an image?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It comes from the maker.</span><span class="fb" hidden>Everybody can calculate a CRC.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>It was probably not changed by accident.</span><span class="fb" hidden>Yes. Against people who do it on purpose, it does not help.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It contains no mistakes in the program.</span><span class="fb" hidden>No checksum can say this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A CRC is against noise, a signature is against people.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which key is in the devices?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>the public one</span><span class="fb" hidden>Yes. With it, one can only check.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>the private one</span><span class="fb" hidden>Then opening a single device would be enough to sign for all.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>both</span><span class="fb" hidden>The private one never leaves the maker.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Everybody can check, only one can sign.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>An attacker installs an old version with a known hole. Its signature is right. What was missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>a longer key</span><span class="fb" hidden>The signature was not broken.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>encryption</span><span class="fb" hidden>The attacker need not read the program for this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>a smallest allowed version</span><span class="fb" hidden>Yes, a protection against going back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A signature never expires.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the root of trust?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the server with the updates</span><span class="fb" hidden>The device must not trust it. The signature is enough.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>the first program, which cannot be changed, together with its key</span><span class="fb" hidden>Yes. It checks the next step, and so on.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the application</span><span class="fb" hidden>It is at the end of the chain.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If the first link can be replaced, all others are worthless.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why was the private key of the PlayStation 3 found?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Somebody stole it from the company.</span><span class="fb" hidden>It was calculated.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The method ECDSA is broken.</span><span class="fb" hidden>It is safe if one uses it rightly.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The same &quot;random&quot; number was used for every signature.</span><span class="fb" hidden>Yes. Two equations were enough.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In cryptography, small mistakes in the use are the usual way in.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>CRC: against accidents. Signature: against people.</li>
+<li>A cryptographic hash is a fingerprint. SHA-256 has 32 bytes.</li>
+<li>The private key signs, at the maker. The public key checks, in each device.</li>
+<li>Sign everything that the device uses, also version and product.</li>
+<li>Secure boot: each step checks the next one. The first one cannot be changed.</li>
+<li>Rollback protection: a smallest allowed version.</li>
+<li>Do not write cryptography yourself. Test with wrong signatures.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You want</th>
+  <th>Take</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>to notice errors on the way</td>
+  <td>CRC</td>
+</tr>
+<tr>
+  <td>to compare whether two files are equal</td>
+  <td>SHA-256</td>
+</tr>
+<tr>
+  <td>to know that it comes from the maker</td>
+  <td>signature, such as Ed25519</td>
+</tr>
+<tr>
+  <td>to have the same with a common secret</td>
+  <td>HMAC</td>
+</tr>
+<tr>
+  <td>that nobody can read it</td>
+  <td>encryption, in addition</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The device is now protected, also against you: with the read-out protection, no debug probe gets in any more. But during development, you need this door. What exactly is behind the small connector with ten pins, and what can one do with it if printing texts is not enough? This is the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-11-trusted-firmware"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-10-firmware-update.html"><small>Previous</small>Firmware update</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -860,8 +860,8 @@ Before finishing a chapter, check its text against its lines here and update the
 19-10 | reviewed | firmware update
 19-10 | reviewed | A/B images
 19-10 | reviewed | rollback
-19-11 | todo | image signing
-19-11 | todo | secure boot overview
+19-11 | reviewed | image signing
+19-11 | reviewed | secure boot overview
 19-12 | todo | JTAG/SWD
 19-12 | todo | OpenOCD and gdbserver
 19-12 | todo | logic analyser basics
