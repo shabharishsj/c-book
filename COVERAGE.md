@@ -770,8 +770,8 @@ Before finishing a chapter, check its text against its lines here and update the
 17-08 | reviewed | UART framing
 17-08 | reviewed | baud error
 17-08 | reviewed | polling driver
-17-09 | todo | UART with interrupts and a ring buffer
-17-09 | todo | RS-485 overview
+17-09 | reviewed | UART with interrupts and a ring buffer
+17-09 | reviewed | RS-485 overview
 17-10 | todo | SPI and its modes
 17-10 | todo | chip select
 17-11 | todo | I2C

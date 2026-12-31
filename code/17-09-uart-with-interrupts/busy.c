@@ -43,9 +43,9 @@ int main(void)
     serial_start(CLOCK, 115200);
 
     before = ms;
-    print("this line was put into the ring in one go\n");
+    print("this line is put into the ring\n");
     if (ms - before <= 1) {
-        print("and main did not wait for it\n");
+        print("and main does not wait\n");
     }
     be_busy(500);                               /* nobody asks for characters */
     print("arrived meanwhile: ");

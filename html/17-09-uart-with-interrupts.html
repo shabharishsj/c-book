@@ -23,15 +23,15 @@
 <main id="main">
 <div class="opening"><p class="chapter-id">Chapter 17-09</p>
 <h1>UART with interrupts</h1><span class="huge" aria-hidden="true">17</span></div>
-<p>At the beginning of the 1980s, the serial port of a PC had room for exactly one received character. When it came, the processor had to fetch it before the next one was there. As long as modems were slow, this was no problem. But they became faster and faster, and the PC had more and more to do at the same time. So characters got lost.</p>
+<p>At the beginning of the 1980s, PCs talked to each other over the telephone, with a <em>modem</em>, a box that turned characters into sounds. It was connected to the serial port. The chip in this port, a UART with the number 8250, had room for exactly one received character. When it came, the processor had to fetch it before the next one was there. As long as the modems were slow, this was no problem. But they became faster and faster, and the PC had more and more to do at the same time. So characters got lost.</p>
 <p>The maker of the chip, National Semiconductor, developed a successor with the number 16550. It had room for 16 characters in a row, a small queue in hardware. If the processor came a little late, they were all still there. It was exactly what was needed.</p>
-<p>Only: it did not work. The queue had a mistake, and the programs had to leave it switched off. So the new chip behaved like the old one. In 1987, a corrected version came, the 16550A. For years, programs therefore asked at the start: &quot;Which one are you?&quot;, and used the queue only if the answer was right. The name still lives on. Many UARTs in today's chips are &quot;16550-compatible&quot;.</p>
+<p>Only: it did not work. There was a mistake in the queue, and the programs had to leave it switched off. So the new chip behaved like the old one. In 1987, a corrected version came, the 16550A. A program can see the difference in one of its registers. So for years, programs looked there first, and used the queue only with the right version. The number 16550 still lives on. Many UARTs in today's chips are &quot;16550-compatible&quot;.</p>
 <p>Your UART has room for one single character, too. In this chapter, you give it the queue that it does not have. You build it yourself, out of an interrupt and a ring buffer. And this one will work.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
 <li>Receive in the background, without losing anything while <code class="whole">main</code> is busy</li>
 <li>Send in the background, so that <code class="whole">main</code> does not have to wait</li>
-<li>Know when the sender must be started, and when it goes to sleep</li>
+<li>Know who sends the first byte, and what happens after the last one</li>
 <li>Calculate how large the ring buffers have to be</li>
 <li>Say how RS-485 connects many devices with two wires</li>
 </ul>
@@ -41,7 +41,7 @@
 <p>The idea is a division of work. The handler does only the urgent part: it fetches the byte, and puts it into a ring buffer. <code class="whole">main</code> does the rest, whenever it has time.</p>
 
 <figure class="diagram flow" role="img" aria-label="A byte arrives at the UART. The interrupt handler takes it out of the register and puts it into the ring buffer. If the ring is full, it counts a lost byte. Later, main takes it out of the ring."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>A byte arrives</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Handler: read <code class="whole">DATA</code></span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is there room in the ring?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>Count it as lost</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Put it in</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>Later: <code class="whole">main</code> takes it out</span></span></div></div></div></figure>
-<p>You know the ring buffer from <a href="14-06-ring-buffer.html">Ring buffer</a>. There, you learned something that is worth gold now: if only <em>one</em> side writes <code class="whole">in</code>, and only the <em>other</em> side writes <code class="whole">out</code>, both can work without locking each other. The handler is the one, and <code class="whole">main</code> the other.</p>
+<p>You know the ring buffer from <a href="14-06-ring-buffer.html">Ring buffer</a>. There, you learned something that is very useful now: if only <em>one</em> side writes <code class="whole">in</code>, and only the <em>other</em> side writes <code class="whole">out</code>, both can work without locking each other. The handler is the one, and <code class="whole">main</code> the other.</p>
 
 <section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The letter box</span></p><p>Without a letter box, you would have to be at home when the postman comes. If you are not, the letter goes back. With a letter box, he throws it in, and you empty it in the evening. Neither has to wait for the other. The box only has to be large enough for the longest time that you are away.</p>
 <p><strong>Where this breaks down:</strong> a postman sees that the box is full, and comes back tomorrow. The UART simply goes on receiving, and what does not fit is gone.</p>
@@ -54,9 +54,63 @@
 <li>If the sender is idle, <code class="whole">main</code> writes the first byte into <code class="whole">DATA</code> itself. All others are fetched by the handler.</li>
 <li>When the ring is empty, the handler notes that the sender is idle again.</li>
 </ul>
-<p>And exactly in this place, <code class="whole">main</code> and the handler can get in each other's way. <code class="whole">main</code> sees &quot;is still sending&quot;, and puts a byte into the ring. At the same moment, the handler finds the ring empty, and stops. Then the byte lies in the ring, and nobody fetches it. So this short piece needs locked interrupts.</p>
+<p>And exactly in this place, <code class="whole">main</code> and the handler can get in each other's way. Suppose that <code class="whole">main</code> first looks at whether something is being sent, and only then puts its byte into the ring:</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th><code class="whole">main</code></th>
+  <th>Handler</th>
+  <th>Ring</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>looks: &quot;still sending, so I need not start&quot;</td>
+  <td></td>
+  <td>empty</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td></td>
+  <td>comes, finds the ring empty, and stops sending</td>
+  <td>empty</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>puts its byte into the ring</td>
+  <td></td>
+  <td>1 byte</td>
+</tr>
+</tbody>
+</table>
+<p>Now a byte lies in the ring, nothing is being sent, and nobody will start the chain. So the order must be the other way round: <strong>first put the byte in, then look.</strong> If the handler comes in between, it finds the byte, and sends it. In addition, we lock the interrupts while looking and starting. With this order, it would not even be necessary for our small driver. But as soon as somebody calls <code class="whole">serial_write</code> from another handler as well, it is.</p>
 
 <h2 id="the-driver">The driver</h2>
+<p>Our UART has two interrupts: number 0 for &quot;a byte has arrived&quot;, and number 1 for &quot;a byte was sent&quot;. For this, there are some new things in its registers:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Bits</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CONTROL</code></td>
+  <td>2 and 3</td>
+  <td>permit the interrupt for sending (2) and receiving (3)</td>
+</tr>
+<tr>
+  <td><code class="whole">INTERRUPT</code> (<code class="whole">0x0C</code>)</td>
+  <td>0 and 1</td>
+  <td>the flags: sent (0), arrived (1). Write 1 to clear</td>
+</tr>
+</tbody>
+</table>
+<p>As with the <a href="17-03-timers.html">timers</a>, each handler deletes its flag first.</p>
 
 <figure class="code"><figcaption><span class="file">serial.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SERIAL_H
 </span><span class="ln" data-n="2"><span class="t-pre">#define</span> SERIAL_H
@@ -77,7 +131,7 @@
 </span><span class="ln" data-n="17"><span class="t-com">/* So many received characters were lost because the ring was full. */</span>
 </span><span class="ln" data-n="18">uint32_t <span class="t-fn">serial_lost</span>(<span class="t-key">void</span>);
 </span><span class="ln" data-n="19"> 
-</span><span class="ln" data-n="20"><span class="t-com">/* Waits until everything is really on the wire. */</span>
+</span><span class="ln" data-n="20"><span class="t-com">/* Waits until everything has been handed over to the UART. */</span>
 </span><span class="ln" data-n="21"><span class="t-key">void</span> <span class="t-fn">serial_flush</span>(<span class="t-key">void</span>);
 </span><span class="ln" data-n="22"> 
 </span><span class="ln" data-n="23"><span class="t-pre">#endif</span>
@@ -217,8 +271,8 @@
 <p>Look at the three places in which the two sides meet:</p>
 <ul>
 <li><strong><code class="whole">put</code> writes the byte first, and <code class="whole">in</code> only afterwards.</strong> So the other side never sees a place that is not filled yet. All of it is <code class="whole">volatile</code>, so the compiler keeps this order.</li>
-<li><strong><code class="whole">send_next</code> is called from two sides</strong>, by the handler and by <code class="whole">main</code>. That is why <code class="whole">main</code> locks the interrupts for it. This takes only a few instructions, and not the whole time of sending.</li>
-<li><strong><code class="whole">sending</code> is set in the same step</strong> in which the ring is looked at. There is no gap between them.</li>
+<li><strong><code class="whole">serial_write</code> puts everything in first, and looks at <code class="whole">sending</code> only afterwards.</strong></li>
+<li><strong><code class="whole">send_next</code> is called from two sides</strong>, by the handler and by <code class="whole">main</code>. So here, <code class="whole">main</code> changes <code class="whole">out</code>, which normally only the handler changes. This is the one exception from the rule &quot;one writer for each counter&quot;. It is allowed because the interrupts are locked at this moment. This takes only a few instructions, and not the whole time of sending.</li>
 </ul>
 <p>Now a test on the emulated chip. <code class="whole">main</code> is busy, and does not look at the serial port for a while. Meanwhile, somebody types:</p>
 
@@ -267,9 +321,9 @@
 </span><span class="ln" data-n="43">    <span class="t-fn">serial_start</span>(CLOCK, <span class="t-num">115200</span>);
 </span><span class="ln" data-n="44"> 
 </span><span class="ln" data-n="45">    before = ms;
-</span><span class="ln" data-n="46">    <span class="t-fn">print</span>(<span class="t-str">&quot;this line was put into the ring in one go\n&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">print</span>(<span class="t-str">&quot;this line is put into the ring\n&quot;</span>);
 </span><span class="ln" data-n="47">    <span class="t-key">if</span> (ms - before &lt;= <span class="t-num">1</span>) {
-</span><span class="ln" data-n="48">        <span class="t-fn">print</span>(<span class="t-str">&quot;and main did not wait for it\n&quot;</span>);
+</span><span class="ln" data-n="48">        <span class="t-fn">print</span>(<span class="t-str">&quot;and main does not wait\n&quot;</span>);
 </span><span class="ln" data-n="49">    }
 </span><span class="ln" data-n="50">    <span class="t-fn">be_busy</span>(<span class="t-num">500</span>);                               <span class="t-com">/* nobody asks for characters */</span>
 </span><span class="ln" data-n="51">    <span class="t-fn">print</span>(<span class="t-str">&quot;arrived meanwhile: &quot;</span>);
@@ -284,20 +338,21 @@
 
 <figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build busy.c serial.c -o busy.elf</kbd>
 <kbd>$ (echo &quot;status&quot;; sleep 1) | board -kernel busy.elf</kbd>
-this line was put into the ring in one go
-and main did not wait for it
+this line is put into the ring
+and main does not wait
 arrived meanwhile: status
 nothing lost</samp></pre></figure>
-<p>The seven characters of <code class="whole">status</code> and its end of line came while <code class="whole">main</code> was not looking. With the driver from the last chapter, only the last one or the first one would have been left.</p>
+<p>(Both lines together have 54 characters, so they fit into the ring with its 64 places. If there is no room, <code class="whole">serial_write</code> returns a smaller number, and the rest is missing.)</p>
+<p><code class="whole">status</code> and its end of line, seven characters, came while <code class="whole">main</code> was not looking. The UART itself has room for only one of them. So with the driver from the last chapter, six would have been lost.</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The chain that breaks off</span></p><p><strong>What you see:</strong> the output stops in the middle of a line. As soon as you print something else, the rest appears.</p>
-<p><strong>Why:</strong> the handler has just found the ring empty, and is about to set <code class="whole">sending = false</code>. In a driver without locking, <code class="whole">main</code> came shortly before that, saw <code class="whole">sending == true</code>, and only put its byte into the ring. Now it waits there until somebody starts the chain again.</p>
-<p><strong>How to avoid it:</strong> as above. Look at <code class="whole">sending</code> and start the chain with locked interrupts. This mistake appears perhaps once in ten thousand lines. So do not try to find it by testing, but by reading: which variables do both sides change?</p>
+<p><strong>Why:</strong> the driver does it in the wrong order. These are the three steps from the table above: <code class="whole">main</code> looks, the handler comes and stops, <code class="whole">main</code> puts its byte in. Now it waits there until somebody starts the chain again.</p>
+<p><strong>How to avoid it:</strong> first put it in, then look, and do the looking and starting with locked interrupts. This mistake appears perhaps once in ten thousand lines. So do not try to find it by testing, but by reading: which variables do both sides change?</p>
 </section>
 
 <h2 id="how-large-must-the-ring-be">How large must the ring be?</h2>
 <p>This is not a matter of taste. One can calculate it: <strong>size = bytes per second x the longest time in which nobody empties it.</strong></p>
-<p>At 115,200 baud, 11,520 bytes come per second at most. If <code class="whole">main</code> sometimes needs 5 milliseconds for one round, these are 57.6 bytes. So 64 are just enough, and 128 are safe. If the protocol only knows commands of 20 characters, and the other side waits for the answer, 32 are enough, no matter how slow <code class="whole">main</code> is.</p>
+<p>At 115,200 baud, 11,520 bytes come per second at most. If <code class="whole">main</code> sometimes needs 5 milliseconds for one round, these are 57.6 bytes. So 64 are just enough, and 128 are safe. And if a device only gets short commands of at most 20 characters, and nobody sends the next one before the answer has come, 32 are enough, no matter how slow <code class="whole">main</code> is.</p>
 
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Measure the highest level</span></p><p>Let the driver remember how full the ring has ever been, and show this number in a test command. If it says 60 of 64 after a week, you know that it was close, before anything is lost. The same trick helps with the stack.</p>
 </section>
@@ -305,7 +360,7 @@ nothing lost</samp></pre></figure>
 <ul>
 <li><strong>When receiving:</strong> throw the new byte away, and <em>count</em> it. A counter that is not 0 tells you later what was wrong.</li>
 <li><strong>When sending:</strong> either tell the caller that not everything had room (as here), or wait. For debug messages, it is best to throw away the rest. A device must not stand still because nobody reads its messages.</li>
-<li><strong>Flow control:</strong> there are two more wires, <code class="whole">RTS</code> and <code class="whole">CTS</code> (<em>request to send</em>, <em>clear to send</em>). With them, the receiver says &quot;stop, please&quot; before its ring is full. Many UARTs do this in hardware.</li>
+<li><strong>Flow control:</strong> there are two more wires. Each side has an output <code class="whole">RTS</code> (<em>request to send</em>), which is connected to the input <code class="whole">CTS</code> (<em>clear to send</em>) of the other one. With its RTS, a side says &quot;I still have room&quot; or &quot;stop, please&quot;. The other side looks at its CTS before each byte. Many UARTs do this in hardware.</li>
 </ul>
 
 <fieldset class="activity quiz"><legend>Quick question</legend><p>At 9600 baud, a device receives without a pause. <code class="whole">main</code> empties the ring at least every 100 ms. How large must it be at least?</p>
@@ -314,26 +369,26 @@ nothing lost</samp></pre></figure>
 <h2 id="two-wires-for-many-devices-rs-485">Two wires for many devices: RS-485</h2>
 <p>The UART connects exactly two devices, and with 3.3 volts, only over a metre or two. In factories, buildings and trains, dozens of devices hang on one cable that is hundreds of metres long. For this, there is <strong>RS-485</strong>. The frames are the same as with every UART. Only the wires are different:</p>
 <ul>
-<li><strong>Two wires, A and B, for one signal.</strong> They always carry opposite levels, and the receiver looks only at the <em>difference</em>. If a motor disturbs the cable, it disturbs both wires in the same way, and the difference remains.</li>
-<li><strong>Everybody hangs on the same pair.</strong> So only one may send at a time, and all others listen (<em>half duplex</em>). For this, each device has a small converter chip with one more pin: <em>driver enable</em>, <strong>DE</strong>. High means &quot;I am sending&quot;. Low means &quot;I am only listening&quot;.</li>
-<li><strong>At both ends</strong> of the cable, there is a resistor of 120 ohms, so that the signal is not reflected there like an echo.</li>
+<li><strong>Two wires, A and B, for one signal.</strong> They always carry opposite levels, and the receiver looks only at the <em>difference</em>. If a motor disturbs the cable, both wires become higher or lower together, and the difference between them stays the same.</li>
+<li><strong>Everybody hangs on the same pair.</strong> So only one may send at a time, and all others listen (<em>half duplex</em>). Each device has a small converter chip between its UART and the two wires. It has an input called <strong>DE</strong> (<em>driver enable</em>). High means: put my signal on the wires. Low means: let go of the wires, and only listen.</li>
+<li><strong>At both ends</strong> of the cable, there is a resistor of 120 ohms. Without it, a quick signal would be thrown back at the end of a long cable, like an echo, and disturb the following bits.</li>
 </ul>
-<p>Because all share one pair, they need rules. Usually, there is one <em>master</em>. It calls a device by its number, for example &quot;number 5, how warm is it?&quot;, and only number 5 may answer. The best-known protocol of this kind, <strong>Modbus</strong>, comes from 1979, and is still in heating systems, solar plants and machines everywhere.</p>
+<p>Because all share one pair, they need rules. Usually, there is one <em>master</em>. It calls a device by its number, for example &quot;number 5, how warm is it?&quot;, and only number 5 may answer. The best-known protocol of this kind, <strong>Modbus</strong>, comes from 1979, and is still used in heating systems, solar plants and machines everywhere.</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The answer that cuts itself off</span></p><p><strong>What you see:</strong> the last one or two characters of each answer are missing or damaged, but only with RS-485. Directly at the UART, everything is all right.</p>
-<p><strong>Why:</strong> after the last byte, the program sets DE to low, so that others can speak. It did so when the UART said &quot;ready for the next byte&quot;. But this only means that the <em>data register</em> is empty. The last byte is still on its way, bit by bit, in the shift register behind it. So the driver is switched off in the middle of it.</p>
-<p><strong>How to avoid it:</strong> many UARTs have two different flags for this. <em>TXE</em>: the register is empty, the next byte may come. <em>TC</em> (<em>transmission complete</em>): the last stop bit has really been sent. For switching DE, one needs the second one. Many chips can also switch DE by themselves in hardware.</p>
+<p><strong>Why:</strong> after the last byte, the program sets DE to low, so that others can speak. It did so when the UART said &quot;ready for the next byte&quot;. But this only means that the <em>data register</em> is empty. Behind it, the UART has a second place, the <em>shift register</em>, from which the bits go onto the wire one after the other. The last byte is still there. So the converter chip lets go of the wires in the middle of it.</p>
+<p><strong>How to avoid it:</strong> many UARTs have two different flags for this. <em>TXE</em>: the register is empty, the next byte may come. <em>TC</em> (<em>transmission complete</em>): the last stop bit has really been sent. For switching DE, one needs the second one. (Look into the manual for what your flag really means. Ours, &quot;sent&quot;, is of the first kind.) Many chips can also switch DE by themselves in hardware.</p>
 </section>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where does a message end?</span></p><p>Bytes arrive one after the other. But when is a <em>command</em> complete? There are three usual answers: at a certain character, such as <code class="whole">\n</code> (good for text). After a fixed number of bytes, or one that is given at the beginning (good for binary data). Or after a pause: Modbus says that a silence of 3.5 characters ends a message. Some UARTs can report such a pause as an interrupt of its own (<em>idle line</em>).</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where does a message end?</span></p><p>Bytes arrive one after the other. But when is a <em>command</em> complete? There are three usual answers: at a certain character, such as <code class="whole">\n</code> (good for text). After a certain number of bytes, which is either always the same, or is sent at the beginning (good for binary data). Or after a pause: Modbus says that a silence of 3.5 characters ends a message. Some UARTs can report such a pause as an interrupt of its own (<em>idle line</em>).</p>
 <p>You know the first two ways from <a href="15-02-when-reads-come-up-short.html">When reads come up short</a>. Nothing has changed: a serial line is a stream, too, and has no borders.</p>
 </section>
 
-<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does an interrupt for each byte not cost too much time?</strong> At 115,200 baud, 11,520 interrupts come per second. If each takes 2 microseconds, this is 2.3 percent of the time. At 3 million baud, it would be more than half. Then DMA is the right tool, in <span class="soon" title="This chapter is not written yet">one of the next chapters</span>. Or a UART with a queue in hardware, as in the 16550A: then there is only one interrupt for 14 bytes.</p>
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does an interrupt for each byte not cost too much time?</strong> At 115,200 baud, 11,520 interrupts come per second. Suppose that each of them takes 2 microseconds. Then this is 2.3 percent of the time. At 3 million baud, it would be more than half. Then one lets another part of the hardware carry the bytes, as you will see in <span class="soon" title="This chapter is not written yet">DMA</span>. Or one takes a UART with a queue in hardware, as in the 16550A. It can be set so that it reports only when 14 of its 16 places are full.</p>
 <p><strong>Why <code class="whole">% SIZE</code> with a power of two?</strong> Because <code class="whole">in</code> and <code class="whole">out</code> run on for ever, and overflow at some time. With a power of two, the place is still right after the overflow. In addition, the compiler makes a single AND out of it.</p>
 </section>
 
-<details class="tier tier-deeper"><summary><h2 id="two-handlers-one-register">Two handlers, one register</h2><span class="tag">Deeper</span></summary><p>On many chips, the UART has only <em>one</em> interrupt for everything: received, sent, error. Then the handler has to look at the flags, and there may be several at once. The usual form is:</p>
+<details class="tier tier-deeper"><summary><h2 id="two-handlers-one-register">Two handlers, one register</h2><span class="tag">Deeper</span></summary><p>On many other chips, the UART has only <em>one</em> interrupt for everything: received, sent, error. Then the handler has to look at the flags, and there may be several at once. The usual form is this one. (The names are different on every chip, and this does not fit our board.)</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">uart_handler</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="2">{
@@ -356,7 +411,7 @@ nothing lost</samp></pre></figure>
 <h2 id="exercises">Exercises</h2>
 <p>They run on the PC. Save your answers in <code class="whole">my-work/17-09/</code>.</p>
 
-<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who is lost?</span></h3><p>In this simulation, <code class="whole">R</code> means that a byte arrives (they are numbered from 1 on), and <code class="whole">M</code> that <code class="whole">main</code> takes <em>one</em> out. The ring has room for 3. What does it print?</p>
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who is lost?</span></h3><p>In this simulation, <code class="whole">R</code> means that a byte arrives (they are numbered from 1 on), and <code class="whole">M</code> that <code class="whole">main</code> takes <em>one</em> out. The ring has room for 3. (This is not a power of two. It works here because the counters stay small.) What does it print?</p>
 
 <figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"> 
@@ -394,7 +449,7 @@ nothing lost</samp></pre></figure>
 </details>
 
 <details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 (5 lost) 2 3 4 6 -</samp></pre></figure>
-<p>After <code class="whole">RRM</code>, only 2 is in it. Then 3 and 4 fit, and 5 does not. <code class="whole">SIZE</code> is not a power of two here. This works only as long as the counters do not overflow. After 4,294,967,296 bytes, the places would suddenly be wrong.</p>
+<p>After <code class="whole">RRM</code>, only 2 is in it. Then 3 and 4 fit, and 5 does not. In a real device, the counters would overflow after 4,294,967,296 bytes, and with a size of 3, the places would suddenly be wrong.</p>
 </details></section>
 
 <section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Starting the chain</span></h3><p>Complete <code class="whole">serial_write</code> and <code class="whole">handler</code>. <code class="whole">hardware_send</code> plays the register: it may only be called when nothing is being sent. <code class="whole">main</code> lets the hardware finish a byte now and then, and then the handler is called, as on the chip.</p>
@@ -636,11 +691,17 @@ the wire is free</samp></pre></figure></div></div></div>
 
 <section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How large must it be?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 BAUD SIZE</code> simulates a receive ring. In standard input, there is one line per event, in rising order of time (in microseconds):</p>
 <ul>
-<li><code class="whole">TIME burst N</code>: from this time on, N bytes (1 to 100,000) arrive without a pause. The first one is complete after one byte time (10 bits). If the last burst is not finished yet, the new one begins directly after it.</li>
+<li><code class="whole">TIME burst N</code>: from this time on, N bytes (1 to 100,000) arrive without a pause. The first one is complete after one byte time (10 bits). If the burst before it is not finished yet, the new one begins directly after that one.</li>
 <li><code class="whole">TIME read</code>: <code class="whole">main</code> takes out everything that is there at this moment. A byte that is complete at exactly this time is already there.</li>
 </ul>
 <p>For each <code class="whole">read</code>, print <code class="whole">TIME: N bytes</code>, and at the end <code class="whole">most N, lost N</code>: how full the ring was at most (it is never fuller than SIZE), and how many bytes were lost. After the last line, the bytes that are still on the way arrive as well, and nobody reads them.</p>
-<p>The time of a byte is <code class="whole">10,000,000 / BAUD</code> microseconds, as a decimal number. BAUD from 300 to 10,000,000, SIZE from 1 to 65,536, TIME from 0 to 1,000,000,000. Wrong use: <code class="whole">Usage: ex4 BAUD SIZE</code> on stderr and exit status 2. Wrong lines or times that go backwards: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+<p>For example, with <code class="whole">./ex4 100000 16</code> and the lines <code class="whole">0 burst 10</code>, <code class="whole">500 read</code> and <code class="whole">2000 read</code>, a byte takes 100 microseconds, and the output is</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">500: 5 bytes
+</span><span class="ln" data-n="2">2000: 5 bytes
+</span><span class="ln" data-n="3">most 5, lost 0
+</span></code></pre></figure>
+<p>The time of a byte is <code class="whole">10,000,000 / BAUD</code> microseconds. Calculate with <code class="whole">double</code>, and treat a difference of less than a millionth as equal. BAUD from 300 to 10,000,000, SIZE from 1 to 65,536, TIME from 0 to 1,000,000,000. Wrong use: <code class="whole">Usage: ex4 BAUD SIZE</code> on stderr and exit status 2. Lines with another form or with numbers outside of these limits, and times that go backwards: <code class="whole">line N: wrong</code> on stderr and 2.</p>
 
 <details class="hint"><summary>Hint</summary><p>Remember when the next byte is complete, and how many are still to come. A function <code class="whole">advance(time)</code> lets all bytes arrive that are complete up to then.</p>
 </details>
@@ -746,10 +807,10 @@ line 1: wrong</samp></pre></figure></div></div></div>
 </details><p>Save your program as <code>my-work/17-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
 <section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">One master, many devices</span></h3><p>Write <code class="whole">ex5.c</code>, the receiving side of a device at an RS-485 cable. <code class="whole">./ex5 NUMBER</code> gets its own number (1 to 99). It reads everything that is said on the cable from standard input, character by character.</p>
-<p>A request looks like this: <code class="whole">:NNxxxx*SS</code> and <code class="whole">\n</code>. NN is the number of the device (two digits), xxxx the command (1 to 20 characters from <code class="whole">a</code> to <code class="whole">z</code>, <code class="whole">0</code> to <code class="whole">9</code>, <code class="whole">.</code> and a space), and SS the checksum: the sum of all characters between <code class="whole">:</code> and <code class="whole">*</code>, lowest 8 bits, as two hexadecimal digits (capital letters).</p>
+<p>A request looks like this: <code class="whole">:NNxxxx*SS</code> and <code class="whole">\n</code>. NN is the number of the device (two digits), xxxx the command (1 to 20 characters from <code class="whole">a</code> to <code class="whole">z</code>, <code class="whole">0</code> to <code class="whole">9</code>, <code class="whole">.</code> and a space), and SS the checksum: the sum of all characters between <code class="whole">:</code> and <code class="whole">*</code> (so also of the two digits of the number), lowest 8 bits, as two hexadecimal digits (capital letters). A complete example, for device 5: <code class="whole">:05status*09</code>.</p>
 <ul>
 <li>A <code class="whole">:</code> always begins a new message, also in the middle of another one. Everything outside of a message is ignored.</li>
-<li>Messages with a wrong form or a wrong checksum are counted, and otherwise ignored. (Nobody may answer: perhaps the number was wrong.) A message that was broken off by a new <code class="whole">:</code> also counts as wrong.</li>
+<li>Messages with a wrong form or a wrong checksum are counted, and otherwise ignored. (No device is allowed to answer to them, because perhaps the number was the damaged part.) A message that was broken off by a new <code class="whole">:</code> also counts as wrong.</li>
 <li>Messages for others are ignored. Number 00 is for everybody (<em>broadcast</em>). Everybody executes them, but nobody answers.</li>
 <li>For its own number, the device prints <code class="whole">answer: </code> and the command, for number 00 <code class="whole">execute: </code> and the command.</li>
 </ul>
@@ -758,7 +819,7 @@ line 1: wrong</samp></pre></figure></div></div></div>
 <details class="hint"><summary>Hint</summary><p>Collect the characters after <code class="whole">:</code> in an array, up to the <code class="whole">\n</code>. Only then check everything at once.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>With <code>sscanf(text, &quot;%2u%20[a-z0-9. ]*%2X%n&quot;, ...)</code> you can take the message apart. But check the length, and that the checksum consists of capital letters and digits.</p>
+<details class="hint"><summary>Hint</summary><p>With <code>sscanf(text, &quot;%2u%20[a-z0-9. ]*%2X%n&quot;, ...)</code> you can take the message apart. <code class="whole">%n</code> tells you how many characters were used. This must be the whole text, otherwise there is something superfluous.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>

@@ -17,7 +17,7 @@ bool serial_read(char *c);
 /* So many received characters were lost because the ring was full. */
 uint32_t serial_lost(void);
 
-/* Waits until everything is really on the wire. */
+/* Waits until everything has been handed over to the UART. */
 void serial_flush(void);
 
 #endif

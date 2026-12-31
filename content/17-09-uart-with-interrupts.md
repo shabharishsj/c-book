@@ -1,17 +1,17 @@
 # UART with interrupts
 
-At the beginning of the 1980s, the serial port of a PC had room for exactly one received character. When it came, the processor had to fetch it before the next one was there. As long as modems were slow, this was no problem. But they became faster and faster, and the PC had more and more to do at the same time. So characters got lost.
+At the beginning of the 1980s, PCs talked to each other over the telephone, with a *modem*, a box that turned characters into sounds. It was connected to the serial port. The chip in this port, a UART with the number 8250, had room for exactly one received character. When it came, the processor had to fetch it before the next one was there. As long as the modems were slow, this was no problem. But they became faster and faster, and the PC had more and more to do at the same time. So characters got lost.
 
 The maker of the chip, National Semiconductor, developed a successor with the number 16550. It had room for 16 characters in a row, a small queue in hardware. If the processor came a little late, they were all still there. It was exactly what was needed.
 
-Only: it did not work. The queue had a mistake, and the programs had to leave it switched off. So the new chip behaved like the old one. In 1987, a corrected version came, the 16550A. For years, programs therefore asked at the start: "Which one are you?", and used the queue only if the answer was right. The name still lives on. Many UARTs in today's chips are "16550-compatible".
+Only: it did not work. There was a mistake in the queue, and the programs had to leave it switched off. So the new chip behaved like the old one. In 1987, a corrected version came, the 16550A. A program can see the difference in one of its registers. So for years, programs looked there first, and used the queue only with the right version. The number 16550 still lives on. Many UARTs in today's chips are "16550-compatible".
 
 Your UART has room for one single character, too. In this chapter, you give it the queue that it does not have. You build it yourself, out of an interrupt and a ring buffer. And this one will work.
 
 ::: goals
 - Receive in the background, without losing anything while `main` is busy
 - Send in the background, so that `main` does not have to wait
-- Know when the sender must be started, and when it goes to sleep
+- Know who sends the first byte, and what happens after the last one
 - Calculate how large the ring buffers have to be
 - Say how RS-485 connects many devices with two wires
 :::
@@ -26,7 +26,7 @@ Is there room in the ring? -no-> Count it as lost [bad]
 Is there room in the ring? -yes-> Put it in -> Later: `main` takes it out [good]
 ```
 
-You know the ring buffer from [Ring buffer](14-06-ring-buffer.md). There, you learned something that is worth gold now: if only *one* side writes `in`, and only the *other* side writes `out`, both can work without locking each other. The handler is the one, and `main` the other.
+You know the ring buffer from [Ring buffer](14-06-ring-buffer.md). There, you learned something that is very useful now: if only *one* side writes `in`, and only the *other* side writes `out`, both can work without locking each other. The handler is the one, and `main` the other.
 
 ::: mental-model The letter box
 Without a letter box, you would have to be at home when the postman comes. If you are not, the letter goes back. With a letter box, he throws it in, and you empty it in the evening. Neither has to wait for the other. The box only has to be large enough for the longest time that you are away.
@@ -43,9 +43,26 @@ But here is a difficulty that does not exist when receiving: **who sends the fir
 - If the sender is idle, `main` writes the first byte into `DATA` itself. All others are fetched by the handler.
 - When the ring is empty, the handler notes that the sender is idle again.
 
-And exactly in this place, `main` and the handler can get in each other's way. `main` sees "is still sending", and puts a byte into the ring. At the same moment, the handler finds the ring empty, and stops. Then the byte lies in the ring, and nobody fetches it. So this short piece needs locked interrupts.
+And exactly in this place, `main` and the handler can get in each other's way. Suppose that `main` first looks at whether something is being sent, and only then puts its byte into the ring:
+
+| Step | `main` | Handler | Ring |
+|---|---|---|---|
+| 1 | looks: "still sending, so I need not start" | | empty |
+| 2 | | comes, finds the ring empty, and stops sending | empty |
+| 3 | puts its byte into the ring | | 1 byte |
+
+Now a byte lies in the ring, nothing is being sent, and nobody will start the chain. So the order must be the other way round: **first put the byte in, then look.** If the handler comes in between, it finds the byte, and sends it. In addition, we lock the interrupts while looking and starting. With this order, it would not even be necessary for our small driver. But as soon as somebody calls `serial_write` from another handler as well, it is.
 
 ## The driver [Core]
+
+Our UART has two interrupts: number 0 for "a byte has arrived", and number 1 for "a byte was sent". For this, there are some new things in its registers:
+
+| Register | Bits | Meaning |
+|---|---|---|
+| `CONTROL` | 2 and 3 | permit the interrupt for sending (2) and receiving (3) |
+| `INTERRUPT` (`0x0C`) | 0 and 1 | the flags: sent (0), arrived (1). Write 1 to clear |
+
+As with the [timers](17-03-timers.md), each handler deletes its flag first.
 
 ```c file=serial.h
 #ifndef SERIAL_H
@@ -67,7 +84,7 @@ bool serial_read(char *c);
 /* So many received characters were lost because the ring was full. */
 uint32_t serial_lost(void);
 
-/* Waits until everything is really on the wire. */
+/* Waits until everything has been handed over to the UART. */
 void serial_flush(void);
 
 #endif
@@ -424,8 +441,8 @@ void serial_flush(void)
 Look at the three places in which the two sides meet:
 
 - **`put` writes the byte first, and `in` only afterwards.** So the other side never sees a place that is not filled yet. All of it is `volatile`, so the compiler keeps this order.
-- **`send_next` is called from two sides**, by the handler and by `main`. That is why `main` locks the interrupts for it. This takes only a few instructions, and not the whole time of sending.
-- **`sending` is set in the same step** in which the ring is looked at. There is no gap between them.
+- **`serial_write` puts everything in first, and looks at `sending` only afterwards.**
+- **`send_next` is called from two sides**, by the handler and by `main`. So here, `main` changes `out`, which normally only the handler changes. This is the one exception from the rule "one writer for each counter". It is allowed because the interrupts are locked at this moment. This takes only a few instructions, and not the whole time of sending.
 
 Now a test on the emulated chip. `main` is busy, and does not look at the serial port for a while. Meanwhile, somebody types:
 
@@ -475,9 +492,9 @@ int main(void)
     serial_start(CLOCK, 115200);
 
     before = ms;
-    print("this line was put into the ring in one go\n");
+    print("this line is put into the ring\n");
     if (ms - before <= 1) {
-        print("and main did not wait for it\n");
+        print("and main does not wait\n");
     }
     be_busy(500);                               /* nobody asks for characters */
     print("arrived meanwhile: ");
@@ -493,27 +510,29 @@ int main(void)
 ```console needs="qemu-system-arm" setup="build() { arm-none-eabi-gcc -std=gnu17 -mcpu=cortex-m3 -mthumb -Os -Wall -Wextra -ffreestanding -nostdlib -T placement.ld startup.c say.c $@ -lgcc; }; board() { timeout 10 qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -icount shift=5 $@; }"
 $ build busy.c serial.c -o busy.elf
 $ (echo "status"; sleep 1) | board -kernel busy.elf
-this line was put into the ring in one go
-and main did not wait for it
+this line is put into the ring
+and main does not wait
 arrived meanwhile: status
 nothing lost
 ```
 
-The seven characters of `status` and its end of line came while `main` was not looking. With the driver from the last chapter, only the last one or the first one would have been left.
+(Both lines together have 54 characters, so they fit into the ring with its 64 places. If there is no room, `serial_write` returns a smaller number, and the rest is missing.)
+
+`status` and its end of line, seven characters, came while `main` was not looking. The UART itself has room for only one of them. So with the driver from the last chapter, six would have been lost.
 
 ::: mistake The chain that breaks off
 **What you see:** the output stops in the middle of a line. As soon as you print something else, the rest appears.
 
-**Why:** the handler has just found the ring empty, and is about to set `sending = false`. In a driver without locking, `main` came shortly before that, saw `sending == true`, and only put its byte into the ring. Now it waits there until somebody starts the chain again.
+**Why:** the driver does it in the wrong order. These are the three steps from the table above: `main` looks, the handler comes and stops, `main` puts its byte in. Now it waits there until somebody starts the chain again.
 
-**How to avoid it:** as above. Look at `sending` and start the chain with locked interrupts. This mistake appears perhaps once in ten thousand lines. So do not try to find it by testing, but by reading: which variables do both sides change?
+**How to avoid it:** first put it in, then look, and do the looking and starting with locked interrupts. This mistake appears perhaps once in ten thousand lines. So do not try to find it by testing, but by reading: which variables do both sides change?
 :::
 
 ## How large must the ring be? [Core]
 
 This is not a matter of taste. One can calculate it: **size = bytes per second x the longest time in which nobody empties it.**
 
-At 115,200 baud, 11,520 bytes come per second at most. If `main` sometimes needs 5 milliseconds for one round, these are 57.6 bytes. So 64 are just enough, and 128 are safe. If the protocol only knows commands of 20 characters, and the other side waits for the answer, 32 are enough, no matter how slow `main` is.
+At 115,200 baud, 11,520 bytes come per second at most. If `main` sometimes needs 5 milliseconds for one round, these are 57.6 bytes. So 64 are just enough, and 128 are safe. And if a device only gets short commands of at most 20 characters, and nobody sends the next one before the answer has come, 32 are enough, no matter how slow `main` is.
 
 ::: tip Measure the highest level
 Let the driver remember how full the ring has ever been, and show this number in a test command. If it says 60 of 64 after a week, you know that it was close, before anything is lost. The same trick helps with the stack.
@@ -523,7 +542,7 @@ And what does one do if the ring is full anyway?
 
 - **When receiving:** throw the new byte away, and *count* it. A counter that is not 0 tells you later what was wrong.
 - **When sending:** either tell the caller that not everything had room (as here), or wait. For debug messages, it is best to throw away the rest. A device must not stand still because nobody reads its messages.
-- **Flow control:** there are two more wires, `RTS` and `CTS` (*request to send*, *clear to send*). With them, the receiver says "stop, please" before its ring is full. Many UARTs do this in hardware.
+- **Flow control:** there are two more wires. Each side has an output `RTS` (*request to send*), which is connected to the input `CTS` (*clear to send*) of the other one. With its RTS, a side says "I still have room" or "stop, please". The other side looks at its CTS before each byte. Many UARTs do this in hardware.
 
 ```quiz
 Q: At 9600 baud, a device receives without a pause. `main` empties the ring at least every 100 ms. How large must it be at least?
@@ -537,35 +556,35 @@ why: 10 bits per byte, so 960 bytes per second.
 
 The UART connects exactly two devices, and with 3.3 volts, only over a metre or two. In factories, buildings and trains, dozens of devices hang on one cable that is hundreds of metres long. For this, there is **RS-485**. The frames are the same as with every UART. Only the wires are different:
 
-- **Two wires, A and B, for one signal.** They always carry opposite levels, and the receiver looks only at the *difference*. If a motor disturbs the cable, it disturbs both wires in the same way, and the difference remains.
-- **Everybody hangs on the same pair.** So only one may send at a time, and all others listen (*half duplex*). For this, each device has a small converter chip with one more pin: *driver enable*, **DE**. High means "I am sending". Low means "I am only listening".
-- **At both ends** of the cable, there is a resistor of 120 ohms, so that the signal is not reflected there like an echo.
+- **Two wires, A and B, for one signal.** They always carry opposite levels, and the receiver looks only at the *difference*. If a motor disturbs the cable, both wires become higher or lower together, and the difference between them stays the same.
+- **Everybody hangs on the same pair.** So only one may send at a time, and all others listen (*half duplex*). Each device has a small converter chip between its UART and the two wires. It has an input called **DE** (*driver enable*). High means: put my signal on the wires. Low means: let go of the wires, and only listen.
+- **At both ends** of the cable, there is a resistor of 120 ohms. Without it, a quick signal would be thrown back at the end of a long cable, like an echo, and disturb the following bits.
 
-Because all share one pair, they need rules. Usually, there is one *master*. It calls a device by its number, for example "number 5, how warm is it?", and only number 5 may answer. The best-known protocol of this kind, **Modbus**, comes from 1979, and is still in heating systems, solar plants and machines everywhere.
+Because all share one pair, they need rules. Usually, there is one *master*. It calls a device by its number, for example "number 5, how warm is it?", and only number 5 may answer. The best-known protocol of this kind, **Modbus**, comes from 1979, and is still used in heating systems, solar plants and machines everywhere.
 
 ::: mistake The answer that cuts itself off
 **What you see:** the last one or two characters of each answer are missing or damaged, but only with RS-485. Directly at the UART, everything is all right.
 
-**Why:** after the last byte, the program sets DE to low, so that others can speak. It did so when the UART said "ready for the next byte". But this only means that the *data register* is empty. The last byte is still on its way, bit by bit, in the shift register behind it. So the driver is switched off in the middle of it.
+**Why:** after the last byte, the program sets DE to low, so that others can speak. It did so when the UART said "ready for the next byte". But this only means that the *data register* is empty. Behind it, the UART has a second place, the *shift register*, from which the bits go onto the wire one after the other. The last byte is still there. So the converter chip lets go of the wires in the middle of it.
 
-**How to avoid it:** many UARTs have two different flags for this. *TXE*: the register is empty, the next byte may come. *TC* (*transmission complete*): the last stop bit has really been sent. For switching DE, one needs the second one. Many chips can also switch DE by themselves in hardware.
+**How to avoid it:** many UARTs have two different flags for this. *TXE*: the register is empty, the next byte may come. *TC* (*transmission complete*): the last stop bit has really been sent. For switching DE, one needs the second one. (Look into the manual for what your flag really means. Ours, "sent", is of the first kind.) Many chips can also switch DE by themselves in hardware.
 :::
 
 ::: in-firmware Where does a message end?
-Bytes arrive one after the other. But when is a *command* complete? There are three usual answers: at a certain character, such as `\n` (good for text). After a fixed number of bytes, or one that is given at the beginning (good for binary data). Or after a pause: Modbus says that a silence of 3.5 characters ends a message. Some UARTs can report such a pause as an interrupt of its own (*idle line*).
+Bytes arrive one after the other. But when is a *command* complete? There are three usual answers: at a certain character, such as `\n` (good for text). After a certain number of bytes, which is either always the same, or is sent at the beginning (good for binary data). Or after a pause: Modbus says that a silence of 3.5 characters ends a message. Some UARTs can report such a pause as an interrupt of its own (*idle line*).
 
 You know the first two ways from [When reads come up short](15-02-when-reads-come-up-short.md). Nothing has changed: a serial line is a stream, too, and has no borders.
 :::
 
 ::: wondering
-**Does an interrupt for each byte not cost too much time?** At 115,200 baud, 11,520 interrupts come per second. If each takes 2 microseconds, this is 2.3 percent of the time. At 3 million baud, it would be more than half. Then DMA is the right tool, in [one of the next chapters](17-13-dma.md). Or a UART with a queue in hardware, as in the 16550A: then there is only one interrupt for 14 bytes.
+**Does an interrupt for each byte not cost too much time?** At 115,200 baud, 11,520 interrupts come per second. Suppose that each of them takes 2 microseconds. Then this is 2.3 percent of the time. At 3 million baud, it would be more than half. Then one lets another part of the hardware carry the bytes, as you will see in [DMA](17-13-dma.md). Or one takes a UART with a queue in hardware, as in the 16550A. It can be set so that it reports only when 14 of its 16 places are full.
 
 **Why `% SIZE` with a power of two?** Because `in` and `out` run on for ever, and overflow at some time. With a power of two, the place is still right after the overflow. In addition, the compiler makes a single AND out of it.
 :::
 
 ## Two handlers, one register [Deeper]
 
-On many chips, the UART has only *one* interrupt for everything: received, sent, error. Then the handler has to look at the flags, and there may be several at once. The usual form is:
+On many other chips, the UART has only *one* interrupt for everything: received, sent, error. Then the handler has to look at the flags, and there may be several at once. The usual form is this one. (The names are different on every chip, and this does not fit our board.)
 
 ```c
 void uart_handler(void)
@@ -592,7 +611,7 @@ Two traps are in it. The first: if the error flags are not deleted, the interrup
 They run on the PC. Save your answers in `my-work/17-09/`.
 
 ::: exercise 1 Who is lost?
-In this simulation, `R` means that a byte arrives (they are numbered from 1 on), and `M` that `main` takes *one* out. The ring has room for 3. What does it print?
+In this simulation, `R` means that a byte arrives (they are numbered from 1 on), and `M` that `main` takes *one* out. The ring has room for 3. (This is not a power of two. It works here because the counters stay small.) What does it print?
 
 ```c file=ex1.c std=gnu17
 #include <stdio.h>
@@ -637,7 +656,7 @@ Write down what is in the ring after each letter.
 1 (5 lost) 2 3 4 6 -
 ```
 
-After `RRM`, only 2 is in it. Then 3 and 4 fit, and 5 does not. `SIZE` is not a power of two here. This works only as long as the counters do not overflow. After 4,294,967,296 bytes, the places would suddenly be wrong.
+After `RRM`, only 2 is in it. Then 3 and 4 fit, and 5 does not. In a real device, the counters would overflow after 4,294,967,296 bytes, and with a size of 3, the places would suddenly be wrong.
 :::
 :::
 
@@ -905,12 +924,20 @@ The other mistake is just as bad: whoever leaves DE switched on "to be on the sa
 ::: exercise 4 How large must it be?
 Write `ex4.c`. `./ex4 BAUD SIZE` simulates a receive ring. In standard input, there is one line per event, in rising order of time (in microseconds):
 
-- `TIME burst N`: from this time on, N bytes (1 to 100,000) arrive without a pause. The first one is complete after one byte time (10 bits). If the last burst is not finished yet, the new one begins directly after it.
+- `TIME burst N`: from this time on, N bytes (1 to 100,000) arrive without a pause. The first one is complete after one byte time (10 bits). If the burst before it is not finished yet, the new one begins directly after that one.
 - `TIME read`: `main` takes out everything that is there at this moment. A byte that is complete at exactly this time is already there.
 
 For each `read`, print `TIME: N bytes`, and at the end `most N, lost N`: how full the ring was at most (it is never fuller than SIZE), and how many bytes were lost. After the last line, the bytes that are still on the way arrive as well, and nobody reads them.
 
-The time of a byte is `10,000,000 / BAUD` microseconds, as a decimal number. BAUD from 300 to 10,000,000, SIZE from 1 to 65,536, TIME from 0 to 1,000,000,000. Wrong use: `Usage: ex4 BAUD SIZE` on stderr and exit status 2. Wrong lines or times that go backwards: `line N: wrong` on stderr and 2.
+For example, with `./ex4 100000 16` and the lines `0 burst 10`, `500 read` and `2000 read`, a byte takes 100 microseconds, and the output is
+
+```text
+500: 5 bytes
+2000: 5 bytes
+most 5, lost 0
+```
+
+The time of a byte is `10,000,000 / BAUD` microseconds. Calculate with `double`, and treat a difference of less than a millionth as equal. BAUD from 300 to 10,000,000, SIZE from 1 to 65,536, TIME from 0 to 1,000,000,000. Wrong use: `Usage: ex4 BAUD SIZE` on stderr and exit status 2. Lines with another form or with numbers outside of these limits, and times that go backwards: `line N: wrong` on stderr and 2.
 
 ::: hint
 Remember when the next byte is complete, and how many are still to come. A function `advance(time)` lets all bytes arrive that are complete up to then.
@@ -1035,10 +1062,10 @@ With 16 places, 4 bytes are lost during the long pause of `main`. With 32, none 
 ::: challenge 5 One master, many devices
 Write `ex5.c`, the receiving side of a device at an RS-485 cable. `./ex5 NUMBER` gets its own number (1 to 99). It reads everything that is said on the cable from standard input, character by character.
 
-A request looks like this: `:NNxxxx*SS` and `\n`. NN is the number of the device (two digits), xxxx the command (1 to 20 characters from `a` to `z`, `0` to `9`, `.` and a space), and SS the checksum: the sum of all characters between `:` and `*`, lowest 8 bits, as two hexadecimal digits (capital letters).
+A request looks like this: `:NNxxxx*SS` and `\n`. NN is the number of the device (two digits), xxxx the command (1 to 20 characters from `a` to `z`, `0` to `9`, `.` and a space), and SS the checksum: the sum of all characters between `:` and `*` (so also of the two digits of the number), lowest 8 bits, as two hexadecimal digits (capital letters). A complete example, for device 5: `:05status*09`.
 
 - A `:` always begins a new message, also in the middle of another one. Everything outside of a message is ignored.
-- Messages with a wrong form or a wrong checksum are counted, and otherwise ignored. (Nobody may answer: perhaps the number was wrong.) A message that was broken off by a new `:` also counts as wrong.
+- Messages with a wrong form or a wrong checksum are counted, and otherwise ignored. (No device is allowed to answer to them, because perhaps the number was the damaged part.) A message that was broken off by a new `:` also counts as wrong.
 - Messages for others are ignored. Number 00 is for everybody (*broadcast*). Everybody executes them, but nobody answers.
 - For its own number, the device prints `answer: ` and the command, for number 00 `execute: ` and the command.
 
@@ -1049,7 +1076,7 @@ Collect the characters after `:` in an array, up to the `\n`. Only then check ev
 :::
 
 ::: hint
-With `sscanf(text, "%2u%20[a-z0-9. ]*%2X%n", ...)` you can take the message apart. But check the length, and that the checksum consists of capital letters and digits.
+With `sscanf(text, "%2u%20[a-z0-9. ]*%2X%n", ...)` you can take the message apart. `%n` tells you how many characters were used. This must be the whole text, otherwise there is something superfluous.
 :::
 
 ::: solution
