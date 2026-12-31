@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 20-05 (Automatic testing)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 20-06 (Profiling and optimising)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -131,6 +131,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 20-05, GitLab, 31 January 2017, backups that failed silently (page read): about.gitlab.com/blog/postmortem-of-database-outage-of-january-31
 - 20-04, Hubble, null corrector, 1.3 mm, two other devices that were not believed (seen in a search): NASA report of 1990, ntrs.nasa.gov/citations/19910003124, science.nasa.gov/mission/hubble/overview/hubbles-mirror-flaw
 - 20-03, netstrings, Bernstein, 1997: cr.yp.to/proto/netstrings.txt (general knowledge, not read again)
 - 20-03, Mirai, 62 pairs of passwords, Dyn on 21 October 2016 (seen in a search): krebsonsecurity.com/2016/10/source-code-for-iot-botnet-mirai-released, en.wikipedia.org/wiki/Mirai_(malware)
@@ -408,6 +409,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 20-05: the workflow file for GitHub Actions: written from general knowledge of its documentation, no access to such a server. All scripts that it calls were run.
 - 20-02: the two doxygen commands: Doxygen is not installed. The comments themselves were checked with -Wdocumentation of clang-tidy.
 - 19-99: thermostat 14 ran only in QEMU. The time of the I2C bus (0.9 ms) is calculated, not measured.
 - 19-13: commercial checkers are only named. The rules are described in our own words, because their text is protected.
@@ -747,6 +749,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | clean code | a shared kitchen with labelled tins | a wrong label is noticed at the first sip, a wrong comment never | 20-02 |
 | trust boundary | the security check at an airport | whoever was checked stays harmless there, but a checked number can become dangerous when one calculates with it | 20-03 |
 | testing with a fake | the flight simulator | the simulator was compared with real flights, the fake only with your own idea | 20-04 |
+| CI | a smoke detector | a smoke detector finds every fire, CI only what somebody has written a test for | 20-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -1001,6 +1004,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-02 | clean code, guard clause, unit in the name, refactoring, comparing old and new, `clang-format` (`.clang-format`, `-i`, `--dry-run -Werror`, `clang-format off`), `.git-blame-ignore-revs`, Doxygen (`/** */`, `@brief`, `@param`, `@return`, `/**<`), `-Wdocumentation`, README, [Deeper] cyclomatic and cognitive complexity, [Expert] `SortIncludes` |
 | 20-03 | attacker, vulnerability, trust boundary, five questions (how long, how large, which characters, how often, who), allow list, CWE, CVE, MITRE, CWE Top 25, SEI CERT C (rules, recommendations, 3 x 3 x 3), `clang-tidy -checks='cert-*'`, defence in depth, least privilege, constant time, salt (without the name), `getrandom`, [Deeper] attack surface, threat model, [Expert] `-fsanitize=unsigned-integer-overflow` of Clang |
 | 20-04 | test double, dummy, stub, spy, fake, mock, played time, `outside.h` as a border, expected conversation (`spi_expect`, `spi_verify`), `-Wl,--wrap=time`, `__wrap_`, `__real_`, contract test, playing back a recording, CMock, Unity, CMocka, fff (names), [Deeper] weak functions as doubles, [Expert] what `--wrap` does not see |
+| 20-05 | one script for all checks, `set -euo pipefail`, continuous integration, CI, workflow file, job, step, pull request, GitHub Actions, runner, hardware-in-the-loop, test bench (bench.c: `board_connect`, `board_line`, `ask`), relay, flaky test, mutation testing, CD (names), `--schedule-random`, [Deeper] `git bisect run`, [Expert] a stranger's code on your computer |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1252,6 +1256,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-02 | clean means that somebody else can change it safely; record today's behaviour, then small steps; comments say why | more comments make code cleaner | puzzle: what does calc calculate? |
 | 20-03 | check everything once, at the border; allow, do not forbid; a length from outside is a claim | nobody will ever type this | broken program: ten letters make a technician |
 | 20-04 | time is an input like all others; the result for a fake, the conversation for a mock; a fake contains your misunderstandings | if all tests with the fake pass, the device works | demo: a year in the life of a refrigerator in one second |
+| 20-05 | one command, one exit status; a fresh computer gets only what was committed; test the alarm | a flaky test is bad luck | broken demo: the forgotten header at Ben's |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1593,7 +1598,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 20-02-clean-code-and-documentation | Clean code and documentation | reviewed
 - 20-03-secure-code | Secure code | reviewed
 - 20-04-mocking-hardware | Mocking hardware | reviewed
-- 20-05-automatic-testing | Automatic testing | todo
+- 20-05-automatic-testing | Automatic testing | reviewed
 - 20-06-profiling-and-optimising | Profiling and optimising | todo
 - 20-07-reading-other-peoples-code | Reading other people's code | todo
 - 20-08-what-to-learn-next | What to learn next | todo
