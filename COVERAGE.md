@@ -897,7 +897,7 @@ Before finishing a chapter, check its text against its lines here and update the
 
 ## Appendices
 90-01 | reviewed | glossary
-90-02 | todo | precedence table
+90-02 | reviewed | precedence table
 90-03 | todo | printf/scanf formats
 90-04 | todo | library reference
 90-05 | todo | common errors
