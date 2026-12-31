@@ -826,8 +826,8 @@ Before finishing a chapter, check its text against its lines here and update the
 18-12 | reviewed | watchdog
 18-12 | reviewed | brown-out reset
 18-12 | reviewed | low power
-18-13 | todo | fault handling
-18-13 | todo | decoding a HardFault
+18-13 | reviewed | fault handling
+18-13 | reviewed | decoding a HardFault
 18-14 | todo | MPU overview
 18-14 | todo | box: RISC-V differences
 18-99 | todo | part project and mixed revision quiz

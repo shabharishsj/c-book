@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPU and RISC-V - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-14" data-slug="18-14-mpu-and-risc-v">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>MPU and RISC-V</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-14</p>
+<h1>MPU and RISC-V</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>This program contains three mistakes that you know from this book. It reads through a <code class="whole">NULL</code> pointer. It changes a table that is meant to be constant. And it jumps into an array, as an attacker would do who has smuggled in machine code as &quot;data&quot;. What happens on the chip?</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">three.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="4">    uint32_t value;
+</span><span class="ln" data-n="5">};
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">struct</span> sensor *<span class="t-key">volatile</span> found;                   <span class="t-com">/* NULL */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> uint32_t limits[<span class="t-num">8</span>] <span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">32</span>))) = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint16_t message[<span class="t-num">2</span>] = {<span class="t-num">0x4770</span>, <span class="t-num">0x4770</span>};          <span class="t-com">/* &quot;bx lr&quot;: return at once */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> sensor *s = found;
+</span><span class="ln" data-n="14">    <span class="t-key">void</span> (*<span class="t-key">volatile</span> jump)(<span class="t-key">void</span>) = (<span class="t-key">void</span> (*)(<span class="t-key">void</span>))((uint32_t)message | <span class="t-num">1</span>);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;read through NULL:&quot;</span>, s-&gt;value);            <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="17">    limits[<span class="t-num">0</span>] = <span class="t-num">99</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;the limit is now&quot;</span>, limits[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="19">    <span class="t-fn">jump</span>();
+</span><span class="ln" data-n="20">    <span class="t-fn">say</span>(<span class="t-str">&quot;the received data have been executed\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build three.c -o three.elf</kbd>
+<kbd>$ board -kernel three.elf</kbd>
+read through NULL: 0x20005000
+the limit is now 99
+the received data have been executed</samp></pre></figure>
+<p>All three went through without a word. The chip has obeyed, as always. But it contains a unit that can say &quot;no&quot; to each of the three. Up to now, nobody has given it any rules.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the MPU can do, and what it cannot</li>
+<li>Set up an area with an address, a size and permissions</li>
+<li>Lock a part of the program into its own memory</li>
+<li>Know the usual uses in small devices</li>
+<li>Name what is different on a chip with a RISC-V core</li>
+</ul>
+</section>
+
+<h2 id="rules-for-areas-of-memory">Rules for areas of memory</h2>
+<p>The <strong>MPU</strong> (<em>memory protection unit</em>) sits between the core and the memory. With each single access, it looks into a small table: does this address belong to an area with a rule? Is this access allowed? If not, it stops the access <em>before</em> anything is changed, and the core triggers the fault MemManage.</p>
+<p>The table has 8 places on most Cortex-M3. Each one describes a <strong>region</strong>:</p>
+<table>
+<thead>
+<tr>
+  <th>Property</th>
+  <th>Possible values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>where it begins</td>
+  <td>an address</td>
+</tr>
+<tr>
+  <td>how large it is</td>
+  <td>32 bytes, 64, 128 ... up to 4 GB: always a power of two</td>
+</tr>
+<tr>
+  <td>who may do what</td>
+  <td>for privileged and unprivileged code separately: nothing, read, read and write</td>
+</tr>
+<tr>
+  <td>may code be executed there?</td>
+  <td>yes or no (<em>execute never</em>, XN)</td>
+</tr>
+<tr>
+  <td>may it be cached?</td>
+  <td>for chips with a <a href="18-04-barriers-dma-and-cache.html">cache</a></td>
+</tr>
+</tbody>
+</table>
+<p>It costs no time. The check runs beside the access, in the hardware.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The caretaker with eight keys</span></p><p>A large building has a caretaker with a list of eight lines at most: &quot;Room 12: only for staff. Archive: read, but take nothing away. Cellar: nobody.&quot; At every door, he looks at the list, and he is infinitely fast.</p>
+<p>If a room is on the list twice, the <em>lower</em> line counts, because it was added later. And if somebody tries a forbidden door, the caretaker does not write a note for tomorrow. He sounds the alarm at once, and he knows who it was, and which door.</p>
+<p><strong>Where this breaks down:</strong> a caretaker knows the people. The MPU only knows two kinds: privileged and not. If two parts of the program should be protected from each other, somebody has to exchange the list each time when the other one gets its turn. An RTOS does this.</p>
+</section>
+<p>Do not confuse it with the <em>MMU</em> of a PC. That one can <em>move</em> addresses: each program believes that it has the whole memory for itself (see <a href="07-08-virtual-memory-and-cache.html">Virtual memory and cache</a>). The MPU moves nothing. An address remains the same address. It only permits or forbids.</p>
+
+<h3 id="the-registers">The registers</h3>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Address</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CTRL</code></td>
+  <td><code class="whole">0xE000ED94</code></td>
+  <td>bit 0: on. Bit 2: where there is no rule, privileged code may do everything as before</td>
+</tr>
+<tr>
+  <td><code class="whole">RNR</code></td>
+  <td><code class="whole">0xE000ED98</code></td>
+  <td>the number of the region that is being described</td>
+</tr>
+<tr>
+  <td><code class="whole">RBAR</code></td>
+  <td><code class="whole">0xE000ED9C</code></td>
+  <td>its address. It must be divisible by its size</td>
+</tr>
+<tr>
+  <td><code class="whole">RASR</code></td>
+  <td><code class="whole">0xE000EDA0</code></td>
+  <td>bit 0: on. Bits 1 to 5: size. Bits 24 to 26: permissions. Bit 28: never execute</td>
+</tr>
+</tbody>
+</table>
+<p>The size is stored in an unusual way: the number n in bits 1 to 5 stands for 2 to the power of n + 1 bytes. So 32 bytes are 4, and 1024 bytes are 9. We put all of this behind a border:</p>
+
+<figure class="code"><figcaption><span class="file">mpu.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> MPU_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> MPU_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* First word: privileged code. Second: unprivileged code. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> mpu_access {
+</span><span class="ln" data-n="9">    MPU_NOTHING = <span class="t-num">0</span>,
+</span><span class="ln" data-n="10">    MPU_ALL_NOTHING = <span class="t-num">1</span>,
+</span><span class="ln" data-n="11">    MPU_ALL_READ = <span class="t-num">2</span>,
+</span><span class="ln" data-n="12">    MPU_ALL_ALL = <span class="t-num">3</span>,
+</span><span class="ln" data-n="13">    MPU_READ_NOTHING = <span class="t-num">5</span>,
+</span><span class="ln" data-n="14">    MPU_READ_READ = <span class="t-num">6</span>
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* Describes region 0 to 7. If two overlap, the larger number counts.</span>
+</span><span class="ln" data-n="18"><span class="t-com">   size: a power of two, at least 32. begin: divisible by size.</span>
+</span><span class="ln" data-n="19"><span class="t-com">   false: this is not possible, and nothing was changed. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">bool</span> <span class="t-fn">mpu_region</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> number, uint32_t begin, uint32_t size, <span class="t-key">enum</span> mpu_access access,
+</span><span class="ln" data-n="21">                <span class="t-key">bool</span> execute);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* From now on, the rules hold. Where there is none, privileged code may do everything. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">void</span> <span class="t-fn">mpu_start</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">mpu.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;mpu.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> MPU_CTRL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED94</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> MPU_RNR  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED98</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MPU_RBAR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED9C</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MPU_RASR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000EDA0</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> FAULT_SWITCHES (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED24</span>)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { REGIONS = <span class="t-num">8</span>, SMALLEST = <span class="t-num">32</span> };
+</span><span class="ln" data-n="10"><span class="t-key">enum</span> { ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, DEFAULT_FOR_PRIVILEGED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span> };
+</span><span class="ln" data-n="11"><span class="t-key">enum</span> { NEVER_EXECUTE = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">28</span>, NORMAL_MEMORY = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">17</span> };
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">mpu_region</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> number, uint32_t begin, uint32_t size, <span class="t-key">enum</span> mpu_access access,
+</span><span class="ln" data-n="14">                <span class="t-key">bool</span> execute)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t n = <span class="t-num">4</span>;                             <span class="t-com">/* 2 to the power of 4 + 1 is 32 */</span>
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (number &gt;= REGIONS || size &lt; SMALLEST || (size &amp; (size - <span class="t-num">1</span>)) != <span class="t-num">0</span> || begin % size != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (size &gt;&gt; (n + <span class="t-num">1</span>) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        n++;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    MPU_RNR = number;
+</span><span class="ln" data-n="25">    MPU_RBAR = begin;
+</span><span class="ln" data-n="26">    MPU_RASR = (execute ? <span class="t-num">0u</span> : NEVER_EXECUTE) | (uint32_t)access &lt;&lt; <span class="t-num">24</span> | NORMAL_MEMORY | n &lt;&lt; <span class="t-num">1</span>
+</span><span class="ln" data-n="27">               | ON;
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">void</span> <span class="t-fn">mpu_start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    FAULT_SWITCHES |= <span class="t-num">1u</span> &lt;&lt; <span class="t-num">16</span>;                 <span class="t-com">/* MemManage as a fault of its own */</span>
+</span><span class="ln" data-n="34">    MPU_CTRL = DEFAULT_FOR_PRIVILEGED | ON;
+</span><span class="ln" data-n="35">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb\n\tisb&quot;</span> : : : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="36">}
+</span></code></pre></figure>
+
+<h2 id="three-rules-against-three-mistakes">Three rules against three mistakes</h2>
+<p>Now the program from the beginning gets its rules. After each fault, the device would restart. So we try out one mistake at a time, and choose it with <code class="whole">-DMISTAKE=</code>:</p>
+
+<figure class="code"><figcaption><span class="file">rules.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;mpu.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="5">    uint32_t value;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> sensor *<span class="t-key">volatile</span> found;                   <span class="t-com">/* NULL */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t limits[<span class="t-num">8</span>] <span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">32</span>))) = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="10"><span class="t-key">static</span> uint16_t message[<span class="t-num">2</span>] = {<span class="t-num">0x4770</span>, <span class="t-num">0x4770</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Takes the place of the one in say.c. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="14"><span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t reason = *(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED28</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (reason &amp; <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;STOPPED at address&quot;</span>, *(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED34</span>);
+</span><span class="ln" data-n="20">    } <span class="t-key">else</span> <span class="t-key">if</span> (reason &amp; <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">say</span>(<span class="t-str">&quot;STOPPED: no code may be executed there\n&quot;</span>);
+</span><span class="ln" data-n="22">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="23">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;another fault&quot;</span>, reason);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> sensor *s = found;
+</span><span class="ln" data-n="31">    <span class="t-key">void</span> (*<span class="t-key">volatile</span> jump)(<span class="t-key">void</span>) = (<span class="t-key">void</span> (*)(<span class="t-key">void</span>))((uint32_t)message | <span class="t-num">1</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">bool</span> ok = <span class="t-fn">mpu_region</span>(<span class="t-num">0</span>, <span class="t-num">0x20000000</span>, <span class="t-num">32</span> * <span class="t-num">1024</span>, MPU_ALL_NOTHING, <span class="t-key">false</span>)      <span class="t-com">/* the RAM */</span>
+</span><span class="ln" data-n="33">              &amp;&amp; <span class="t-fn">mpu_region</span>(<span class="t-num">1</span>, <span class="t-num">0x00000000</span>, <span class="t-num">32</span>, MPU_NOTHING, <span class="t-key">false</span>)              <span class="t-com">/* NULL */</span>
+</span><span class="ln" data-n="34">              &amp;&amp; <span class="t-fn">mpu_region</span>(<span class="t-num">2</span>, (uint32_t)limits, <span class="t-num">32</span>, MPU_READ_NOTHING, <span class="t-key">false</span>);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">say</span>(ok ? <span class="t-str">&quot;rules are set\n&quot;</span> : <span class="t-str">&quot;impossible rules\n&quot;</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">mpu_start</span>();
+</span><span class="ln" data-n="38">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;reading the limits is allowed:&quot;</span>, limits[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (MISTAKE == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="40">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;read through NULL:&quot;</span>, s-&gt;value);
+</span><span class="ln" data-n="41">    } <span class="t-key">else</span> <span class="t-key">if</span> (MISTAKE == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="42">        limits[<span class="t-num">0</span>] = <span class="t-num">99</span>;
+</span><span class="ln" data-n="43">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="44">        <span class="t-fn">jump</span>();
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">say</span>(<span class="t-str">&quot;nobody gets here\n&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ for m in 1 2 3; do build -DMISTAKE=$m rules.c mpu.c -o rules.elf; board -kernel rules.elf; done</kbd>
+rules are set
+reading the limits is allowed: 20
+STOPPED at address 0x00000000
+rules are set
+reading the limits is allowed: 20
+STOPPED at address 0x20000020
+rules are set
+reading the limits is allowed: 20
+STOPPED: no code may be executed there</samp></pre></figure>
+<p>Go through the three regions once more:</p>
+<ul>
+<li><strong>Region 0: the whole RAM,</strong> readable and writable for privileged code, but <em>never execute</em>. With this one rule, a whole class of attacks is stopped. In them, the attacker sends machine code as data, and then brings the program to jump into it.</li>
+<li><strong>Region 1: the first 32 bytes.</strong> Nobody may read or write there. So every access through <code class="whole">NULL</code> is noticed. (The core still finds its vector table there, because it fetches it past the MPU. Only constants of your own must not be placed there. And if a structure is larger than 32 bytes, its later members lie behind the guard. Then take a larger region.)</li>
+<li><strong>Region 2: the limits,</strong> a small area in the middle of region 0. The larger number wins, so they are only readable here. A useful pattern: fill the settings at the start, then lock them.</li>
+</ul>
+<p>And notice <em>when</em> the alarm comes. In <a href="18-13-decoding-a-hardfault.html">Decoding a HardFault</a>, a text had destroyed a pointer, and the crash came much later, somewhere else. Here, the program stops at the wrong access itself. <code class="whole">pc</code> now shows the culprit, and no longer the victim.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The region that is shifted</span></p><p><strong>What you see:</strong> you protect 1024 bytes from <code class="whole">0x20000200</code> on. But the rule covers another area, or does not work at all.</p>
+<p><strong>Why:</strong> a region with 1024 bytes must begin at a multiple of 1024. <code class="whole">0x20000200</code> is only a multiple of 512. The hardware ignores the lower bits of the address, so it silently takes <code class="whole">0x20000000</code>. According to the manual, the result is not predictable.</p>
+<p><strong>How to avoid it:</strong> check it in the function, as in <code class="whole">mpu_region</code>. Let the linker place the variables, with <code class="whole">aligned(1024)</code>, or with <code class="whole">ALIGN</code> in the linker script. And after setting up, <em>test</em> each rule once with a forbidden access.</p>
+</section>
+
+<h2 id="locking-a-part-of-the-program-in">Locking a part of the program in</h2>
+<p>In <a href="18-08-privilege-and-two-stacks.html">Privilege and two stacks</a>, the display had lost its privileges. Since then, it could no longer switch off SysTick. But it could still overwrite every variable of the motor control. Now we complete the protection. The display gets exactly three areas, and nothing else:</p>
+<ol>
+<li>the flash: read and execute,</li>
+<li>its own data, including its stack: read and write,</li>
+<li>the serial port, because it prints something with it.</li>
+</ol>
+
+<figure class="diagram layers" role="img" aria-label="What the display may do: the serial port read and write, the motor&#x27;s variables nothing, its own 1024 bytes read and write, the flash read and execute. Everything else is forbidden."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>Serial port</strong></b><span><code class="whole">0x40004000</code></span><span>read, write</span></div><div class="layer"><b><strong>Other registers</strong></b><span>no region</span><span><strong>forbidden</strong></span></div><div class="layer"><b><strong>Variables of the motor</strong></b><span>no region</span><span><strong>forbidden</strong></span></div><div class="layer"><b><strong>Stack and screen of the display</strong></b><span>1024 bytes of RAM</span><span>read, write</span></div><div class="layer"><b><strong>Flash</strong></b><span>from <code class="whole">0x00000000</code> on</span><span>read, execute</span></div></div></div></figure>
+
+<figure class="code"><figcaption><span class="file">locked.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;mpu.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROOM = <span class="t-num">1024</span>, STACK_WORDS = <span class="t-num">160</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Everything that belongs to the display: 1024 bytes, at a multiple of 1024. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="8">    uint32_t stack[STACK_WORDS];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> screen[ROOM - STACK_WORDS * <span class="t-num">4</span>];
+</span><span class="ln" data-n="10">} display <span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">1024</span>)));
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> display == ROOM, <span class="t-str">&quot;must fill the region exactly&quot;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t motor_speed = <span class="t-num">1500</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    uint32_t reason = *(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED28</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (reason &amp; <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>) {
+</span><span class="ln" data-n="22">        uint32_t address = *(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED34</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-fn">say</span>(address == (uint32_t)&amp;motor_speed ? <span class="t-str">&quot;STOPPED: hands off the motor\n&quot;</span>
+</span><span class="ln" data-n="25">                                              : <span class="t-str">&quot;STOPPED somewhere else\n&quot;</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;the motor is still running at&quot;</span>, motor_speed);
+</span><span class="ln" data-n="28">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* Runs without privileges, on its own stack. */</span>
+</span><span class="ln" data-n="32"><span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">draw</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    display.screen[<span class="t-num">0</span>] = <span class="t-str">&#x27;A&#x27;</span>;
+</span><span class="ln" data-n="35">    <span class="t-fn">say</span>(<span class="t-str">&quot;display: my own memory is allowed\n&quot;</span>);
+</span><span class="ln" data-n="36">    motor_speed = <span class="t-num">0</span>;                            <span class="t-com">/* BROKEN: a wrong write */</span>
+</span><span class="ln" data-n="37">    <span class="t-fn">say</span>(<span class="t-str">&quot;nobody gets here\n&quot;</span>);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-fn">__attribute__</span>((naked, noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_locked</span>(uint32_t *top, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>))
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr psp, r0\n\t&quot;</span>
+</span><span class="ln" data-n="43">                      <span class="t-str">&quot;movs r0, #3\n\t&quot;</span>         <span class="t-com">/* second stack, no privileges */</span>
+</span><span class="ln" data-n="44">                      <span class="t-str">&quot;msr control, r0\n\t&quot;</span>
+</span><span class="ln" data-n="45">                      <span class="t-str">&quot;isb\n\t&quot;</span>
+</span><span class="ln" data-n="46">                      <span class="t-str">&quot;bx r1&quot;</span>);
+</span><span class="ln" data-n="47">    (<span class="t-key">void</span>)top;
+</span><span class="ln" data-n="48">    (<span class="t-key">void</span>)function;
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">bool</span> ok = <span class="t-fn">mpu_region</span>(<span class="t-num">0</span>, <span class="t-num">0x00000000</span>, <span class="t-num">64</span> * <span class="t-num">1024</span>, MPU_READ_READ, <span class="t-key">true</span>)
+</span><span class="ln" data-n="54">              &amp;&amp; <span class="t-fn">mpu_region</span>(<span class="t-num">1</span>, (uint32_t)&amp;display, ROOM, MPU_ALL_ALL, <span class="t-key">false</span>)
+</span><span class="ln" data-n="55">              &amp;&amp; <span class="t-fn">mpu_region</span>(<span class="t-num">2</span>, <span class="t-num">0x40004000</span>, <span class="t-num">4096</span>, MPU_ALL_ALL, <span class="t-key">false</span>);
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-fn">say</span>(ok ? <span class="t-str">&quot;rules are set\n&quot;</span> : <span class="t-str">&quot;impossible rules\n&quot;</span>);
+</span><span class="ln" data-n="58">    <span class="t-fn">mpu_start</span>();
+</span><span class="ln" data-n="59">    <span class="t-fn">run_locked</span>(display.stack + STACK_WORDS, draw);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build locked.c mpu.c -o locked.elf</kbd>
+<kbd>$ board -kernel locked.elf</kbd>
+rules are set
+display: my own memory is allowed
+STOPPED: hands off the motor
+the motor is still running at 1500</samp></pre></figure>
+<p>The write has not taken place. The motor keeps its speed. For unprivileged code, everything is forbidden that no region permits. (<code class="whole">run_locked</code> never returns here. In a real system, the display would come back with an <code class="whole">svc</code>.)</p>
+<p>Its stack lies at the <em>beginning</em> of the area on purpose. If it overflows, it leaves the region at the lower end, and the MPU reports it. This is how an RTOS with memory protection guards each task.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Which rules are worth it at once?</span></p><p>Even without unprivileged code, a few rules at the start cost nothing and find many mistakes:</p>
+<ol>
+<li>The RAM is never executed.</li>
+<li>The first bytes of the memory are forbidden (<code class="whole">NULL</code>).</li>
+<li>32 bytes at the lower end of the stack are forbidden: a <strong>guard</strong> that notices an overflow. (For a function with a large local array, take a larger strip, because it can jump over a small one.)</li>
+</ol>
+<p>Switch them on during development. If one day a fault appears, be glad: the mistake was there before, only silent.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">What the MPU does not do</span></p><p>It checks only what the <em>core</em> does. A <a href="17-13-dma.html">DMA</a> controller goes past it. So if unprivileged code may use the DMA, it can write anywhere. Its registers therefore belong to the privileged side.</p>
+<p>And it does not protect from a mistake within one's own area. If the display destroys its own data, this is allowed. It limits the damage, but does not prevent it.</p>
+</section>
+
+<h2 id="the-other-core-risc-v">The other core: RISC-V</h2>
+<p>All chips in this part had a core from Arm. But there is a second family that you meet more and more often: <strong>RISC-V</strong> (say &quot;risk five&quot;). For example, the popular ESP32-C3 has such a core. What you have learned remains valid. The <em>words</em> are different, and some details are important.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A project for one summer</span></p><p>In May 2010, at the University of California in Berkeley, Professor Krste Asanović and two of his students, Yunsup Lee and Andrew Waterman, were looking for a processor for their research. They wanted to change it, and publish the results.</p>
+<p>The usual ones did not fit. They were very complicated, and one was not allowed simply to build and share one's own version of them. So the three decided to design an instruction set of their own, small and clean. They planned three months for it, one summer.</p>
+<p>It took a few years longer. But they gave it away for free: everybody may build a chip that understands these instructions, without paying for it. This was the difference. Today, a foundation with members in many countries takes care of it, and the cores are in billions of chips, often hidden in other devices. The V stands for &quot;five&quot;, because it was the fifth design of this kind in Berkeley.</p>
+</section>
+<table>
+<thead>
+<tr>
+  <th>Topic</th>
+  <th>Cortex-M</th>
+  <th>RISC-V (small microcontroller)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Who makes the core?</td>
+  <td>Arm, everybody else buys it</td>
+  <td>everybody may build one, so there are many different ones</td>
+</tr>
+<tr>
+  <td>Registers</td>
+  <td><code class="whole">r0</code> to <code class="whole">r15</code></td>
+  <td><code class="whole">x0</code> to <code class="whole">x31</code>. <code class="whole">x0</code> is always 0. Small versions have only 16</td>
+</tr>
+<tr>
+  <td>Beginning of a handler</td>
+  <td>the core saves eight registers</td>
+  <td>the core saves <strong>nothing</strong>. The compiler has to do it: <code>__attribute__((interrupt))</code> is necessary here</td>
+</tr>
+<tr>
+  <td>Which handler?</td>
+  <td>vector table with addresses</td>
+  <td>depends on the chip: one common function for everything, or a table with <em>jump instructions</em></td>
+</tr>
+<tr>
+  <td>Cause and place</td>
+  <td><code class="whole">CFSR</code>, frame on the stack</td>
+  <td>the registers <code class="whole">mcause</code>, <code class="whole">mepc</code> and <code class="whole">mtval</code></td>
+</tr>
+<tr>
+  <td>Interrupt controller</td>
+  <td>NVIC, always the same</td>
+  <td>several kinds, depending on the maker (PLIC, CLIC and others)</td>
+</tr>
+<tr>
+  <td>Priorities</td>
+  <td>the smaller number wins</td>
+  <td>with PLIC and CLIC, the <strong>larger</strong> number wins</td>
+</tr>
+<tr>
+  <td>Locking interrupts</td>
+  <td>PRIMASK, <code class="whole">cpsid i</code></td>
+  <td>a bit (MIE) in the register <code class="whole">mstatus</code></td>
+</tr>
+<tr>
+  <td>System call</td>
+  <td><code class="whole">svc</code></td>
+  <td><code class="whole">ecall</code></td>
+</tr>
+<tr>
+  <td>Privileges</td>
+  <td>privileged, unprivileged</td>
+  <td><em>machine mode</em>, <em>user mode</em> (larger ones also have <em>supervisor mode</em>)</td>
+</tr>
+<tr>
+  <td>Memory protection</td>
+  <td>MPU, larger number wins</td>
+  <td>PMP, the <strong>smaller</strong> number wins</td>
+</tr>
+<tr>
+  <td>Barriers</td>
+  <td><code class="whole">dmb</code>, <code class="whole">dsb</code>, <code class="whole">isb</code></td>
+  <td><code class="whole">fence</code>, <code class="whole">fence.i</code></td>
+</tr>
+<tr>
+  <td>Timer in the core</td>
+  <td>SysTick</td>
+  <td><code class="whole">mtime</code> and <code class="whole">mtimecmp</code>: counts up, with 64 bits</td>
+</tr>
+<tr>
+  <td>Division by 0</td>
+  <td>0, or a fault if switched on</td>
+  <td>never a fault: the result is -1 (all bits 1)</td>
+</tr>
+<tr>
+  <td>Unaligned access</td>
+  <td>mostly works on an M3</td>
+  <td>depends on the chip: works, is slow, or a fault</td>
+</tr>
+</tbody>
+</table>
+<p>(NOT TESTED: this table comes from the specifications. There is no RISC-V compiler on the computer on which the examples of this book run.)</p>
+<p>What does this mean for your program? Look at which files know anything about the right column:</p>
+<ul>
+<li><strong>Startup code, linker script, interrupt controller, critical sections, fault handler:</strong> they have to be written anew. If they are in a few files behind a border, this is a manageable task.</li>
+<li><strong>Drivers for peripherals:</strong> they depend on the maker, not on the core. With another chip, they have to be changed in any case.</li>
+<li><strong>Everything above it:</strong> state machines, filters, CRC, queues, your thermostat. Nothing has to be changed. In standard C, it does not matter which core is below.</li>
+</ul>
+<p>This is the best reason for the <a href="18-07-driver-layers.html">layers</a> from this part. And for all the places where this book said &quot;implementation-defined&quot;: exactly these are the ones that show up in such a move.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The handler without the attribute</span></p><p><strong>What you see:</strong> a program was moved from a Cortex-M to a RISC-V chip. It runs, but now and then, a calculation in <code class="whole">main</code> is wrong. It happens more often the more interrupts there are.</p>
+<p><strong>Why:</strong> on a Cortex-M, a handler is a normal C function, because the core itself saves the registers. On RISC-V, it does not. Without <code>__attribute__((interrupt))</code>, the compiler treats it like a normal function, and overwrites registers that <code class="whole">main</code> is just using.</p>
+<p><strong>How to avoid it:</strong> use the macros of the maker for handlers. If there are none, write the attribute. (Some makers have changed their core so that it saves the registers itself. Then one needs <em>another</em> attribute. So here, too: read the manual.)</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Which of the two should I learn?</strong> The one that is in the chip on your desk. Whoever has understood interrupts, registers and startup code on one of them needs a few days for the other, not months.</p>
+<p><strong>Does my chip have an MPU at all?</strong> Read the register <code class="whole">TYPE</code> (<code class="whole">0xE000ED90</code>). Bits 8 to 15 contain the number of regions. 0 means: there is none. On the Cortex-M3 and M4, nearly all makers have built it in, on the M0 nobody (the M0+ can have one).</p>
+<p><strong>Why always powers of two?</strong> So that the hardware can compare addresses with a mask, without calculating. The newer cores (Cortex-M23, M33 and others) have a different MPU, which works with a beginning and an end in steps of 32 bytes. There, the registers are different, too, and overlapping regions are not allowed.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="eight-pieces-of-one-region">Eight pieces of one region</h2><span class="tag">Deeper</span></summary><p>A region from 256 bytes on is divided into eight equal pieces, the <em>subregions</em>. For each one, there is a bit in <code class="whole">RASR</code> (bits 8 to 15) that switches this piece off. So one can cover areas that are not a power of two. For 6 kilobytes, take a region of 8, and switch off the last two pieces of 1 kilobyte each.</p>
+<p>In the pieces that are switched off, the rule of the next lower region counts, or, if there is none, the default.</p>
+<p>For the cache, there are three more bits: C (<em>cacheable</em>), B (<em>bufferable</em>) and S (<em>shareable</em>). With them, one marks the area for DMA buffers as &quot;not through the cache&quot;, as promised in <a href="18-04-barriers-dma-and-cache.html">Barriers, DMA and cache</a>. The usual setting for this is TEX = 1, C = 0, B = 0 (bits 19 to 21, 17 and 16). Our <code class="whole">mpu_region</code> always sets C, which has no effect on a chip without a cache.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-14/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Which rule counts?</span></h3><p>This program imitates the MPU. What does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> region {
+</span><span class="ln" data-n="5">    uint32_t begin;
+</span><span class="ln" data-n="6">    uint32_t size;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *rule;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> region regions[] = {
+</span><span class="ln" data-n="11">    {<span class="t-num">0x20000000</span>, <span class="t-num">0x8000</span>, <span class="t-str">&quot;read and write&quot;</span>},
+</span><span class="ln" data-n="12">    {<span class="t-num">0x20001000</span>, <span class="t-num">0x1000</span>, <span class="t-str">&quot;read only&quot;</span>},
+</span><span class="ln" data-n="13">    {<span class="t-num">0x20001800</span>, <span class="t-num">0x0100</span>, <span class="t-str">&quot;nothing&quot;</span>}
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">rule_for</span>(uint32_t address)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *rule = <span class="t-str">&quot;no rule&quot;</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (address - regions[i].begin &lt; regions[i].size) {
+</span><span class="ln" data-n="22">            rule = regions[i].rule;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> rule;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">rule_for</span>(<span class="t-num">0x20000FFF</span>));
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">rule_for</span>(<span class="t-num">0x20001000</span>));
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">rule_for</span>(<span class="t-num">0x200018FF</span>));
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">rule_for</span>(<span class="t-num">0x20001900</span>));
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">rule_for</span>(<span class="t-num">0x20008000</span>));
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>How would you have to change <code class="whole">rule_for</code> so that it imitates the PMP of RISC-V, with the smallest number winning?</p>
+
+<details class="hint"><summary>Hint</summary><p>The loop goes on after a match, so the last one counts.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>read and write
+read only
+nothing
+read only
+no rule</samp></pre></figure>
+<p>For the PMP, return at the first match: <code class="whole">return regions[i].rule;</code> inside the <code class="whole">if</code>. Then the first region would hide both of the others, and one would have to enter them in the opposite order. When moving to another core, such things are easily overlooked. (The comparison <code class="whole">address - begin &lt; size</code> also excludes smaller addresses: the difference becomes a very large number.)</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The number for the size</span></h3><p>Complete <code class="whole">size_code</code>. It returns the number n for the register, with 2 to the power of n + 1 = size. If the size is not a power of two, or is below 32: 0.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">size_code</span>(uint32_t size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> size;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> uint32_t sizes[] = {<span class="t-num">32</span>, <span class="t-num">1024</span>, <span class="t-num">65536</span>, <span class="t-num">16</span>, <span class="t-num">1000</span>, <span class="t-num">0</span>, <span class="t-num">0x80000000</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> sizes / <span class="t-key">sizeof</span> sizes[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">size_code</span>(sizes[i]));
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Count how often you can halve the size until 1 is left. That is n + 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">size_code</span>(uint32_t size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> halved = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (size &lt; <span class="t-num">32</span> || (size &amp; (size - <span class="t-num">1</span>)) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (size &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        size /= <span class="t-num">2</span>;
+</span><span class="ln" data-n="13">        halved++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> halved - <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> uint32_t sizes[] = {<span class="t-num">32</span>, <span class="t-num">1024</span>, <span class="t-num">65536</span>, <span class="t-num">16</span>, <span class="t-num">1000</span>, <span class="t-num">0</span>, <span class="t-num">0x80000000</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> sizes / <span class="t-key">sizeof</span> sizes[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">size_code</span>(sizes[i]));
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4 9 15 0 0 0 30</samp></pre></figure></div></div></div>
+<p>With GCC, <code class="whole">__builtin_ctz(size) - 1</code> does the same in one instruction. (<code class="whole">ctz</code> counts the zeros at the lower end.)</p>
+</details><p>Save your program as <code>my-work/18-14/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-14 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-14 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-14#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The protection with a hole</span></h3><p><code class="whole">cover</code> should find the smallest region that contains the whole buffer. It must be a power of two, at least 32, and begin at a multiple of its size. But for the second buffer, the end is not covered. Repair <code class="whole">cover</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> region {
+</span><span class="ln" data-n="5">    uint32_t begin;
+</span><span class="ln" data-n="6">    uint32_t size;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> region <span class="t-fn">cover</span>(uint32_t address, uint32_t bytes)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    uint32_t size = <span class="t-num">32</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">while</span> (size &lt; bytes) {
+</span><span class="ln" data-n="14">        size *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> (<span class="t-key">struct</span> region){address / size * size, size};
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(uint32_t address, uint32_t bytes)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> region r = <span class="t-fn">cover</span>(address, bytes);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%x to %x: %s\n&quot;</span>, (<span class="t-key">unsigned</span>)r.begin, (<span class="t-key">unsigned</span>)(r.begin + r.size),
+</span><span class="ln" data-n="24">           r.begin &lt;= address &amp;&amp; address + bytes &lt;= r.begin + r.size ? <span class="t-str">&quot;covered&quot;</span> : <span class="t-str">&quot;HOLE&quot;</span>);
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">show</span>(<span class="t-num">0x20000000</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">show</span>(<span class="t-num">0x20000060</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">0x200003F0</span>, <span class="t-num">32</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>It is not enough that the size is large enough. The end of the buffer must lie within the region as well. Which condition belongs into the <code class="whole">while</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> region {
+</span><span class="ln" data-n="5">    uint32_t begin;
+</span><span class="ln" data-n="6">    uint32_t size;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> region <span class="t-fn">cover</span>(uint32_t address, uint32_t bytes)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    uint32_t size = <span class="t-num">32</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">while</span> (address / size * size + size &lt; address + bytes) {
+</span><span class="ln" data-n="14">        size *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> (<span class="t-key">struct</span> region){address / size * size, size};
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(uint32_t address, uint32_t bytes)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> region r = <span class="t-fn">cover</span>(address, bytes);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%x to %x: %s\n&quot;</span>, (<span class="t-key">unsigned</span>)r.begin, (<span class="t-key">unsigned</span>)(r.begin + r.size),
+</span><span class="ln" data-n="24">           r.begin &lt;= address &amp;&amp; address + bytes &lt;= r.begin + r.size ? <span class="t-str">&quot;covered&quot;</span> : <span class="t-str">&quot;HOLE&quot;</span>);
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">show</span>(<span class="t-num">0x20000000</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">show</span>(<span class="t-num">0x20000060</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">0x200003F0</span>, <span class="t-num">32</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>20000000 to 20000080: covered
+20000000 to 20000100: covered
+20000000 to 20000800: covered</samp></pre></figure></div></div></div>
+<p>Look at the last line. 32 bytes that lie across a border need a region of 2048 bytes, because every smaller one begins at the wrong place. So do not search for the region afterwards. Place the buffer correctly from the beginning, with <code class="whole">aligned</code>.</p>
+</details><p>Save your program as <code>my-work/18-14/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-14 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-14 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-14#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Allowed or not?</span></h3><p>Write <code class="whole">ex4.c</code>, a complete little MPU. Standard input contains lines of two kinds, in any order:</p>
+<ul>
+<li><code>region BEGIN SIZE PRIVILEGED USER</code>: the next region (the first one is number 0). BEGIN is hexadecimal with <code class="whole">0x</code>, SIZE decimal. PRIVILEGED and USER are the permissions: <code class="whole">none</code>, <code class="whole">r</code>, <code class="whole">rw</code>, <code class="whole">rx</code> or <code class="whole">rwx</code>.</li>
+<li><code class="whole">access WHO WHAT ADDRESS</code>: WHO is <code class="whole">privileged</code> or <code class="whole">user</code>, WHAT is <code class="whole">r</code>, <code class="whole">w</code> or <code class="whole">x</code>, ADDRESS is hexadecimal with <code class="whole">0x</code>.</li>
+</ul>
+<p>The rules: the region with the largest number that contains the address decides, with the regions that have been described up to this line. If there is none, privileged code may do everything, and user code nothing.</p>
+<p>For each access, print <code class="whole">user w 0x20000010: ok</code> or <code>user w 0x20000010: FAULT (region 1)</code>, or <code class="whole">FAULT (no region)</code>. Write the address in the way in which it was given. At the end: <code class="whole">2 faults</code>.</p>
+<p>At most 8 regions. SIZE is a power of two from 32 to 1,073,741,824, and BEGIN a multiple of it. Words have at most 11 characters. A wrong line, or too many regions: <code class="whole">line N: wrong</code> on stderr and exit status 2. The exit status is otherwise 1 if there was a fault, and 0 if not.</p>
+
+<details class="hint"><summary>Hint</summary><p>Permission <code class="whole">rx</code> contains the letter <code class="whole">r</code> and the letter <code class="whole">x</code>. So <code class="whole">strchr(permission, what)</code> answers the question. Only <code class="whole">none</code> needs care, because it also contains letters.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { REGIONS = <span class="t-num">8</span>, WORD = <span class="t-num">12</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> region {
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">int</span> begin;
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> size;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> privileged[WORD];
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> user[WORD];
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_address</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word, <span class="t-key">unsigned</span> <span class="t-key">int</span> *address)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-fn">strncmp</span>(word, <span class="t-str">&quot;0x&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strlen</span>(word) &lt;= <span class="t-num">10</span>
+</span><span class="ln" data-n="19">           &amp;&amp; <span class="t-fn">sscanf</span>(word + <span class="t-num">2</span>, <span class="t-str">&quot;%8x%1s&quot;</span>, address, rest) == <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_permission</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> words[] = {<span class="t-str">&quot;none&quot;</span>, <span class="t-str">&quot;r&quot;</span>, <span class="t-str">&quot;rw&quot;</span>, <span class="t-str">&quot;rx&quot;</span>, <span class="t-str">&quot;rwx&quot;</span>};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> words / <span class="t-key">sizeof</span> words[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, words[i]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_region</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> region *r)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> begin[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;region %11s %u %11s %11s %1s&quot;</span>, begin, &amp;r-&gt;size, r-&gt;privileged, r-&gt;user,
+</span><span class="ln" data-n="40">                  rest) == <span class="t-num">4</span>
+</span><span class="ln" data-n="41">           &amp;&amp; <span class="t-fn">parse_address</span>(begin, &amp;r-&gt;begin) &amp;&amp; r-&gt;size &gt;= <span class="t-num">32</span> &amp;&amp; r-&gt;size &lt;= <span class="t-num">1u</span> &lt;&lt; <span class="t-num">30</span>
+</span><span class="ln" data-n="42">           &amp;&amp; (r-&gt;size &amp; (r-&gt;size - <span class="t-num">1</span>)) == <span class="t-num">0</span> &amp;&amp; r-&gt;begin % r-&gt;size == <span class="t-num">0</span>
+</span><span class="ln" data-n="43">           &amp;&amp; <span class="t-fn">is_permission</span>(r-&gt;privileged) &amp;&amp; <span class="t-fn">is_permission</span>(r-&gt;user);
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-com">/* The number of the region that decides, or -1. */</span>
+</span><span class="ln" data-n="47"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">struct</span> region *regions, <span class="t-key">int</span> count, <span class="t-key">unsigned</span> <span class="t-key">int</span> address)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (address - regions[i].begin &lt; regions[i].size) {
+</span><span class="ln" data-n="51">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">struct</span> region regions[REGIONS];
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> line[<span class="t-num">120</span>];
+</span><span class="ln" data-n="61">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> faults = <span class="t-num">0</span>;
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="66">        <span class="t-key">struct</span> region r = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="67">        <span class="t-key">char</span> who[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">char</span> what[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="69">        <span class="t-key">char</span> word[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="70">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="71">        <span class="t-key">unsigned</span> <span class="t-key">int</span> address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">        number++;
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (count &lt; REGIONS &amp;&amp; <span class="t-fn">parse_region</span>(line, &amp;r)) {
+</span><span class="ln" data-n="75">            regions[count] = r;
+</span><span class="ln" data-n="76">            count++;
+</span><span class="ln" data-n="77">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">        <span class="t-key">bool</span> ok = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;access %11s %11s %11s %1s&quot;</span>, who, what, word, rest) == <span class="t-num">3</span>
+</span><span class="ln" data-n="81">                  &amp;&amp; <span class="t-fn">parse_address</span>(word, &amp;address) &amp;&amp; <span class="t-fn">strlen</span>(what) == <span class="t-num">1</span>
+</span><span class="ln" data-n="82">                  &amp;&amp; <span class="t-fn">strchr</span>(<span class="t-str">&quot;rwx&quot;</span>, what[<span class="t-num">0</span>]) != NULL;
+</span><span class="ln" data-n="83">        <span class="t-key">bool</span> user = <span class="t-fn">strcmp</span>(who, <span class="t-str">&quot;user&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">        <span class="t-key">if</span> (!ok || (!user &amp;&amp; <span class="t-fn">strcmp</span>(who, <span class="t-str">&quot;privileged&quot;</span>) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="86">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="87">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="88">        }
+</span><span class="ln" data-n="89"> 
+</span><span class="ln" data-n="90">        <span class="t-key">int</span> i = <span class="t-fn">find</span>(regions, count, address);
+</span><span class="ln" data-n="91">        <span class="t-key">bool</span> allowed = !user;
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">        <span class="t-key">if</span> (i != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="94">            <span class="t-key">const</span> <span class="t-key">char</span> *permission = user ? regions[i].user : regions[i].privileged;
+</span><span class="ln" data-n="95"> 
+</span><span class="ln" data-n="96">            allowed = <span class="t-fn">strcmp</span>(permission, <span class="t-str">&quot;none&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strchr</span>(permission, what[<span class="t-num">0</span>]) != NULL;
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %s %s: &quot;</span>, who, what, word);
+</span><span class="ln" data-n="99">        <span class="t-key">if</span> (allowed) {
+</span><span class="ln" data-n="100">            <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="101">        } <span class="t-key">else</span> <span class="t-key">if</span> (i == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="102">            <span class="t-fn">printf</span>(<span class="t-str">&quot;FAULT (no region)\n&quot;</span>);
+</span><span class="ln" data-n="103">            faults++;
+</span><span class="ln" data-n="104">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="105">            <span class="t-fn">printf</span>(<span class="t-str">&quot;FAULT (region %d)\n&quot;</span>, i);
+</span><span class="ln" data-n="106">            faults++;
+</span><span class="ln" data-n="107">        }
+</span><span class="ln" data-n="108">    }
+</span><span class="ln" data-n="109">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d faults\n&quot;</span>, faults);
+</span><span class="ln" data-n="110">    <span class="t-key">return</span> faults &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="111">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>user x 0x100: ok
+user w 0x20000410: ok
+user w 0x20000010: FAULT (region 1)
+privileged x 0x20000010: FAULT (region 1)
+user r 0x40004000: FAULT (no region)
+privileged w 0x40004000: ok
+3 faults</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>privileged x 0x100: ok
+0 faults</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>region 0x20000200 1024 rw rw
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>With such a program, you can check a plan for the regions before the first line of it runs on the chip. For each part of the device, write down a few accesses that must work, and a few that must not.</p>
+</details><p>Save your program as <code>my-work/18-14/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-14 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-14 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-14#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">As few regions as possible</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 BEGIN END</code> (both hexadecimal with <code class="whole">0x</code>) divides the area from BEGIN up to END (END no longer belongs to it) into as few regions as possible, so that they cover <em>exactly</em> this area. Each one is a power of two of at least 32 bytes, and begins at a multiple of its size.</p>
+<p>Print them from the front, and then the number: for <code>./ex5 0x20000000 0x20001800</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0x20000000 4096
+</span><span class="ln" data-n="2">0x20001000 2048
+</span><span class="ln" data-n="3">2 regions
+</span></code></pre></figure>
+<p>If there are more than 8, print the first 8, and then <code class="whole">too many: 9</code> (with the right number) and exit status 1. Otherwise 0.</p>
+<p>BEGIN and END must be multiples of 32, BEGIN smaller than END, and both have at most 8 digits. Otherwise, and with wrong use: <code class="whole">Usage: ex5 BEGIN END</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>At each place, take the largest region that begins there correctly <em>and</em> does not go beyond the end. Then go on behind it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Double the size as long as <code class="whole">begin % (2 * size) == 0</code> and <code class="whole">2 * size &lt;= end - begin</code>. With <code class="whole">unsigned long long</code>, nothing can overflow, also with BEGIN = 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { SMALLEST = <span class="t-num">32</span>, REGIONS = <span class="t-num">8</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word, <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> *value)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> ok = <span class="t-fn">strncmp</span>(word, <span class="t-str">&quot;0x&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strlen</span>(word) &lt;= <span class="t-num">10</span>
+</span><span class="ln" data-n="12">              &amp;&amp; <span class="t-fn">sscanf</span>(word + <span class="t-num">2</span>, <span class="t-str">&quot;%8x%1s&quot;</span>, &amp;n, rest) == <span class="t-num">1</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    *value = n;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> ok &amp;&amp; n % SMALLEST == <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> begin = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> end = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], &amp;begin) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], &amp;end) || begin &gt;= end) {
+</span><span class="ln" data-n="25">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 BEGIN END\n&quot;</span>);
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">while</span> (begin &lt; end) {
+</span><span class="ln" data-n="29">        <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-key">long</span> size = SMALLEST;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-key">while</span> (begin % (<span class="t-num">2</span> * size) == <span class="t-num">0</span> &amp;&amp; <span class="t-num">2</span> * size &lt;= end - begin) {
+</span><span class="ln" data-n="32">            size *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        count++;
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (count &lt;= REGIONS) {
+</span><span class="ln" data-n="36">            <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08llx %llu\n&quot;</span>, begin, size);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        begin += size;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (count &gt; REGIONS) {
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;too many: %d\n&quot;</span>, count);
+</span><span class="ln" data-n="42">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d regions\n&quot;</span>, count);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 0x20000000 0x20001800</code><button type="button" class="copy" data-copy="./ex5 0x20000000 0x20001800">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x20000000 0x20001800)</span></figcaption><pre tabindex="0"><samp>0x20000000 4096
+0x20001000 2048
+2 regions</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x20000020 0x20000fe0; exit status 1)</span></figcaption><pre tabindex="0"><samp>0x20000020 32
+0x20000040 64
+0x20000080 128
+0x20000100 256
+0x20000200 512
+0x20000400 1024
+0x20000800 1024
+0x20000c00 512
+too many: 12</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x20000001 0x20001000; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 BEGIN END</samp></pre></figure></div></div></div>
+<p>An area that begins or ends at a crooked address quickly eats up all eight regions. So plan the memory in blocks that begin and end at round addresses, and give the plan to the linker script.</p>
+</details><p>Save your program as <code>my-work/18-14/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-14 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-14 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-14#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens to the memory when the MPU forbids a write?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The value is written, and then a fault comes</span><span class="fb" hidden>The check comes first.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>nothing: the write is stopped before it takes place</span><span class="fb" hidden>Yes. So the data are undamaged.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The value becomes 0</span><span class="fb" hidden>The MPU never changes data.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>This is the difference to a crash that comes later.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Regions 1 and 4 both contain the address. Which rule counts on a Cortex-M3?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the stricter one</span><span class="fb" hidden>The strictness does not matter.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>region 1</span><span class="fb" hidden>This would be so with the PMP of RISC-V.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>region 4</span><span class="fb" hidden>Yes. The larger number wins.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So first the large areas, then the exceptions.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Can a region with 4096 bytes begin at <code class="whole">0x20000800</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>no, only at a multiple of 4096</span><span class="fb" hidden>Yes. <code class="whole">0x800</code> is 2048.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>yes, at every multiple of 32</span><span class="fb" hidden>This is only enough for a region with 32 bytes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>yes, if the RAM is large enough</span><span class="fb" hidden>The alignment has nothing to do with this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The address must be divisible by the size.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You move a program from a Cortex-M to RISC-V. Which part needs the most attention?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the state machines</span><span class="fb" hidden>They are pure C.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>interrupt handlers and everything around them</span><span class="fb" hidden>Yes. The core does not save any registers there, for example.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the CRC</span><span class="fb" hidden>It gives the same result everywhere.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The core shows itself only at the lowest edge of the program.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What can the MPU not prevent?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>that <code class="whole">NULL</code> is read</span><span class="fb" hidden>A region at the beginning of the memory does this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>that code is executed from the RAM</span><span class="fb" hidden>This is what XN is for.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>that a DMA controller writes to a wrong place</span><span class="fb" hidden>Yes. It checks only the accesses of the core.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The DMA goes past the caretaker.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The MPU checks each access of the core against up to 8 regions, without costing time. A forbidden access does not take place, and triggers MemManage.</li>
+<li>Region: size a power of two from 32 bytes on, beginning at a multiple of its size. The larger number wins.</li>
+<li>Useful at once: RAM never executable, <code class="whole">NULL</code> forbidden, a guard below the stack, settings only readable.</li>
+<li>Together with unprivileged code, a part of the program can be locked into its own memory.</li>
+<li>RISC-V: other names, other details. Above all: the core saves no registers for a handler, and larger priority numbers win.</li>
+<li>What is above your border runs on both without a change.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Rule</th>
+  <th>Against</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>XN for the RAM</td>
+  <td>smuggled-in code</td>
+</tr>
+<tr>
+  <td>nothing at address 0</td>
+  <td><code class="whole">NULL</code> pointers</td>
+</tr>
+<tr>
+  <td>strip below the stack</td>
+  <td>overflow</td>
+</tr>
+<tr>
+  <td>read only</td>
+  <td>wrong writes into settings</td>
+</tr>
+<tr>
+  <td>region per task</td>
+  <td>one part destroys another</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>With this, you have all building blocks of Part 18: order among interrupts, safe data, state machines, layers, and nets for the case that something goes wrong all the same. In the <span class="soon" title="This chapter is not written yet">wrap-up</span>, they all go into your thermostat.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-14-mpu-and-risc-v"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-13-decoding-a-hardfault.html"><small>Previous</small>Decoding a HardFault</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
