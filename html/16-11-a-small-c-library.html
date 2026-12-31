@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 300">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A small C library - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-11" data-slug="16-11-a-small-c-library">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>A small C library</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 16-11</p>
+<h1>A small C library</h1><span class="huge" aria-hidden="true">16</span></div>
+<p>For ten chapters, we have printed with a function of our own, <code class="whole">say_number</code>. It can print one text and one number. Now a program should print <code>temperature 21.5, target 23</code>, and suddenly we miss <code class="whole">printf</code>:</p>
+
+<figure class="code"><figcaption><span class="file">hello.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;temperature %d\n&quot;</span>, <span class="t-num">21</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p>The compiler for Arm brings a C library along. <code class="whole">printf</code> is in it. So we only have to let the linker look into the library. Until now, we have forbidden this with <code class="whole">-nostdlib</code>. We leave this option out, and see what happens:</p>
+
+
+
+
+
+
+
+
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c hello.c -o hello.elf 2&gt;&amp;1 | grep -o &#x27;undefined.*&#x27; | sort</kbd>
+undefined reference to `_close&#x27;
+undefined reference to `_fstat&#x27;
+undefined reference to `_isatty&#x27;
+undefined reference to `_lseek&#x27;
+undefined reference to `_read&#x27;
+undefined reference to `_sbrk&#x27;
+undefined reference to `_write&#x27;</samp></pre></figure>
+<p>The linker has found <code class="whole">printf</code>. But <code class="whole">printf</code> needs seven other functions, and nobody has written them. This list is the subject of the chapter. Each name on it is a question that the library has for you: how do I send characters on <em>your</em> device? Where do I get memory?</p>
+<p>(<code class="whole">build</code> is again an abbreviation. This time, it contains no <code class="whole">-ffreestanding -nostdlib</code>, but <code class="whole">-nostartfiles</code>: &quot;take the library, but my own startup file&quot;. It also contains <code class="whole">-Os</code>, the three options that throw away unused functions (<code>-ffunction-sections -fdata-sections -Wl,--gc-sections</code>), and <code class="whole">-T lib.ld</code>. This linker script is the one from the last chapter, with a few additions that you will see below. <code class="whole">--specs=nano.specs</code> chooses the small library. More about it in a moment.)</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the C library does itself, and what it leaves to you</li>
+<li>Write the functions that <code class="whole">printf</code>, <code class="whole">scanf</code> and <code class="whole">malloc</code> need on a chip</li>
+<li>Choose between newlib and newlib-nano, and avoid the traps of the small one</li>
+<li>Explain where a printed text can get lost</li>
+<li>Use semihosting, and know why it must not be in the finished device</li>
+</ul>
+</section>
+
+<h2 id="a-library-with-open-ends">A library with open ends</h2>
+<p>On your PC, <code class="whole">printf</code> does two things. It turns 21 into the characters <code class="whole">2</code> and <code class="whole">1</code>. This is pure calculation, and is the same on every computer. Then it hands the finished text to the operating system, with the system call <code class="whole">write</code>. You know it from <a href="15-01-system-calls-and-file-descriptors.html">System calls and file descriptors</a>.</p>
+<p>On the chip, the first half works at once. But there is no operating system for the second half. So the library for chips calls a function with the name <code class="whole">_write</code> there, and leaves it open. Whoever builds the device has to write it. Such a function is called a <strong>syscall stub</strong>: it stands in the place of a system call. (A <em>stub</em> is a short piece that stands for something larger.)</p>
+<p>The C library that comes with the compiler for Arm is called <strong>newlib</strong>. It exists in two versions:</p>
+<ul>
+<li><strong>newlib</strong>: complete, and rather large.</li>
+<li><strong>newlib-nano</strong>: the same functions, but smaller, and with some things left out. One chooses it with <code class="whole">--specs=nano.specs</code>.</li>
+</ul>
+
+<figure class="diagram layers" role="img" aria-label="Your program calls printf. Newlib formats the text and calls _write. Your stub _write sends it to the UART."><div aria-hidden="true"><div class="grid" style="--cols:1"><div class="layer"><b><strong>Your program</strong></b><span><code>printf(&quot;temperature %d\\n&quot;, 21)</code></span></div><div class="layer"><b><strong>newlib</strong></b><span>makes a text out of it, collects it in a buffer</span></div><div class="layer"><b><strong>Your stub</strong></b><span><code>_write(1, &quot;temperature 21\\n&quot;, 15)</code></span></div><div class="layer"><b><strong>Hardware</strong></b><span>the register of the serial port, byte by byte</span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A kitchen without connections</span></p><p>You buy a complete kitchen. Cooker, sink and dishwasher are all there, and work. But at the back, pipes and cables hang out with open ends. The maker of the kitchen cannot know where the water and the electricity come from in your house. So there is a list: &quot;water here, waste water here, electricity here.&quot; Once you have connected them, you can cook, and never think about the pipes again.</p>
+<p><strong>Where this breaks down:</strong> if you do not connect the water, you notice it at once. A wrong stub is sometimes noticed only months later. You will see one in this chapter: a stub for memory that does not notice when the memory is full.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The company that sold help</span></p><p>Newlib comes from a company with the name Cygnus Support. It earned its money in a way that many people thought impossible at the time: with software that everybody could copy for free. The customers paid for help, and for adapting the GNU compiler to their processors.</p>
+<p>For a chip, a compiler alone is not enough. One also needs a C library that runs without an operating system. So they put one together, with open ends, so that it can be connected to any device. Later, the same library also became the heart of Cygwin, which brings Unix programs to Windows. There, the open ends are connected to Windows.</p>
+</section>
+
+<h2 id="connecting-printf">Connecting printf</h2>
+<p>Here are the connections for our board. It looks like a lot, but only the first three functions really do something:</p>
+
+<figure class="code"><figcaption><span class="file">stubs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> UART_DATA    (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> UART_STATE   (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004004</span>)
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> UART_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004008</span>)
+</span><span class="ln" data-n="10"><span class="t-pre">#define</span> UART_DIVIDER (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004010</span>)
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* State: bit 0 sender full, bit 1 a character has arrived.</span>
+</span><span class="ln" data-n="13"><span class="t-com">   Control: bit 0 sender on, bit 1 receiver on. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> { SENDER_FULL = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, RECEIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, BOTH_ON = <span class="t-num">3</span> };
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">extern</span> <span class="t-key">char</span> heap_begin[];               <span class="t-com">/* from the linker script */</span>
+</span><span class="ln" data-n="17"><span class="t-key">extern</span> <span class="t-key">char</span> heap_end[];
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">_write</span>(<span class="t-key">int</span> file, <span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> length);
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">_read</span>(<span class="t-key">int</span> file, <span class="t-key">char</span> *text, <span class="t-key">int</span> length);
+</span><span class="ln" data-n="21"><span class="t-key">void</span> *<span class="t-fn">_sbrk</span>(ptrdiff_t bytes);
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">_close</span>(<span class="t-key">int</span> file);
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">_fstat</span>(<span class="t-key">int</span> file, <span class="t-key">struct</span> stat *info);
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">_isatty</span>(<span class="t-key">int</span> file);
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">_lseek</span>(<span class="t-key">int</span> file, <span class="t-key">int</span> offset, <span class="t-key">int</span> from);
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">_getpid</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">_kill</span>(<span class="t-key">int</span> process, <span class="t-key">int</span> signal);
+</span><span class="ln" data-n="28"><span class="t-key">_Noreturn</span> <span class="t-key">void</span> <span class="t-fn">_exit</span>(<span class="t-key">int</span> status);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* 1. Sends characters. Returns how many. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">_write</span>(<span class="t-key">int</span> file, <span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> length)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    (<span class="t-key">void</span>)file;                         <span class="t-com">/* stdout and stderr: the same port */</span>
+</span><span class="ln" data-n="34">    UART_DIVIDER = <span class="t-num">217</span>;                 <span class="t-com">/* 25 MHz / 115200 */</span>
+</span><span class="ln" data-n="35">    UART_CONTROL = BOTH_ON;
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">while</span> (UART_STATE &amp; SENDER_FULL) {
+</span><span class="ln" data-n="38">            <span class="t-com">/* wait until there is room */</span>
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">        UART_DATA = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[i];
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-com">/* 2. Waits for characters, at most until the end of the line. */</span>
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">_read</span>(<span class="t-key">int</span> file, <span class="t-key">char</span> *text, <span class="t-key">int</span> length)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    (<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="51">    UART_DIVIDER = <span class="t-num">217</span>;
+</span><span class="ln" data-n="52">    UART_CONTROL = BOTH_ON;
+</span><span class="ln" data-n="53">    <span class="t-key">while</span> (count &lt; length) {
+</span><span class="ln" data-n="54">        <span class="t-key">while</span> (!(UART_STATE &amp; RECEIVED)) {
+</span><span class="ln" data-n="55">            <span class="t-com">/* wait until somebody types */</span>
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">        <span class="t-key">char</span> c = (<span class="t-key">char</span>)UART_DATA;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">        <span class="t-key">if</span> (c == <span class="t-str">&#x27;\r&#x27;</span>) {                <span class="t-com">/* what the Enter key sends */</span>
+</span><span class="ln" data-n="60">            c = <span class="t-str">&#x27;\n&#x27;</span>;
+</span><span class="ln" data-n="61">        }
+</span><span class="ln" data-n="62">        text[count] = c;
+</span><span class="ln" data-n="63">        count++;
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (c == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="65">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="66">        }
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="69">}
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71"><span class="t-com">/* 3. Gives the heap more memory. Returns the beginning of the new piece. */</span>
+</span><span class="ln" data-n="72"><span class="t-key">void</span> *<span class="t-fn">_sbrk</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="73">{
+</span><span class="ln" data-n="74">    <span class="t-key">static</span> <span class="t-key">char</span> *next = heap_begin;
+</span><span class="ln" data-n="75">    <span class="t-key">char</span> *piece = next;
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (bytes &gt; heap_end - next) {
+</span><span class="ln" data-n="78">        errno = ENOMEM;
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> (<span class="t-key">void</span> *)-<span class="t-num">1</span>;              <span class="t-com">/* this means: nothing left */</span>
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    next += bytes;
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> piece;
+</span><span class="ln" data-n="83">}
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85"><span class="t-com">/* There are no files here, only one line to a terminal. */</span>
+</span><span class="ln" data-n="86"><span class="t-key">int</span> <span class="t-fn">_close</span>(<span class="t-key">int</span> file)
+</span><span class="ln" data-n="87">{
+</span><span class="ln" data-n="88">    (<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="89">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="90">}
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92"><span class="t-key">int</span> <span class="t-fn">_fstat</span>(<span class="t-key">int</span> file, <span class="t-key">struct</span> stat *info)
+</span><span class="ln" data-n="93">{
+</span><span class="ln" data-n="94">    (<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="95">    info-&gt;st_mode = S_IFCHR;            <span class="t-com">/* a device, not a file */</span>
+</span><span class="ln" data-n="96">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="97">}
+</span><span class="ln" data-n="98"> 
+</span><span class="ln" data-n="99"><span class="t-key">int</span> <span class="t-fn">_isatty</span>(<span class="t-key">int</span> file)
+</span><span class="ln" data-n="100">{
+</span><span class="ln" data-n="101">    (<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="102">    <span class="t-key">return</span> <span class="t-num">1</span>;                           <span class="t-com">/* yes, a terminal */</span>
+</span><span class="ln" data-n="103">}
+</span><span class="ln" data-n="104"> 
+</span><span class="ln" data-n="105"><span class="t-key">int</span> <span class="t-fn">_lseek</span>(<span class="t-key">int</span> file, <span class="t-key">int</span> offset, <span class="t-key">int</span> from)
+</span><span class="ln" data-n="106">{
+</span><span class="ln" data-n="107">    (<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="108">    (<span class="t-key">void</span>)offset;
+</span><span class="ln" data-n="109">    (<span class="t-key">void</span>)from;
+</span><span class="ln" data-n="110">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="111">}
+</span><span class="ln" data-n="112"> 
+</span><span class="ln" data-n="113"><span class="t-com">/* There are no processes either. Only the large newlib asks for these. */</span>
+</span><span class="ln" data-n="114"><span class="t-key">int</span> <span class="t-fn">_getpid</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="115">{
+</span><span class="ln" data-n="116">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="117">}
+</span><span class="ln" data-n="118"> 
+</span><span class="ln" data-n="119"><span class="t-key">int</span> <span class="t-fn">_kill</span>(<span class="t-key">int</span> process, <span class="t-key">int</span> signal)
+</span><span class="ln" data-n="120">{
+</span><span class="ln" data-n="121">    (<span class="t-key">void</span>)process;
+</span><span class="ln" data-n="122">    (<span class="t-key">void</span>)signal;
+</span><span class="ln" data-n="123">    errno = EINVAL;
+</span><span class="ln" data-n="124">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="125">}
+</span><span class="ln" data-n="126"> 
+</span><span class="ln" data-n="127"><span class="t-com">/* The end of the program. A real device would start anew here. */</span>
+</span><span class="ln" data-n="128"><span class="t-key">void</span> <span class="t-fn">_exit</span>(<span class="t-key">int</span> status)
+</span><span class="ln" data-n="129">{
+</span><span class="ln" data-n="130">    (<span class="t-key">void</span>)status;
+</span><span class="ln" data-n="131">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="132">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="133">        <span class="t-com">/* stop does not return */</span>
+</span><span class="ln" data-n="134">    }
+</span><span class="ln" data-n="135">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c stubs.c hello.c -o hello.elf</kbd>
+<kbd>$ board -kernel hello.elf</kbd>
+temperature 21</samp></pre></figure>
+<p><code class="whole">printf</code> works, on a chip without an operating system.</p>
+<p>In <code class="whole">_write</code>, you find the loop from <code class="whole">say</code> again. The library calls it with a whole line, and not once for each character. The return value counts: it says how many characters were sent. If you return 0 or -1 by mistake, the library takes this for an error.</p>
+<p>And what are the others asked for? Before the first output, the library wants to know what it is dealing with. <code class="whole">_fstat</code> fills in a structure with information about a file, as <code class="whole">fstat</code> does on Linux. We say only that this is a <em>device</em> (<code class="whole">S_IFCHR</code>), and <code class="whole">_isatty</code> says that it is a terminal. <code class="whole">_close</code> and <code class="whole">_lseek</code> would close a file, or go to another place in it. Nobody does this here, but the library contains calls to them, so the linker wants them to exist. <code class="whole">_exit</code> is called at the very end of <code class="whole">exit</code> or <code class="whole">abort</code>. Our small programs only use it if they call one of these.</p>
+<p>The prototypes at the top are there because no header of the library declares all these names. The names begin with an underscore for a good reason: your program may contain a function <code class="whole">write</code> of its own, and it must not collide with that of the library.</p>
+
+<h3 id="and-reading">And reading?</h3>
+<p>With <code class="whole">_read</code>, <code class="whole">scanf</code> and <code class="whole">fgets</code> work as well:</p>
+
+<figure class="code"><figcaption><span class="file">ask.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> target = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;target? &quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;target) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;heating to %d degrees\n&quot;</span>, target);
+</span><span class="ln" data-n="11">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;this is not a number\n&quot;</span>);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c stubs.c ask.c -o ask.elf</kbd>
+<kbd>$ echo 23 | board -kernel ask.elf</kbd>
+target? heating to 23 degrees</samp></pre></figure>
+<p>(Here, the 23 comes from <code class="whole">echo</code> and not from a keyboard, so you do not see it.)</p>
+<p>Mind one thing: <code class="whole">_read</code> <em>waits</em>. While nobody types, the program stands still, and the heating is not controlled either. That is all right for an experiment. In a real device, the received characters go into a <a href="14-06-ring-buffer.html">ring buffer</a>, and the main loop looks into it now and then.</p>
+
+<h2 id="memory-for-malloc">Memory for malloc</h2>
+<p><code class="whole">malloc</code> manages the heap. But who gives it the heap? On the PC, this is the kernel. Here, it is <code class="whole">_sbrk</code>. (<em>sbrk</em> is an old name from Unix, for &quot;set the break&quot;, the end of the data area.) If <code class="whole">malloc</code> has nothing left, it calls <code class="whole">_sbrk(bytes)</code>. This means: &quot;move the end of the heap by so many bytes, and tell me where the new piece begins.&quot;</p>
+<p>So one needs an area for it. So our linker script has two more names, <code class="whole">heap_begin</code> and <code class="whole">heap_end</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">    stack_top = <span class="t-fn">ORIGIN</span>(ram) + <span class="t-fn">LENGTH</span>(ram);
+</span><span class="ln" data-n="2">    heap_begin = <span class="t-fn">ALIGN</span>(bss_end, <span class="t-num">8</span>);     <span class="t-com">/* behind all variables */</span>
+</span><span class="ln" data-n="3">    heap_end = stack_top - 4K;          <span class="t-com">/* 4 KB belong to the stack */</span>
+</span></code></pre></figure>
+
+<figure class="diagram memory-map" role="img" aria-label="RAM of 20 KB. From the bottom: .data and .bss, then the heap growing upwards until heap_end, then 4 KB for the stack, which grows downwards from the top."><div aria-hidden="true"><div class="areas"><div class="edge">high addresses</div><div class="area stack grows"><b>Stack</b><small>4 KB, from stack_top downwards</small><i class="grow"><i>grows down</i></i></div><div class="area free"><b>not yet used</b><small>_sbrk refuses at heap_end</small></div><div class="area heap grows"><i class="grow"><i>grows up</i></i><b>Heap</b><small>from heap_begin upwards</small></div><div class="area static"><b>.data and .bss</b><small>from 0x20000000</small></div><div class="edge">low addresses</div></div><div class="key"><span class="stack">comes and goes with each function</span><span class="heap">you ask for it, and give it back</span><span class="static">there during the whole program</span></div></div></figure>
+<p>In many ready-made files, the check with <code class="whole">heap_end</code> is missing, or it compares with the present stack address. Then the heap grows until it touches the stack. No error is reported. Variables on the stack change by themselves, long after the <code class="whole">malloc</code> that was to blame. So keep the border.</p>
+<p>And who uses the heap in our small program? We have written no <code class="whole">malloc</code>. Let us ask:</p>
+
+<figure class="code"><figcaption><span class="file">heap.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">extern</span> <span class="t-key">char</span> heap_begin[];
+</span><span class="ln" data-n="7"><span class="t-key">void</span> *<span class="t-fn">_sbrk</span>(ptrdiff_t bytes);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* _sbrk(0) takes nothing, and only says where the end is. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> uint32_t <span class="t-fn">used</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> (uint32_t)((<span class="t-key">char</span> *)<span class="t-fn">_sbrk</span>(<span class="t-num">0</span>) - heap_begin);
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> blocks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;heap at the beginning:&quot;</span>, <span class="t-fn">used</span>());
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hello\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;after the first printf:&quot;</span>, <span class="t-fn">used</span>());
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hello again\n&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;after the second one:&quot;</span>, <span class="t-fn">used</span>());
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (<span class="t-fn">malloc</span>(<span class="t-num">1000</span>) != NULL) {
+</span><span class="ln" data-n="25">        blocks++;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;blocks of 1000 bytes:&quot;</span>, (uint32_t)blocks);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c stubs.c heap.c -o heap.elf</kbd>
+<kbd>$ board -kernel heap.elf</kbd>
+heap at the beginning: 0
+hello
+after the first printf: 1032
+hello again
+after the second one: 1032
+blocks of 1000 bytes: 14</samp></pre></figure>
+<p>The <em>first</em> <code class="whole">printf</code> takes more than 1000 bytes from the heap. Inside the library, it calls <code class="whole">malloc</code>, to get the buffer in which <code class="whole">stdout</code> collects its characters. On a PC, nobody notices it. On a chip with 20 KB, it is a twentieth of the whole memory, and it does not appear in the output of <code class="whole">size</code>.</p>
+<p>At the end, <code class="whole">malloc</code> returns <code class="whole">NULL</code>, as it should, because our <code class="whole">_sbrk</code> says &quot;no&quot;.</p>
+<p>If you do not want the heap at all, give <code class="whole">stdout</code> a buffer of your own, or none, before the first <code class="whole">printf</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">char</span> buffer[<span class="t-num">80</span>];
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-fn">setvbuf</span>(stdout, buffer, _IOLBF, <span class="t-key">sizeof</span> buffer);     <span class="t-com">/* one line */</span>
+</span></code></pre></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your firmware contains no <code class="whole">malloc</code>. Why does the linker still want <code class="whole">_sbrk</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Every C program needs a heap</span><span class="fb" hidden>Our programs from the last chapters had none.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>for the stack</span><span class="fb" hidden>The stack address comes from the vector table.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">printf</code> gets its buffer with <code class="whole">malloc</code></span><span class="fb" hidden>Yes. So the call is hidden in the library.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Library functions may use the heap without your seeing it. In newlib, <code class="whole">printf</code> does.</p></details></fieldset>
+
+<h2 id="the-small-one-leaves-things-out">The small one leaves things out</h2>
+<p>How large is all this? We print the temperature in five ways:</p>
+<ol>
+<li>only with <code class="whole">say_number</code></li>
+<li>make the text with <code class="whole">snprintf</code>, and send it with <code class="whole">say</code></li>
+<li><code class="whole">printf</code> from newlib-nano (<code class="whole">hello.c</code> from the beginning)</li>
+<li>the same with a decimal point, for which nano needs an additional option, <code class="whole">-u _printf_float</code></li>
+<li><code class="whole">hello.c</code> with the large newlib</li>
+</ol>
+
+<figure class="code"><figcaption><span class="file">only-say.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;temperature&quot;</span>, <span class="t-num">21</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">snprintf.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> line[<span class="t-num">40</span>];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">snprintf</span>(line, <span class="t-key">sizeof</span> line, <span class="t-str">&quot;temperature %d\n&quot;</span>, <span class="t-num">21</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">say</span>(line);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">decimal.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;temperature %.1f\n&quot;</span>, <span class="t-num">21.5</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c only-say.c -o 1-say.elf</kbd>
+<kbd>$ build --specs=nano.specs startup.c say.c stubs.c snprintf.c -o 2-snprintf.elf</kbd>
+<kbd>$ build --specs=nano.specs startup.c say.c stubs.c hello.c -o 3-nano.elf</kbd>
+<kbd>$ build --specs=nano.specs -u _printf_float startup.c say.c stubs.c decimal.c -o 4-nano-float.elf</kbd>
+<kbd>$ build startup.c say.c stubs.c hello.c -o 5-newlib.elf</kbd>
+<kbd>$ arm-none-eabi-size [1-5]*.elf</kbd>
+   text	   data	    bss	    dec	    hex	filename
+    472	      0	      0	    472	    1d8	1-say.elf
+   4132	     84	     12	   4228	   1084	2-snprintf.elf
+   6728	     96	    328	   7152	   1bf0	3-nano.elf
+  20112	    460	    328	  20900	   51a4	4-nano-float.elf
+  29572	   1724	    372	  31668	   7bb4	5-newlib.elf</samp></pre></figure>
+<p>Look at the column <code class="whole">text</code>. With our own function, the whole program needs 472 bytes. With <code class="whole">printf</code> from the small library (<code class="whole">3-nano</code>), it is about 14 times as much. The large library (<code class="whole">5-newlib</code>) needs more than four times as much again. In a chip with 64 KB, this one line would fill nearly half of the flash. And the decimal point (<code class="whole">4-nano-float</code>) costs 20112 - 6728 bytes more than <code class="whole">3-nano</code>, so about 13 KB. So on a chip, one nearly always takes newlib-nano.</p>
+<p>But what exactly was left out? This program shows it:</p>
+
+<figure class="code"><figcaption><span class="file">formats.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;float: %.1f\n&quot;</span>, <span class="t-num">21.5</span>);
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;size_t: %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">int</span>));
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;long long: %lld\n&quot;</span>, <span class="t-num">5000000000LL</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;int: %5d, %-5d, %05d, %x\n&quot;</span>, <span class="t-num">42</span>, <span class="t-num">42</span>, <span class="t-num">42</span>, <span class="t-num">42</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c stubs.c formats.c -o nano.elf</kbd>
+<kbd>$ board -kernel nano.elf</kbd>
+float: 
+size_t: zu
+long long: ld
+int:    42, 42   , 00042, 2a
+<kbd>$ build startup.c say.c stubs.c formats.c -o full.elf</kbd>
+<kbd>$ board -kernel full.elf</kbd>
+float: 21.5
+size_t: zu
+long long: 5000000000
+int:    42, 42   , 00042, 2a</samp></pre></figure>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The empty number</span></p><p><strong>What you see:</strong> <code class="whole">float: </code> and behind it, nothing. Or the text <code class="whole">zu</code> or <code class="whole">ld</code> in place of a number.</p>
+<p><strong>Why:</strong> newlib-nano leaves out floating-point numbers unless you ask for them, and it does not know the size <code class="whole">ll</code> at all. And <code class="whole">z</code>, which came with C99, is missing here even in the large library. This depends on how the library was built. In the one that Ubuntu delivers, which I use here, it was left out. The compiler cannot warn you. It checks the format against the C standard, and by that, everything is right here.</p>
+<p><strong>How to avoid it:</strong></p>
+<ul>
+<li>For floating-point numbers, link with <code class="whole">-u _printf_float</code> (and <code class="whole">-u _scanf_float</code> for reading). This costs about 13 KB, as you saw above. <code class="whole">-u name</code> means: &quot;act as if somebody needed this name&quot;.</li>
+<li>Or do without them. Calculate in tenths of a degree: <code>printf(&quot;%d.%d\n&quot;, tenths / 10, tenths % 10);</code>. This is what most firmware does. (For negative temperatures, one has to print the sign separately.)</li>
+<li>For <code class="whole">size_t</code>, write <code class="whole">%u</code> with a cast to <code class="whole">unsigned</code>. This works everywhere. For <code class="whole">long long</code>, take the large library, or a function of your own.</li>
+</ul>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The middle way</span></p><p><code class="whole">snprintf</code> and <code class="whole">say</code> together need no buffer on the heap, and of all the stubs only <code class="whole">_sbrk</code>, and one sees exactly how long a text can get. For many devices, this is enough. (<code class="whole">_sbrk</code> is needed because <code class="whole">snprintf</code> contains a part that could use the heap.)</p>
+</section>
+
+<h2 id="the-lost-line">The lost line</h2>
+<p>A device crashes. To find the place, somebody inserts a <code class="whole">printf</code> directly before the suspicious line:</p>
+
+<figure class="code"><figcaption><span class="file">lost.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;step 1\n&quot;</span>);
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;step 2&quot;</span>);
+</span><span class="ln" data-n="7">    *(<span class="t-key">volatile</span> <span class="t-key">int</span> *)<span class="t-num">0x60000000</span> = <span class="t-num">1</span>;    <span class="t-com">/* nobody lives here: crash */</span>
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;step 3\n&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c stubs.c lost.c -o lost.elf</kbd>
+<kbd>$ board -kernel lost.elf</kbd>
+step 1
+fault at 0x60000000</samp></pre></figure>
+<p><code class="whole">step 2</code> is missing, so this person believes that the crash happened between step 1 and step 2, and searches there. But there is nothing. In truth, the program got past the second <code class="whole">printf</code>. But <code class="whole">printf</code> only puts its characters into the buffer. They are sent when a line ends, or the buffer is full, or somebody calls <code class="whole">fflush</code>. (That is why <code class="whole">step 1</code>, with its <code class="whole">\n</code>, did appear. And it is the reason for the <code class="whole">fflush</code> in <code class="whole">ask.c</code>.) Here, the crash came first, and the text was still in the RAM.</p>
+<p>You know this effect from the PC. On a chip, there is one more case. On the PC, the remaining text is sent when <code class="whole">main</code> returns, because then <code class="whole">exit</code> is called, and <code class="whole">exit</code> empties the buffers. Our <code class="whole">reset</code> does not call <code class="whole">exit</code>. After <code class="whole">main</code>, it simply stops. So a last text without <code class="whole">\n</code> is lost there as well, without any crash.</p>
+<p>So: every debug message ends with <code class="whole">\n</code>. Or switch the buffer off, with <code>setvbuf(stdout, NULL, _IONBF, 0);</code>. Then each character is sent at once, and nothing is taken from the heap. The price: newlib-nano then calls <code class="whole">_write</code> once for every single character.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">printf in an interrupt</span></p><p><strong>What you see:</strong> now and then, two lines are mixed, or the program stands still.</p>
+<p><strong>Why:</strong> an interrupt can come while <code class="whole">main</code> is in the middle of a <code class="whole">printf</code>. If the interrupt function also calls <code class="whole">printf</code>, both change the same buffer. If it comes in the middle of a <code class="whole">malloc</code>, even the lists of the heap can be damaged, and the next <code class="whole">malloc</code> never ends. In addition, <code class="whole">printf</code> takes long. A character needs 10 bits on the line (8, plus one at the beginning and one at the end). At 115,200 bits per second, these are about 3.5 milliseconds for a line of 40 characters, and our <code class="whole">_write</code> waits for it.</p>
+<p><strong>How to avoid it:</strong> in an interrupt, only set a flag, or put a number into a ring buffer. <code class="whole">main</code> does the printing.</p>
+</section>
+
+<h2 id="printing-through-the-debugger-semihosting">Printing through the debugger: semihosting</h2>
+<p>What if a device has no free serial port? There is a second way out. The chip is connected to your PC with a debugger anyway. <strong>Semihosting</strong> means that the program asks the <em>debugger</em> to do something for it: print a text, read a file, end the program.</p>
+<p>You have been using it all the time. Our function <code class="whole">stop</code> works in this way. The program puts the number of a request into <code class="whole">r0</code>, and what belongs to it into <code class="whole">r1</code>. For a text, this is its address. Then it executes the instruction <code class="whole">bkpt 0xAB</code>. This is a breakpoint. The core stops, and the debugger looks at why. With the number <code class="whole">0xAB</code>, it knows: &quot;this is a request.&quot; It reads <code class="whole">r0</code> and <code class="whole">r1</code>, does the work, and lets the program go on. QEMU plays the debugger for us, with the option <code class="whole">-semihosting</code>.</p>
+<p>Request 4 prints a text:</p>
+
+<figure class="code"><figcaption><span class="file">semi.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* Asks the debugger. Without one, this is a crash. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ask_debugger</span>(<span class="t-key">int</span> request, <span class="t-key">const</span> <span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">register</span> <span class="t-key">int</span> r0 <span class="t-fn">__asm__</span>(<span class="t-str">&quot;r0&quot;</span>) = request;
+</span><span class="ln" data-n="7">    <span class="t-key">register</span> <span class="t-key">const</span> <span class="t-key">void</span> *r1 <span class="t-fn">__asm__</span>(<span class="t-str">&quot;r1&quot;</span>) = argument;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;bkpt 0xAB&quot;</span> : <span class="t-str">&quot;+r&quot;</span> (r0) : <span class="t-str">&quot;r&quot;</span> (r1) : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> r0;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">say</span>(<span class="t-str">&quot;this comes through the serial port\n&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">ask_debugger</span>(<span class="t-num">4</span>, <span class="t-str">&quot;this comes through the debugger\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">say</span>(<span class="t-str">&quot;still running\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre></figure>
+<p>We run it twice. The second time, QEMU gets no <code class="whole">-semihosting</code>. This is like a device without a debugger:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=nano.specs startup.c say.c semi.c -o semi.elf</kbd>
+<kbd>$ board -kernel semi.elf</kbd>
+this comes through the serial port
+this comes through the debugger
+still running
+<kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -kernel semi.elf 2&gt;&amp;1 | head -3</kbd>
+this comes through the serial port
+fault, reason 0x00000000
+qemu: fatal: Lockup: can&#x27;t escalate 3 to HardFault (current priority -1)</samp></pre></figure>
+<p>Without a debugger, <code class="whole">bkpt</code> leads to a fault. (Our function <code class="whole">fault</code> prints this. The reason is 0 here, because the register that <code class="whole">fault</code> prints contains only certain faults. A <code class="whole">bkpt</code> without a debugger is noted in another one, the <em>HardFault status register</em> at <code class="whole">0xE000ED2C</code>. Then <code class="whole">fault</code> calls <code class="whole">stop</code>, which is also semihosting. So there is a second fault, and the core gives up. This is what the line from QEMU says.)</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">It works only on the desk</span></p><p><strong>What you see:</strong> the device works on the desk for weeks. Then the debugger is unplugged, the device is put into its case, and does not even start.</p>
+<p><strong>Why:</strong> there is still a semihosting call somewhere, often a forgotten <code class="whole">printf</code> in a program that was linked with ready-made semihosting stubs (you will see them in a moment). With the debugger, it works. Without it, the first one ends in <code class="whole">fault</code>.</p>
+<p><strong>How to avoid it:</strong> never link semihosting into the finished program. You can search for it: <code>arm-none-eabi-objdump -d program.elf | grep 'bkpt'</code> should find nothing with <code class="whole">0x00ab</code>. (Our own experiments would not pass this: <code class="whole">stop</code> in <code class="whole">say.c</code> contains such a <code class="whole">bkpt</code>, so that QEMU ends. In a real device, <code class="whole">stop</code> and <code class="whole">_exit</code> would start the chip anew instead.) And always test the finished device once <em>without</em> a debugger, after switching it off and on.</p>
+</section>
+<p>The library also has ready-made stubs of this kind. <code class="whole">--specs=rdimon.specs</code> connects everything to the debugger, even files. Normally, the startup file of the library asks the debugger to open <code class="whole">stdin</code> and <code class="whole">stdout</code>. We use our own one, so we have to call this function ourselves:</p>
+
+<figure class="code"><figcaption><span class="file">file.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">initialise_monitor_handles</span>(<span class="t-key">void</span>);  <span class="t-com">/* from the library: opens stdout */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">initialise_monitor_handles</span>();
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hello through the library\n&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    FILE *file = <span class="t-fn">fopen</span>(<span class="t-str">&quot;log.txt&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (file == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no file\n&quot;</span>);
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">fprintf</span>(file, <span class="t-str">&quot;written by the chip\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build --specs=rdimon.specs startup.c say.c file.c -o file.elf</kbd>
+<kbd>$ board -kernel file.elf</kbd>
+hello through the library
+<kbd>$ cat log.txt</kbd>
+written by the chip</samp></pre></figure>
+<p>The chip has written a file on your PC. (<code class="whole">log.txt</code> lies in the folder in which QEMU was started.) This is practical for tests: a program reads a large table of test data from the PC, and writes its results back. But it is slow. With real hardware, the core stands still for each request, often for some milliseconds.</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Needs</th>
+  <th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">say</code> and a serial port</td>
+  <td>a free port, two pins</td>
+  <td>always; also in the finished device</td>
+</tr>
+<tr>
+  <td><code class="whole">printf</code> with stubs</td>
+  <td>about 7 KB of flash, 1 KB of heap</td>
+  <td>comfortable messages</td>
+</tr>
+<tr>
+  <td>semihosting</td>
+  <td>a debugger</td>
+  <td>tests, first steps without a port</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Which specs file?</span></p><p>In the projects of the chip makers, you find three names again and again:</p>
+<ul>
+<li><code class="whole">nano.specs</code>: take the small library.</li>
+<li><code class="whole">nosys.specs</code>: ready-made stubs that all say &quot;I cannot do this&quot;. Everything can be linked, but <code class="whole">printf</code> prints nothing. The linker warns: <code>_write is not implemented and will always fail</code>. This is only meant for the beginning, until you write your own.</li>
+<li><code class="whole">rdimon.specs</code>: stubs with semihosting.</li>
+</ul>
+<p>A <em>specs file</em> is a small text file with additional rules for <code class="whole">gcc</code>. You may combine <code class="whole">nano.specs</code> with one of the other two. If a program prints nothing at all, first look at which of them is in the build.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does newlib not simply contain a <code class="whole">_write</code> for my chip?</strong> It would have to know which serial port you use, on which pins, and at which speed. This is different on every board, even with the same chip.</p>
+<p><strong>Do real devices use this library?</strong> Yes. <code class="whole">memcpy</code>, <code class="whole">strlen</code> and <code class="whole">snprintf</code> from newlib are in millions of devices. But you should know how much a function brings with it. <code class="whole">size</code> and the map file of the linker (<code class="whole">-Wl,-Map=out.map</code>) tell you.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="several-tasks-one-library">Several tasks, one library</h2><span class="tag">Deeper</span></summary><p>Some functions of the library remember something between two calls: <code class="whole">errno</code>, the buffers of <code class="whole">stdout</code>, the place in <code class="whole">strtok</code>. Newlib keeps all this in one structure, <code class="whole">struct _reent</code>. (<em>Reentrant</em> means: may be called a second time before the first call is finished.) A global pointer, <code class="whole">_impure_ptr</code>, points to the structure that is in use at the moment.</p>
+<p>As long as only <code class="whole">main</code> uses the library, you do not have to know this. With an RTOS, a small operating system for chips (Part 19), several tasks run at the same time, similar to threads, and each one needs its own <code class="whole">errno</code>. Then the RTOS gives each task a structure of its own, and changes the pointer at each switch. In FreeRTOS, this is an option in its configuration.</p>
+<p>And two tasks may call <code class="whole">malloc</code> at the same time. For this, newlib has two more open ends, <code class="whole">__malloc_lock</code> and <code class="whole">__malloc_unlock</code>. The ready-made versions do nothing. If you forget them in a program with several tasks, everything works for a long time, and then the heap is damaged.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="smaller-still">Smaller still</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">iprintf</code>, <code class="whole">siprintf</code></strong> and relatives are additions of newlib: the versions without floating-point numbers. In the large library, they save some kilobytes.</li>
+<li><strong><code class="whole">-Wdouble-promotion</code></strong> warns when a <code class="whole">float</code> becomes a <code class="whole">double</code>. This happens at every <code class="whole">printf</code> with a <code class="whole">float</code>. On a core without a unit for floating-point numbers, each calculation with <code class="whole">double</code> is a call of a library function.</li>
+<li><strong><code class="whole">assert</code></strong> calls <code class="whole">fprintf</code> and <code class="whole">abort</code>, and so brings half of the library with it. Many firmware projects write their own <code class="whole">assert</code>, which only notes the file and the line.</li>
+<li><strong>Functions before <code class="whole">main</code>:</strong> the library normally expects that the startup code calls <code class="whole">__libc_init_array()</code>. This calls all functions that are to run before <code class="whole">main</code> (see <a href="16-08-startup-code.html">Startup code</a>). Programs in pure C usually work without it. With C++, it is necessary.</li>
+<li><strong>picolibc</strong> is a younger relative, put together from newlib and the library for AVR chips (a family of small processors) by Keith Packard in 2019. Its <code class="whole">printf</code> can manage without <code class="whole">malloc</code>. Zephyr, an operating system for chips, uses it.</li>
+<li><strong>Printing through a debugger without stopping:</strong> with <em>RTT</em>, the program only writes into a buffer in the RAM, and the debugger fetches the text from there while the program is running. With <em>SWO</em>, the core sends the characters over an additional pin to the debugger. Both are much faster than semihosting.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. The hardware is an array there. Save your answers in <code class="whole">my-work/16-11/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who gets which piece?</span></h3><p>This is our <code class="whole">_sbrk</code>, with a heap of only 100 bytes. What does the program print? Write it down first.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">char</span> heap[<span class="t-num">100</span>];
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">my_sbrk</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">static</span> <span class="t-key">char</span> *next = heap;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *piece = next;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (bytes &gt; heap + <span class="t-key">sizeof</span> heap - next) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> (<span class="t-key">void</span> *)-<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    next += bytes;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> piece;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> ptrdiff_t wishes[] = {<span class="t-num">40</span>, <span class="t-num">50</span>, <span class="t-num">20</span>, <span class="t-num">10</span>, <span class="t-num">0</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">char</span> *piece = <span class="t-fn">my_sbrk</span>(wishes[i]);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (piece == (<span class="t-key">void</span> *)-<span class="t-num">1</span>) {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%td: refused\n&quot;</span>, wishes[i]);
+</span><span class="ln" data-n="27">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="28">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%td: at %td\n&quot;</span>, wishes[i], piece - heap);
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then change the heap to 120 bytes. Which lines change?</p>
+
+<details class="hint"><summary>Hint</summary><p>A refused wish does not move <code class="whole">next</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>40: at 0
+50: at 40
+20: refused
+10: at 90
+0: at 100
+1: refused</samp></pre></figure>
+<p>40 and 50 leave 10 bytes. 20 is refused, but 10 still fits exactly. A wish for 0 bytes is always possible, and says where the end is. With 120 bytes, 20 begins at 90, 10 at 110, 0 says 120, and 1 is still refused.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">For old terminals</span></h3><p>Many terminal programs only go down one line at <code class="whole">\n</code>, and do not return to the left edge. They want <code class="whole">\r\n</code>. Complete <code class="whole">my_write</code>, so that it sends a <code class="whole">\r</code> before each <code class="whole">\n</code>. <code class="whole">send</code> plays the register of the serial port. Mind the return value: the library wants to know how many of <em>its</em> characters were handled.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">char</span> sent[<span class="t-num">100</span>];
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> sent_count;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send</span>(<span class="t-key">char</span> c)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (sent_count &lt; (<span class="t-key">int</span>)<span class="t-key">sizeof</span> sent) {
+</span><span class="ln" data-n="9">        sent[sent_count] = c;
+</span><span class="ln" data-n="10">        sent_count++;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">my_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> length)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)text;
+</span><span class="ln" data-n="18">    (<span class="t-key">void</span>)length;
+</span><span class="ln" data-n="19">    (<span class="t-key">void</span>)send;
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> result = <span class="t-fn">my_write</span>(<span class="t-str">&quot;on\n\noff&quot;</span>, <span class="t-num">7</span>);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;result %d, sent %d:&quot;</span>, result, sent_count);
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; sent_count; i++) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %02X&quot;</span>, (<span class="t-key">unsigned</span>)sent[i]);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">length</code> counts, not a <code class="whole">'\0'</code>. The text may not have one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">char</span> sent[<span class="t-num">100</span>];
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> sent_count;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send</span>(<span class="t-key">char</span> c)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (sent_count &lt; (<span class="t-key">int</span>)<span class="t-key">sizeof</span> sent) {
+</span><span class="ln" data-n="9">        sent[sent_count] = c;
+</span><span class="ln" data-n="10">        sent_count++;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">my_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> length)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (text[i] == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="18">            <span class="t-fn">send</span>(<span class="t-str">&#x27;\r&#x27;</span>);
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">        <span class="t-fn">send</span>(text[i]);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> result = <span class="t-fn">my_write</span>(<span class="t-str">&quot;on\n\noff&quot;</span>, <span class="t-num">7</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;result %d, sent %d:&quot;</span>, result, sent_count);
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; sent_count; i++) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %02X&quot;</span>, (<span class="t-key">unsigned</span>)sent[i]);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>result 7, sent 9: 6F 6E 0D 0A 0D 0A 6F 66 66</samp></pre></figure></div></div></div>
+<p>7 characters came in, and 9 went out. The result is still 7. If you returned 9, the library would believe that you had sent more than it gave you.</p>
+</details><p>Save your program as <code>my-work/16-11/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-11 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-11 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-11#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The heap that knows no end</span></h3><p>This <code class="whole">my_sbrk</code> has two mistakes. The program should print <code class="whole">0 60 refused 90</code>: somebody asks for 60, then 30, then 60 bytes from a heap of 100. The third wish does not fit. The last call asks for 0 bytes, and so shows where the used area ends. Repair it without changing <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">char</span> heap[<span class="t-num">100</span>];
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">my_sbrk</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">static</span> ptrdiff_t used;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    used += bytes;
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (used &gt; (ptrdiff_t)<span class="t-key">sizeof</span> heap) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> (<span class="t-key">void</span> *)-<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> heap + used;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> *piece = <span class="t-fn">my_sbrk</span>(bytes);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (piece == (<span class="t-key">void</span> *)-<span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused &quot;</span>);
+</span><span class="ln" data-n="23">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%td &quot;</span>, piece - heap);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">show</span>(<span class="t-num">60</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">30</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">show</span>(<span class="t-num">60</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">show</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which address does the caller want: the one before or the one after the new piece?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Test first, then change.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">char</span> heap[<span class="t-num">100</span>];
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">my_sbrk</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">static</span> ptrdiff_t used;
+</span><span class="ln" data-n="9">    ptrdiff_t begin = used;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (bytes &gt; (ptrdiff_t)<span class="t-key">sizeof</span> heap - used) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> (<span class="t-key">void</span> *)-<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    used += bytes;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> heap + begin;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(ptrdiff_t bytes)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">char</span> *piece = <span class="t-fn">my_sbrk</span>(bytes);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (piece == (<span class="t-key">void</span> *)-<span class="t-num">1</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused &quot;</span>);
+</span><span class="ln" data-n="24">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%td &quot;</span>, piece - heap);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">60</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">show</span>(<span class="t-num">30</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">show</span>(<span class="t-num">60</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">show</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 60 refused 90</samp></pre></figure></div></div></div>
+<p>The first mistake returned the end of the piece, so the caller would have written into memory that did not belong to it. The second one counted refused wishes as well. After one wish that was too large, every further one would have been refused, although there was still room.</p>
+</details><p>Save your program as <code>my-work/16-11/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-11 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-11 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-11#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">A printf of your own</span></h3><p>Write <code class="whole">ex4.c</code> with a function <code>void tiny_printf(const char *format, ...)</code>. It uses only <code class="whole">putchar</code> for its output, and no other function for printing. It knows:</p>
+<ul>
+<li><code class="whole">%d</code> for <code class="whole">int</code> (also negative, also <code class="whole">INT_MIN</code>), <code class="whole">%u</code> for <code class="whole">unsigned int</code>, <code class="whole">%x</code> for <code class="whole">unsigned int</code> in hexadecimal with small letters</li>
+<li><code class="whole">%s</code> for a text, <code class="whole">%c</code> for a character, <code class="whole">%%</code> for a percent sign</li>
+<li>After any other character behind <code class="whole">%</code>, it prints <code class="whole">?</code>, and goes on. A <code class="whole">%</code> at the very end of the format is ignored.</li>
+</ul>
+<p>No widths, so <code class="whole">%5d</code> is not needed. In <code class="whole">main</code>, test it with these four lines:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;%s: %d of %d%%\n&quot;</span>, <span class="t-str">&quot;heating&quot;</span>, -<span class="t-num">5</span>, INT_MIN);
+</span><span class="ln" data-n="2"><span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;%u 0x%x %c\n&quot;</span>, UINT_MAX, <span class="t-num">0xBEEFu</span>, <span class="t-str">&#x27;z&#x27;</span>);
+</span><span class="ln" data-n="3"><span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;[%s] %d %q\n&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="4"><span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;end\n%&quot;</span>);
+</span></code></pre></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">heating: -5 of -2147483648%
+</span><span class="ln" data-n="2">4294967295 0xbeef z
+</span><span class="ln" data-n="3">[] 0 ?
+</span><span class="ln" data-n="4">end
+</span></code></pre></figure>
+<p>(<code class="whole">INT_MIN</code> and <code class="whole">UINT_MAX</code> are in <code class="whole">limits.h</code>.)</p>
+
+<details class="hint"><summary>Hint</summary><p>You know <code class="whole">va_start</code>, <code class="whole">va_arg</code> and <code class="whole">va_end</code> from <a href="10-10-variadic-functions.html">Variadic functions</a>. <code class="whole">%c</code> arrives as an <code class="whole">int</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>One function <code>put_number(unsigned int value, unsigned int base)</code> is enough for <code class="whole">%d</code>, <code class="whole">%u</code> and <code class="whole">%x</code>. For a negative <code class="whole">int</code>, print the <code class="whole">-</code>, and then <code class="whole">0u - (unsigned int)n</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdarg.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="8">        <span class="t-fn">putchar</span>(*text);
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_number</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> value, <span class="t-key">unsigned</span> <span class="t-key">int</span> base)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> digits[<span class="t-key">sizeof</span> value * CHAR_BIT];
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="18">        digits[count] = <span class="t-str">&quot;0123456789abcdef&quot;</span>[value % base];
+</span><span class="ln" data-n="19">        count++;
+</span><span class="ln" data-n="20">        value /= base;
+</span><span class="ln" data-n="21">    } <span class="t-key">while</span> (value &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">while</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        count--;
+</span><span class="ln" data-n="24">        <span class="t-fn">putchar</span>(digits[count]);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_signed</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (n &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">putchar</span>(<span class="t-str">&#x27;-&#x27;</span>);
+</span><span class="ln" data-n="32">        <span class="t-fn">put_number</span>(<span class="t-num">0u</span> - (<span class="t-key">unsigned</span> <span class="t-key">int</span>)n, <span class="t-num">10</span>);
+</span><span class="ln" data-n="33">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="34">        <span class="t-fn">put_number</span>((<span class="t-key">unsigned</span> <span class="t-key">int</span>)n, <span class="t-num">10</span>);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">tiny_printf</span>(<span class="t-key">const</span> <span class="t-key">char</span> *format, ...)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    va_list rest;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">va_start</span>(rest, format);
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (; *format != <span class="t-str">&#x27;\0&#x27;</span>; format++) {
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (*format != <span class="t-str">&#x27;%&#x27;</span>) {
+</span><span class="ln" data-n="45">            <span class="t-fn">putchar</span>(*format);
+</span><span class="ln" data-n="46">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        format++;
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (*format == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="50">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-key">switch</span> (*format) {
+</span><span class="ln" data-n="53">        <span class="t-key">case</span> <span class="t-str">&#x27;d&#x27;</span>:
+</span><span class="ln" data-n="54">            <span class="t-fn">put_signed</span>(<span class="t-fn">va_arg</span>(rest, <span class="t-key">int</span>));
+</span><span class="ln" data-n="55">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="56">        <span class="t-key">case</span> <span class="t-str">&#x27;u&#x27;</span>:
+</span><span class="ln" data-n="57">            <span class="t-fn">put_number</span>(<span class="t-fn">va_arg</span>(rest, <span class="t-key">unsigned</span> <span class="t-key">int</span>), <span class="t-num">10</span>);
+</span><span class="ln" data-n="58">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="59">        <span class="t-key">case</span> <span class="t-str">&#x27;x&#x27;</span>:
+</span><span class="ln" data-n="60">            <span class="t-fn">put_number</span>(<span class="t-fn">va_arg</span>(rest, <span class="t-key">unsigned</span> <span class="t-key">int</span>), <span class="t-num">16</span>);
+</span><span class="ln" data-n="61">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="62">        <span class="t-key">case</span> <span class="t-str">&#x27;s&#x27;</span>:
+</span><span class="ln" data-n="63">            <span class="t-fn">put_text</span>(<span class="t-fn">va_arg</span>(rest, <span class="t-key">const</span> <span class="t-key">char</span> *));
+</span><span class="ln" data-n="64">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="65">        <span class="t-key">case</span> <span class="t-str">&#x27;c&#x27;</span>:
+</span><span class="ln" data-n="66">            <span class="t-fn">putchar</span>(<span class="t-fn">va_arg</span>(rest, <span class="t-key">int</span>));
+</span><span class="ln" data-n="67">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">case</span> <span class="t-str">&#x27;%&#x27;</span>:
+</span><span class="ln" data-n="69">            <span class="t-fn">putchar</span>(<span class="t-str">&#x27;%&#x27;</span>);
+</span><span class="ln" data-n="70">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="71">        <span class="t-key">default</span>:
+</span><span class="ln" data-n="72">            <span class="t-fn">putchar</span>(<span class="t-str">&#x27;?&#x27;</span>);
+</span><span class="ln" data-n="73">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="74">        }
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-fn">va_end</span>(rest);
+</span><span class="ln" data-n="77">}
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="80">{
+</span><span class="ln" data-n="81">    <span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;%s: %d of %d%%\n&quot;</span>, <span class="t-str">&quot;heating&quot;</span>, -<span class="t-num">5</span>, INT_MIN);
+</span><span class="ln" data-n="82">    <span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;%u 0x%x %c\n&quot;</span>, UINT_MAX, <span class="t-num">0xBEEFu</span>, <span class="t-str">&#x27;z&#x27;</span>);
+</span><span class="ln" data-n="83">    <span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;[%s] %d %q\n&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="84">    <span class="t-fn">tiny_printf</span>(<span class="t-str">&quot;end\n%&quot;</span>);
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>heating: -5 of -2147483648%
+4294967295 0xbeef z
+[] 0 ?
+end</samp></pre></figure></div></div></div>
+<p>If you replace <code class="whole">putchar</code> by the loop from <code class="whole">_write</code>, you have a <code class="whole">printf</code> for a chip that needs less than a kilobyte, no heap and no buffer. Many small devices contain exactly such a function.</p>
+</details><p>Save your program as <code>my-work/16-11/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-11 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-11 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-11#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A line with corrections</span></h3><p>Whoever types over a serial line wants to correct mistakes. On a PC, the terminal takes care of this. On a chip, you have to. Write <code class="whole">ex5.c</code>. It reads single characters from standard input, as they would come from the serial port, and builds lines from them:</p>
+<ul>
+<li><code class="whole">\n</code> or <code class="whole">~</code> ends the line. But the pair <code class="whole">~</code> and <code class="whole">\n</code> directly behind it counts as <em>one</em> end of line.</li>
+<li><code class="whole">&lt;</code> deletes the last character of the line. In an empty line, nothing happens.</li>
+<li><code class="whole">^</code> deletes the whole line.</li>
+<li>Other characters below 32 are ignored.</li>
+<li>A line has at most 20 characters. Further ones are ignored.</li>
+</ul>
+<p>(<code class="whole">~</code>, <code class="whole">&lt;</code> and <code class="whole">^</code> stand for keys that are hard to type into a test. A real terminal sends 13, which is <code class="whole">\r</code>, for the Enter key, often followed by <code class="whole">\n</code>. It sends 8 or 127 for backspace, and 21 for Ctrl+U. So write the three characters as constants at the top. For the chip, one then only changes these numbers.)</p>
+<p>After each finished line, the program executes it: <code class="whole">get</code> prints <code class="whole">target N</code>. <code class="whole">set N</code> with a whole number from 5 to 30 sets the target, and prints <code class="whole">ok</code>. An empty line does nothing. Everything else prints <code class="whole">what?</code>, also <code class="whole">set 12abc</code>. (Whether you accept additional spaces is up to you.) At the beginning, the target is 21. At the end of the input, an unfinished line is thrown away, and the program returns 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the pair, remember the previous character. If a <code class="whole">\n</code> comes directly after a <code class="whole">~</code>, skip it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Separate the two tasks: one function takes a single character and returns <code class="whole">true</code> when a line is finished. Another one executes the finished line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">20</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* On a real terminal: 13, 8 (or 127) and 21. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { ENTER = <span class="t-str">&#x27;~&#x27;</span>, BACKSPACE = <span class="t-str">&#x27;&lt;&#x27;</span>, CTRL_U = <span class="t-str">&#x27;^&#x27;</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> editor {
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> line[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> length;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> previous;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Takes one character. true if a line is finished. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take</span>(<span class="t-key">struct</span> editor *e, <span class="t-key">int</span> c)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> previous = e-&gt;previous;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    e-&gt;previous = c;
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (c == <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; previous == ENTER) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-key">false</span>;                   <span class="t-com">/* the second half of the pair */</span>
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (c == <span class="t-str">&#x27;\n&#x27;</span> || c == ENTER) {
+</span><span class="ln" data-n="26">        e-&gt;line[e-&gt;length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="27">        e-&gt;length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (c == BACKSPACE) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (e-&gt;length &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            e-&gt;length--;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    } <span class="t-key">else</span> <span class="t-key">if</span> (c == CTRL_U) {
+</span><span class="ln" data-n="35">        e-&gt;length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">    } <span class="t-key">else</span> <span class="t-key">if</span> (c &gt;= <span class="t-num">32</span> &amp;&amp; e-&gt;length &lt; MOST) {
+</span><span class="ln" data-n="37">        e-&gt;line[e-&gt;length] = (<span class="t-key">char</span>)c;
+</span><span class="ln" data-n="38">        e-&gt;length++;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">execute</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">int</span> *target)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">char</span> rest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (line[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="49">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;get&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;target %d\n&quot;</span>, *target);
+</span><span class="ln" data-n="53">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;set %d%c&quot;</span>, &amp;n, &amp;rest) == <span class="t-num">1</span> &amp;&amp; n &gt;= <span class="t-num">5</span> &amp;&amp; n &lt;= <span class="t-num">30</span>) {
+</span><span class="ln" data-n="54">        *target = n;
+</span><span class="ln" data-n="55">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="56">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="57">        <span class="t-fn">printf</span>(<span class="t-str">&quot;what?\n&quot;</span>);
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">}
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="62">{
+</span><span class="ln" data-n="63">    <span class="t-key">struct</span> editor e = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="64">    <span class="t-key">int</span> target = <span class="t-num">21</span>;
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">while</span> ((c = <span class="t-fn">getchar</span>()) != EOF) {
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (<span class="t-fn">take</span>(&amp;e, c)) {
+</span><span class="ln" data-n="69">            <span class="t-fn">execute</span>(e.line, &amp;target);
+</span><span class="ln" data-n="70">        }
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="73">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>target 21
+ok
+target 24
+what?
+target 24</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>what?
+ok</samp></pre></figure></div></div></div>
+<p>In the first test, somebody types <code class="whole">gwt</code>, deletes two characters, and goes on with <code class="whole">et</code>. In the last line, <code class="whole">^</code> deletes <code class="whole">set</code>. In the second test, the first line is too long, and the last one has no end, so neither of them does anything useful. The function <code class="whole">take</code> never waits for anything. That is why it also fits into the main loop of a real device, and you will meet it again in the final project.</p>
+</details><p>Save your program as <code>my-work/16-11/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-11 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-11 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-11#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The linker reports <code>undefined reference to '_write'</code>. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>The library is damaged</span><span class="fb" hidden>It is complete, but has open ends on purpose.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The library wants to know how characters are sent on your device</span><span class="fb" hidden>Yes. You write this function.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>You have forgotten <code class="whole">#include &lt;stdio.h&gt;</code></span><span class="fb" hidden>Then the compiler would complain, not the linker.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Formatting is the same everywhere. Sending is different on each board.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>With newlib-nano, <code class="whole">printf(&quot;%.1f\n&quot;, 21.5)</code> prints an empty line. What is missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a larger buffer</span><span class="fb" hidden>Four characters fit into any buffer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">#include &lt;math.h&gt;</code></span><span class="fb" hidden><code class="whole">printf</code> does not need this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>the linker option <code class="whole">-u _printf_float</code></span><span class="fb" hidden>Yes. Without it, nano leaves out this part.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It would cost about 13 KB in every program, also in those without floating-point numbers.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why must <code class="whole">_sbrk</code> compare with a border?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Otherwise the heap grows into the stack, without any message</span><span class="fb" hidden>Yes. Nobody else watches over it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>because <code class="whole">malloc</code> does so itself</span><span class="fb" hidden><code class="whole">malloc</code> believes everything that <code class="whole">_sbrk</code> says.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>so that <code class="whole">printf</code> is faster</span><span class="fb" hidden>This has nothing to do with speed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>On the PC, the kernel would stop the program. On a chip, there is only your code.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A device stands still as soon as the debugger is unplugged. What do you suspect first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a stack that is too small</span><span class="fb" hidden>This would also happen with the debugger.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>missing pull-up resistors</span><span class="fb" hidden>Possible, but there is a far more frequent reason.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a wrong linker script</span><span class="fb" hidden>Then it would not run with the debugger either.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>a semihosting call, <code class="whole">bkpt 0xAB</code>, in the program</span><span class="fb" hidden>Yes. Without a debugger, this is a fault.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Search the machine code for <code class="whole">bkpt</code>, and look at whether <code class="whole">rdimon.specs</code> is in the build.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">printf(&quot;here&quot;);</code> directly before a crash, and nothing appears. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The crash happened earlier</span><span class="fb" hidden>Perhaps, but this output does not prove it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The text was still in the buffer</span><span class="fb" hidden>Yes. Without <code class="whole">\n</code> or <code class="whole">fflush</code>, it is not sent yet.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">_write</code> only sends whole words</span><span class="fb" hidden>It sends whatever it gets.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>End each debug message with <code class="whole">\n</code>.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Newlib formats, but does not know your hardware. You write the stubs: <code class="whole">_write</code> sends, <code class="whole">_read</code> receives, <code class="whole">_sbrk</code> gives memory. The others only have to exist.</li>
+<li>The first <code class="whole">printf</code> takes about 1 KB from the heap for its buffer.</li>
+<li>newlib-nano is much smaller. Floating-point numbers only with <code class="whole">-u _printf_float</code>, and no <code class="whole">%lld</code>. <code class="whole">%zu</code> may be missing in both.</li>
+<li>Text without <code class="whole">\n</code> stays in the buffer, and is lost in a crash.</li>
+<li>Semihosting prints through the debugger with <code class="whole">bkpt 0xAB</code>. Without a debugger, it is a crash.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-nostdlib</code></td>
+  <td>no library, no startup files</td>
+</tr>
+<tr>
+  <td><code class="whole">-nostartfiles</code></td>
+  <td>with the library, but with your own startup file</td>
+</tr>
+<tr>
+  <td><code class="whole">--specs=nano.specs</code></td>
+  <td>the small library</td>
+</tr>
+<tr>
+  <td><code class="whole">--specs=nosys.specs</code></td>
+  <td>stubs that do nothing</td>
+</tr>
+<tr>
+  <td><code class="whole">--specs=rdimon.specs</code></td>
+  <td>stubs with semihosting</td>
+</tr>
+<tr>
+  <td><code class="whole">-u _printf_float</code></td>
+  <td>floating-point numbers in <code class="whole">printf</code> of nano</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Our program now prints like a real one. But it still lies in an ELF file on the PC, and QEMU can read this format. A real chip cannot. It only has a flash full of bytes. How does the program get from the file into the chip, and in which form? This is the subject of <span class="soon" title="This chapter is not written yet">Images and flashing</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-11-a-small-c-library"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-10-attributes-and-placement.html"><small>Previous</small>Attributes and placement</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

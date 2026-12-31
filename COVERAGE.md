@@ -740,10 +740,10 @@ Before finishing a chapter, check its text against its lines here and update the
 16-10 | reviewed | GCC attributes (section, weak, alias, used, packed, aligned, noinline, interrupt)
 16-10 | reviewed | unaligned access
 16-10 | reviewed | running code from RAM
-16-11 | todo | newlib and newlib-nano
-16-11 | todo | syscall stubs
-16-11 | todo | printf without an OS
-16-11 | todo | semihosting
+16-11 | reviewed | newlib and newlib-nano
+16-11 | reviewed | syscall stubs
+16-11 | reviewed | printf without an OS
+16-11 | reviewed | semihosting
 16-12 | todo | ELF/HEX/BIN files
 16-12 | todo | flashing
 16-13 | todo | interrupt basics, before timers and DMA
