@@ -813,10 +813,10 @@ Before finishing a chapter, check its text against its lines here and update the
 18-06 | reviewed | table-driven state machines
 18-07 | reviewed | driver layers and HAL
 18-07 | reviewed | swapping real and fake hardware
-18-08 | todo | SVC
-18-08 | todo | PendSV
-18-08 | todo | privilege levels
-18-08 | todo | MSP and PSP
+18-08 | reviewed | SVC
+18-08 | reviewed | PendSV
+18-08 | reviewed | privilege levels
+18-08 | reviewed | MSP and PSP
 18-09 | todo | static allocation
 18-09 | todo | stack usage
 18-10 | todo | fixed-point and Q formats

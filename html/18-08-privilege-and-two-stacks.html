@@ -124,7 +124,7 @@ it stands still</samp></pre></figure>
 <tr>
   <td>become privileged again</td>
   <td>-</td>
-  <td><strong>no</strong></td>
+  <td><strong>no</strong> (only a handler can write the bit back)</td>
 </tr>
 </tbody>
 </table>
@@ -133,25 +133,26 @@ it stands still</samp></pre></figure>
 <table>
 <thead>
 <tr>
-  <th>Bit in CONTROL</th>
-  <th>0</th>
-  <th>1</th>
+  <th>Bit</th>
+  <th>If it is 0</th>
+  <th>If it is 1</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-  <td>0</td>
+  <td>bit 0</td>
   <td>thread mode is privileged</td>
   <td>thread mode is unprivileged</td>
 </tr>
 <tr>
-  <td>1</td>
+  <td>bit 1</td>
   <td>thread mode uses the main stack</td>
   <td>it uses the second stack (more about this below)</td>
 </tr>
 </tbody>
 </table>
-<p>We take the privileges away from the display, and repeat the experiment. The first line in <code class="whole">main</code> switches on more exact messages for faults. Our <code class="whole">fault</code> from <code class="whole">say.c</code> then prints the address:</p>
+<p>So writing the number 1 takes away the privileges, 2 switches to the second stack, and 3 does both.</p>
+<p>We take the privileges away from the display, and repeat the experiment. The first line in <code class="whole">main</code> switches on more exact messages for faults. (Otherwise, every fault is reported as a HardFault. More about this in <span class="soon" title="This chapter is not written yet">Decoding a HardFault</span>.) Our <code class="whole">fault</code> from <code class="whole">say.c</code> then prints the address:</p>
 
 <figure class="code"><figcaption><span class="file">guarded.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
@@ -199,12 +200,12 @@ it stands still</samp></pre></figure>
 <kbd>$ board -kernel guarded.elf</kbd>
 still ticking
 fault at 0xe000e010</samp></pre></figure>
-<p>The clock was not switched off. The core has refused the write, and jumped into the fault handler. There, one knows the exact address. In a real device, this handler could now restart only the display, or the whole device. A mistake that could have been searched for for weeks has turned into a line with an address.</p>
+<p>The clock was not switched off. The core has refused the write, and jumped into the fault handler. There, one knows the exact address. In a real device, this handler could now write the address into a log, and restart the device. A mistake that could have cost weeks of searching has turned into a line with an address.</p>
 <p>Notice also the line with <code class="whole">cpsid i</code>. It did <em>nothing</em>, and without any message. This is a trap: a critical section with <code class="whole">PRIMASK</code> no longer protects anything in unprivileged code.</p>
 
-<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Staff and guests in a hotel</span></p><p>A guest may use the room, the corridor and the breakfast room. The switchboard is behind a door that only the staff can open. A guest who wants something from there goes to the reception and asks. The person at the reception checks whether this guest may have it, and then goes in there <em>themselves</em>. The guest does not get the key, not even for a moment.</p>
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Staff and guests in a hotel</span></p><p>A guest may use the room, the corridor and the breakfast room. The room with the fuses and switches for the whole house is behind a door that only the staff can open. A guest who wants something from this room goes to the reception and asks. The person at the reception checks whether this guest may have it, and then goes in there <em>themselves</em>. The guest does not get the key, not even for a moment.</p>
 <p><code class="whole">msr control</code> turns a member of staff into a guest. From then on, the only way is over the reception. It is called <code class="whole">svc</code>.</p>
-<p><strong>Where this breaks down:</strong> a guest who shakes a locked door is only told off. In a program, the attempt ends in the fault handler, and the task is over.</p>
+<p><strong>Where this breaks down:</strong> a guest who tries a locked door only finds it locked. In a program, the attempt ends in the fault handler, and the program does not simply go on.</p>
 </section>
 
 <h2 id="the-reception-svc">The reception: SVC</h2>
@@ -219,7 +220,7 @@ fault at 0xe000e010</samp></pre></figure>
 
 <figure class="diagram layers" role="img" aria-label="The frame on the stack, from the lowest address: r0, r1, r2, r3, r12, lr, return address, status. frame[0] is r0, frame[6] is the return address."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>frame[0]</strong></b><span><code class="whole">r0</code></span><span>first parameter, and later the result</span></div><div class="layer"><b><strong>frame[1] to [3]</strong></b><span><code class="whole">r1</code>, <code class="whole">r2</code>, <code class="whole">r3</code></span><span>more parameters</span></div><div class="layer"><b><strong>frame[4], [5]</strong></b><span><code class="whole">r12</code>, <code class="whole">lr</code></span></div><div class="layer"><b><strong>frame[6]</strong></b><span>return address</span><span>2 bytes in front of it: the number of the service</span></div><div class="layer"><b><strong>frame[7]</strong></b><span>status register</span></div></div></div></figure>
 <p>The handler can also <em>change</em> the frame. If it writes to <code class="whole">frame[0]</code>, the core loads this value into <code class="whole">r0</code> at the end. This is how a service returns a result.</p>
-<p>One difficulty is left. A C function does not know where the frame is, because the compiler has already moved the stack pointer at its beginning. So we need two instructions of assembly in front of it. The attribute <code class="whole">naked</code> tells the compiler: &quot;add nothing of your own to this function&quot;:</p>
+<p>One difficulty is left. A C function does not know where the frame is, because the compiler has already moved the stack pointer at its beginning. So we need a few instructions of assembly in front of it. The attribute <code class="whole">naked</code> tells the compiler: &quot;add nothing of your own to this function&quot;:</p>
 
 <figure class="code"><figcaption><span class="file">services.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SERVICES_H
 </span><span class="ln" data-n="2"><span class="t-pre">#define</span> SERVICES_H
@@ -328,7 +329,14 @@ fault at 0xe000e010</samp></pre></figure>
 pattern 3: 1
 pattern 9: 0
 no such service: 77</samp></pre></figure>
-<p>What do the four lines of assembly do? In a handler, <code class="whole">lr</code> contains a special value (<code class="whole">EXC_RETURN</code>), and bit 2 in it says which stack the interrupted code has used. <code class="whole">tst</code> tests this bit. <code class="whole">ite</code> means &quot;if, then, else&quot;: the next instruction is carried out only if the bit was 0, and the one after it only if it was 1. So <code class="whole">r0</code> becomes the address of the right frame, and <code class="whole">r0</code> is the first parameter of <code class="whole">serve</code>.</p>
+<p>What do the lines of assembly do? In a handler, <code class="whole">lr</code> contains a special value (<code class="whole">EXC_RETURN</code>), and bit 2 in it says which stack the interrupted code has used. Bit 2 has the value 4.</p>
+<ol>
+<li><code class="whole">tst lr, #4</code> calculates <code class="whole">lr &amp; 4</code>, and remembers only whether the result was 0.</li>
+<li><code class="whole">ite eq</code> means &quot;if equal to zero, then, else&quot;. It belongs to the next two instructions.</li>
+<li><code class="whole">mrseq</code> is <code class="whole">mrs</code>, carried out only if the result was 0: <code class="whole">r0</code> becomes the MSP. <code class="whole">mrsne</code> is the opposite (&quot;not equal&quot;): <code class="whole">r0</code> becomes the PSP.</li>
+<li><code class="whole">b serve</code> jumps to <code class="whole">serve</code>. <code class="whole">r0</code> is its first parameter, so <code class="whole">frame</code> is right. Since this is a jump and not a call, <code class="whole">lr</code> still contains the special value. When <code class="whole">serve</code> returns, it returns with it, and so ends the handler.</li>
+</ol>
+<p>You could ask here why the lamps need a service at all. After all, unprivileged code may write to a peripheral on this board. That is true. The service is only an example with a parameter that must be checked. With memory protection, it becomes really necessary.</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The service that believes everything</span></p><p><strong>What you see:</strong> the privileges are cleanly separated. All the same, a mistake in the display destroys data of the motor control.</p>
 <p><strong>Why:</strong> there is a service &quot;write the time to this address&quot;. The display passes a wrong address, and the handler writes there, with <em>all</em> privileges:</p>
@@ -337,7 +345,7 @@ no such service: 77</samp></pre></figure>
 </span><span class="ln" data-n="2">    *(uint32_t *)frame[<span class="t-num">0</span>] = ticks;      <span class="t-com">/* BROKEN - do not copy */</span>
 </span><span class="ln" data-n="3">    <span class="t-key">break</span>;
 </span></code></pre></figure>
-<p>The reception has gone into the switchboard for the guest without asking what for.</p>
+<p>The person at the reception has gone into the locked room for the guest without asking what for.</p>
 <p><strong>How to avoid it:</strong> each service checks everything that it gets: numbers against their limits, and addresses against the memory area that belongs to the caller. Better still, do not take any addresses, and return values in <code class="whole">r0</code>. The same mistake in operating systems for PCs is one of the most frequent security holes of all.</p>
 </section>
 
@@ -348,10 +356,10 @@ no such service: 77</samp></pre></figure>
 <li><strong>PSP</strong>, the <em>process stack pointer</em>. Thread mode can use it, if bit 1 in <code class="whole">CONTROL</code> is set.</li>
 </ul>
 <p>Both are called <code class="whole">sp</code> in the program. Which of them is meant depends on the mode and on the bit.</p>
-<p>What is this good for? Think of three tasks, each with its own stack, as in an RTOS. An interrupt can come during each of them. Without a second stack pointer, the handler uses the stack of the task that is running at the moment. So <em>each</em> of the three stacks would have to be large enough for all handlers that interrupt each other. With two pointers, only the eight registers go onto the stack of the task. The handler itself, and all others that interrupt it, use the main stack, and this one exists only once:</p>
+<p>What is this good for? Think of three tasks, each with its own stack, as in an RTOS. An interrupt can come during each of them. Without a second stack pointer, the handler uses the stack of the task that is running at the moment. So <em>each</em> of the three stacks would have to be large enough for all handlers that interrupt each other. With two pointers, an interrupt puts only the eight registers onto the stack of the task. Everything that the handler itself needs, and everything of further handlers that interrupt it, goes onto the main stack. And this one exists only once. Here is the picture for two tasks:</p>
 
-<figure class="diagram memory-map" role="img" aria-label="The RAM from top to bottom: the main stack for handlers, a free area, the stack of task A, the stack of task B, and the global variables."><div aria-hidden="true"><div class="areas"><div class="edge">end of the RAM</div><div class="area stack grows"><b>Main stack</b><small>handlers, and main at the beginning</small><div class="vals"><span class="v">MSP</span></div><i class="grow"><i>grows down</i></i></div><div class="area free"><b>free</b><small></small></div><div class="area stack"><b>Stack of task A</b><small>32 bytes for each interrupted task</small><div class="vals"><span class="v">PSP while A is running</span></div></div><div class="area stack"><b>Stack of task B</b><small>the same</small></div><div class="area static"><b>.data and .bss</b><small>global variables</small></div><div class="edge">0x20000000</div></div><div class="key"><span class="stack">comes and goes with each function</span><span class="heap">you ask for it, and give it back</span><span class="static">there during the whole program</span></div></div></figure>
-<p>And there is a second advantage. If a task uses up its stack, the handlers still have theirs. So the fault handler can still run, and report what has happened. With a single stack, it would stumble over the same hole.</p>
+<figure class="diagram memory-map" role="img" aria-label="The RAM from top to bottom: the main stack for handlers, a free area, the stack of task A, the stack of task B, and the global variables."><div aria-hidden="true"><div class="areas"><div class="edge">end of the RAM</div><div class="area stack grows"><b>Main stack</b><small>handlers, and <code class="whole">main</code> at the beginning</small><div class="vals"><span class="v">MSP</span></div><i class="grow"><i>grows down</i></i></div><div class="area free"><b>free</b><small></small></div><div class="area stack"><b>Stack of task A</b><small>the variables of A, plus 32 bytes when it is interrupted</small><div class="vals"><span class="v">PSP while A is running</span></div></div><div class="area stack"><b>Stack of task B</b><small>the same</small></div><div class="area static"><b>.data and .bss</b><small>global variables</small></div><div class="edge">0x20000000</div></div><div class="key"><span class="stack">comes and goes with each function</span><span class="heap">you ask for it, and give it back</span><span class="static">there during the whole program</span></div></div></figure>
+<p>And there is a second advantage. If a task uses up its stack, the handlers still have theirs. So the fault handler can still run, and report what has happened. With a single stack, it would have no room itself.</p>
 <p>This is how one gets there:</p>
 
 <figure class="code"><figcaption><span class="file">two.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
@@ -390,30 +398,31 @@ no such service: 77</samp></pre></figure>
 </span><span class="ln" data-n="34"> 
 </span><span class="ln" data-n="35"><span class="t-fn">__attribute__</span>((naked, noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_with</span>(uint32_t *top, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>))
 </span><span class="ln" data-n="36">{
-</span><span class="ln" data-n="37">    <span class="t-com">/* r0: top, r1: function. A stack begins at its upper end. */</span>
-</span><span class="ln" data-n="38">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr psp, r0\n\t&quot;</span>
-</span><span class="ln" data-n="39">                      <span class="t-str">&quot;movs r0, #2\n\t&quot;</span>
-</span><span class="ln" data-n="40">                      <span class="t-str">&quot;msr control, r0\n\t&quot;</span>     <span class="t-com">/* from here on, sp means PSP */</span>
-</span><span class="ln" data-n="41">                      <span class="t-str">&quot;isb\n\t&quot;</span>
-</span><span class="ln" data-n="42">                      <span class="t-str">&quot;push {r4, lr}\n\t&quot;</span>
-</span><span class="ln" data-n="43">                      <span class="t-str">&quot;blx r1\n\t&quot;</span>
-</span><span class="ln" data-n="44">                      <span class="t-str">&quot;pop {r4, lr}\n\t&quot;</span>
-</span><span class="ln" data-n="45">                      <span class="t-str">&quot;movs r0, #0\n\t&quot;</span>
-</span><span class="ln" data-n="46">                      <span class="t-str">&quot;msr control, r0\n\t&quot;</span>     <span class="t-com">/* back to the main stack */</span>
-</span><span class="ln" data-n="47">                      <span class="t-str">&quot;isb\n\t&quot;</span>
-</span><span class="ln" data-n="48">                      <span class="t-str">&quot;bx lr&quot;</span>);
-</span><span class="ln" data-n="49">    (<span class="t-key">void</span>)top;
-</span><span class="ln" data-n="50">    (<span class="t-key">void</span>)function;
-</span><span class="ln" data-n="51">}
-</span><span class="ln" data-n="52"> 
-</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
-</span><span class="ln" data-n="54">{
-</span><span class="ln" data-n="55">    NVIC_ISER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">8</span>;
-</span><span class="ln" data-n="56">    <span class="t-fn">show_stack</span>(<span class="t-str">&quot;main:      &quot;</span>);
-</span><span class="ln" data-n="57">    <span class="t-fn">run_with</span>(task_stack + WORDS, task);
-</span><span class="ln" data-n="58">    <span class="t-fn">show_stack</span>(<span class="t-str">&quot;main:      &quot;</span>);
-</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-num">0</span>;
-</span><span class="ln" data-n="60">}
+</span><span class="ln" data-n="37">    <span class="t-com">/* As always, the first parameter (top) is in r0, and the second one (function)</span>
+</span><span class="ln" data-n="38"><span class="t-com">       in r1. A stack begins at its upper end. */</span>
+</span><span class="ln" data-n="39">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr psp, r0\n\t&quot;</span>
+</span><span class="ln" data-n="40">                      <span class="t-str">&quot;movs r0, #2\n\t&quot;</span>
+</span><span class="ln" data-n="41">                      <span class="t-str">&quot;msr control, r0\n\t&quot;</span>     <span class="t-com">/* from here on, sp means PSP */</span>
+</span><span class="ln" data-n="42">                      <span class="t-str">&quot;isb\n\t&quot;</span>
+</span><span class="ln" data-n="43">                      <span class="t-str">&quot;push {r4, lr}\n\t&quot;</span>
+</span><span class="ln" data-n="44">                      <span class="t-str">&quot;blx r1\n\t&quot;</span>              <span class="t-com">/* call the function */</span>
+</span><span class="ln" data-n="45">                      <span class="t-str">&quot;pop {r4, lr}\n\t&quot;</span>
+</span><span class="ln" data-n="46">                      <span class="t-str">&quot;movs r0, #0\n\t&quot;</span>
+</span><span class="ln" data-n="47">                      <span class="t-str">&quot;msr control, r0\n\t&quot;</span>     <span class="t-com">/* back to the main stack */</span>
+</span><span class="ln" data-n="48">                      <span class="t-str">&quot;isb\n\t&quot;</span>
+</span><span class="ln" data-n="49">                      <span class="t-str">&quot;bx lr&quot;</span>);
+</span><span class="ln" data-n="50">    (<span class="t-key">void</span>)top;                          <span class="t-com">/* only so that the compiler does not warn */</span>
+</span><span class="ln" data-n="51">    (<span class="t-key">void</span>)function;
+</span><span class="ln" data-n="52">}
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    NVIC_ISER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">8</span>;
+</span><span class="ln" data-n="57">    <span class="t-fn">show_stack</span>(<span class="t-str">&quot;main:      &quot;</span>);
+</span><span class="ln" data-n="58">    <span class="t-fn">run_with</span>(task_stack + WORDS, task);
+</span><span class="ln" data-n="59">    <span class="t-fn">show_stack</span>(<span class="t-str">&quot;main:      &quot;</span>);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
 </span></code></pre></figure>
 
 <figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build two.c -o two.elf</kbd>
@@ -428,7 +437,7 @@ main:      main stack</samp></pre></figure>
 <p>Do you need all of this in a program without an operating system? Rarely. If you write a super loop, leave both bits at 0. But every RTOS uses it, and when you look into a fault, you have to know on which of the two stacks the frame is.</p>
 
 <h2 id="pendsv-later-please">PendSV: later, please</h2>
-<p>There is one more interrupt that no hardware triggers: <strong>PendSV</strong>, in place 14 of the vector table. The program triggers it itself, by writing bit 28 in the register <code class="whole">ICSR</code> (<code class="whole">0xE000ED04</code>). It is made for work that should come <em>after all handlers</em>. So one gives it the least important priority, 255.</p>
+<p>There is one more interrupt that no hardware triggers: <strong>PendSV</strong>, in place 14 of the vector table. The program triggers it itself, by writing bit 28 in the register <code class="whole">ICSR</code> (<em>interrupt control and state register</em>, <code class="whole">0xE000ED04</code>). It is made for work that should come <em>after all handlers</em>. So one gives it the least important priority, 255. (The byte for it is at <code class="whole">0xE000ED22</code>, just in front of the one for SysTick.)</p>
 <p>You know the pattern from <a href="18-02-fast-and-safe-handlers.html">Fast and safe handlers</a>: the upper half fetches the data, and the lower half calculates. There, we borrowed the number of a timer. PendSV is the interrupt that is reserved for this:</p>
 
 <figure class="code"><figcaption><span class="file">pend.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
@@ -479,7 +488,7 @@ timer0 ends
 timer1
 pendsv: all others are finished
 main</samp></pre></figure>
-<p>Although <code class="whole">timer0</code> asked for PendSV <em>first</em>, <code class="whole">timer1</code> came before it. PendSV waits until no other handler has anything to do, and then runs just before <code class="whole">main</code> goes on.</p>
+<p><code class="whole">timer0</code> and <code class="whole">timer1</code> both have priority 0 here, so <code class="whole">timer1</code> has to wait until <code class="whole">timer0</code> ends. And although <code class="whole">timer0</code> asked for PendSV <em>first</em>, <code class="whole">timer1</code> came before it. PendSV waits until no other handler has anything to do, and then runs just before <code class="whole">main</code> goes on.</p>
 <p>An RTOS uses this moment for its most important job: changing from one task to another. It puts the registers of the old task on its stack, changes the PSP to the stack of the new one, and takes the registers of the new one from there. If this happened in the middle of a nested handler, it would be chaos. At the very end, it is safe. In Part 19, you will write this yourself, in about 20 lines.</p>
 <p>So the three parts belong together:</p>
 <table>
@@ -770,7 +779,7 @@ after the handler: ok</samp></pre></figure>
 <ul>
 <li><code>handler, main stack, privileged</code> for <code class="whole">FFFFFFF1</code></li>
 <li><code class="whole">thread, main stack, </code> for <code class="whole">FFFFFFF9</code>, and <code class="whole">thread, process stack, </code> for <code class="whole">FFFFFFFD</code>. After that, <code class="whole">privileged</code> or <code class="whole">unprivileged</code>, depending on bit 0 in <code class="whole">CONTROL</code>.</li>
-<li>For the same values with <code class="whole">E</code> in place of the seventh <code class="whole">F</code> (such as <code class="whole">FFFFFFED</code>), the same with <code class="whole">, floating point</code> at the end.</li>
+<li>For <code class="whole">FFFFFFE1</code>, <code class="whole">FFFFFFE9</code> and <code class="whole">FFFFFFED</code>, the same as for <code class="whole">FFFFFFF1</code>, <code class="whole">FFFFFFF9</code> and <code class="whole">FFFFFFFD</code>, with <code class="whole">, floating point</code> at the end.</li>
 <li>For every other first number: <code class="whole">not an EXC_RETURN</code>.</li>
 </ul>
 <p><code class="whole">CONTROL</code> is from 0 to 7. A line that does not consist of two such numbers: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
@@ -836,7 +845,7 @@ line 1: wrong</samp></pre></figure></div></div></div>
 <li><code>handler NAME PRIORITY BYTES</code>: a handler, its priority (0 to 255), and what it needs for itself.</li>
 </ul>
 <p>Every interruption puts a frame of 32 bytes on the stack that is in use at that moment. Handlers with the same priority never interrupt each other. So from each priority, only the largest one counts.</p>
-<p><em>With one stack pointer</em>, each task needs: its own BYTES, and for each priority 32 bytes plus the largest handler. <em>With two</em>, each task needs its own BYTES plus one frame (if there is any handler). The main stack is needed only once: for each priority, the largest handler, and a frame for each priority except the first one, because its frame is on the stack of the task.</p>
+<p><em>With one stack pointer</em>, each task needs: its own BYTES, and for each used priority 32 bytes plus the largest handler. Add up all tasks. <em>With two</em>, each task needs its own BYTES plus one frame (if there is any handler). The main stack is needed only once. On it are the largest handler of each used priority, and the frames of handlers that were interrupted by others. With P priorities, these are P - 1 frames, because the first one is on the stack of the task.</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">one pointer: 1392 bytes
 </span><span class="ln" data-n="2">two pointers: 928 bytes
@@ -958,10 +967,10 @@ line 1: wrong</samp></pre></figure></div></div></div>
 </tbody>
 </table>
 </section>
-<p>Each task needs a stack. How large must it be? If it is too small, it silently destroys what lies beside it. If it is too large, RAM is wasted. This question, and how to live without <code class="whole">malloc</code>, is the topic of <span class="soon" title="This chapter is not written yet">Memory without malloc</span>.</p>
+<p>Each task needs a stack. How large must it be? If it is too small, it silently destroys what lies beside it. If it is too large, RAM is wasted. This question, and how to live without <code class="whole">malloc</code>, is the topic of <a href="18-09-memory-without-malloc.html">Memory without malloc</a>.</p>
 
 <label class="tick read"><input type="checkbox" data-read="18-08-privilege-and-two-stacks"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-07-driver-layers.html"><small>Previous</small>Driver layers</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-07-driver-layers.html"><small>Previous</small>Driver layers</a><a class="next" href="18-09-memory-without-malloc.html"><small>Next</small>Memory without malloc</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>

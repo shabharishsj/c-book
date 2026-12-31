@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-08 (Privilege and two stacks)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-09 (Memory without malloc)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-08, the Atlas of Manchester and Ferranti, 1962, supervisor and extracodes: general knowledge. Everything else tried in QEMU, which imitates privileges, both stacks, SVC and PendSV.
 - 18-07, Gary Kildall, Glenn Ewing of IMSAI and the BIOS of CP/M, 1976 (seen in a search): computerhistory.org/blog/gary-kildall-40th-anniversary-of-the-birth-of-the-pc-operating-system. Linux and Zephyr with tables of function pointers: general knowledge.
 - 18-06, David Harel at Israel Aircraft Industries, December 1982, "What happens when this button is pressed?", page 389 (seen in a search): weizmann.ac.il/math/harel (Statecharts in the Making), cacm.acm.org/research/statecharts-in-the-making.
 - 18-05, receive livelock, Jeffrey Mogul and K. K. Ramakrishnan, USENIX 1996, polling under high load (seen in a search): usenix.org/legacy/publications/library/proceedings/sd96/mogul.html. NAPI in Linux: general knowledge.
@@ -668,6 +669,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | polling, interrupt, DMA | the letter box, the postman who rings, the postman with a key and a tray | a letter waits, a character is overwritten | 18-05 |
 | state machine | a board game: the square says what can happen next | in a game you roll only when it is your turn, events come at any time | 18-06 |
 | layers | the restaurant: guest, waiter, cook, store, farmer | in a program one can skip a layer, and nobody notices | 18-07 |
+| privileges | staff and guests in a hotel, the reception is `svc` | a guest finds the door locked, a program ends in the fault handler | 18-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -896,6 +898,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-05 | receive livelock, super loop, jobs.h (`struct job`, `jobs_round`), cutting long work into pieces, time base, timeout (`struct timeout`), `ms % n == 0` as a trap, longest round, NAPI (name), task (one line), [Deeper] microseconds from SysTick |
 | 18-06 | state, event, transition, state machine, `switch` without `default`, table-driven, list of rules with action, `enter` as the only place that changes the state, time limit per state, waiting is a state, guard, statechart, hidden states (flags), testing all combinations, [Deeper] states inside states, entry and exit actions, history |
 | 18-07 | layer, HAL, translating, bus.h (`struct bus` with `exchange` and `context`), swapping while compiling, linking or running, thermometer.h, fake-bus.h (`fails_at`), callback upwards, knowledge points down and news goes up, vendor HAL below one's own border, [Deeper] the caller brings the memory |
+| 18-08 | privileged, unprivileged, thread mode, handler mode, `CONTROL`, `svc`, system call on a chip, frame (`frame[0]` to `frame[7]`), services.h, `naked`, `tst`, `ite`, MSP, PSP, `__builtin_frame_address`, PendSV, `ICSR`, [Deeper] `EXC_RETURN` values |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1121,6 +1124,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-05 | cost per look, per event, per block; no function in the loop waits | an interrupt is always better than polling | true story with a calculation: more packets, less work |
 | 18-06 | several flags are hidden states; every place of the table must be filled in; waiting means that a state is missing | flags are simpler than states | code with a surprise: the same button, two answers |
 | 18-07 | calls go down, news goes up, each layer translates; a fake shares your mistakes about the manual | the more layers, the better | finished demo: three thermometers, one driver |
+| 18-08 | the core protects its registers only if the code has given up its privileges; a service must check everything | layers in the source protect while running | question with an experiment: a pointer stops the clock |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1430,7 +1434,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | reviewed
 - 18-06-state-machines | State machines | reviewed
 - 18-07-driver-layers | Driver layers | reviewed
-- 18-08-privilege-and-two-stacks | Privilege and two stacks | todo
+- 18-08-privilege-and-two-stacks | Privilege and two stacks | reviewed
 - 18-09-memory-without-malloc | Memory without malloc | todo
 - 18-10-fixed-point | Fixed point | todo
 - 18-11-crc | CRC | todo
