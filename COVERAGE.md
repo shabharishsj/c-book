@@ -680,8 +680,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-03 | reviewed | directories
 15-04 | reviewed | processes: fork, exec, wait
 15-04 | reviewed | zombies
-15-05 | todo | pipes
-15-05 | todo | redirecting with dup2
+15-05 | reviewed | pipes
+15-05 | reviewed | redirecting with dup2
 15-06 | todo | sigaction
 15-06 | todo | async-signal-safe functions
 15-07 | todo | pthreads

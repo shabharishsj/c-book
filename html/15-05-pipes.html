@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipes - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-05" data-slug="15-05-pipes">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Pipes</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-05</p>
+<h1>Pipes</h1>
+<p>You know this from the terminal: <code class="whole">ls | wc -l</code> counts the files in a folder. The program <code class="whole">ls</code> knows nothing about <code class="whole">wc</code>, and <code class="whole">wc</code> knows nothing about <code class="whole">ls</code>. Each of them only does what it always does.</p>
+<p>In this chapter, you will build the line between them by yourself. It is only a few lines of C. But they contain a trap into which nearly everybody falls. Look at this program. A child sends the word <code class="whole">hello</code> to its parent. The parent reads until the end, and prints how many bytes there were:</p>
+
+<figure class="code"><figcaption><span class="file">hangs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> buffer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="9">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">_exit</span>(<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;hello&quot;</span>, <span class="t-num">5</span>) == <span class="t-num">5</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> ((got = <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer)) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        total += got;
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld bytes so far\n&quot;</span>, total);
+</span><span class="ln" data-n="21">        <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;finished\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">wait</span>(NULL);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic hangs.c -o hangs</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic hangs.c -o hangs">Copy</button></div></details></figure>
+<p>We start it with <code class="whole">timeout 1</code>. This ends it after one second, if it has not finished by then. In this case, <code class="whole">timeout</code> returns 124 for &quot;the time was up&quot;:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ timeout 1 ./hangs; echo &quot;result $?&quot;</kbd>
+5 bytes so far
+result 124</samp></pre></figure>
+<p>The word has arrived. The child has ended long ago. But <code class="whole">finished</code> never appears. The parent is waiting for more, and nobody is there who could send anything.</p>
+<p>Who is still holding the pipe open? The answer is in the third section, and one single line repairs the program.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Connect two processes with a pipe</li>
+<li>Close the right ends, and say why this is necessary</li>
+<li>Send the output of a program into a file or into a pipe, with <code class="whole">dup2</code></li>
+<li>Build <code class="whole">a | b</code> by yourself</li>
+<li>Say what happens if a pipe is full, or if nobody reads any more</li>
+</ul>
+</section>
+
+<h2 id="a-tube-in-the-kernel">A tube in the kernel</h2>
+<p><code class="whole">pipe(ends)</code> creates a pipe, and gives you two file descriptors: <code class="whole">ends[0]</code> for reading, <code class="whole">ends[1]</code> for writing. (As a help for remembering: 0 is standard input, 1 is standard output.) What is written at one end can be read at the other one, in the same order.</p>
+<p>First without a second process:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tube.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> buffer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">perror</span>(<span class="t-str">&quot;pipe&quot;</span>);
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;reading end %d, writing end %d\n&quot;</span>, ends[<span class="t-num">0</span>], ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;one&quot;</span>, <span class="t-num">3</span>) != <span class="t-num">3</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;two&quot;</span>, <span class="t-num">3</span>) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;write&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    ssize_t got = <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd bytes: %.*s\n&quot;</span>, got, (<span class="t-key">int</span>)got, buffer);
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="23">    got = <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;after closing the writing end: %zd\n&quot;</span>, got);
+</span><span class="ln" data-n="25">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic tube.c -o tube</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic tube.c -o tube">Copy</button></div><div class="cmd"><code>./tube</code><button type="button" class="copy" data-copy="./tube">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>reading end 3, writing end 4
+6 bytes: onetwo
+after closing the writing end: 0</samp></pre></figure></div></div></div>
+<p>You already know nearly everything that you see here:</p>
+<ul>
+<li>The two <code class="whole">write</code> calls arrive as <em>one</em> piece. A pipe is a stream, without borders. (<a href="15-02-when-reads-come-up-short.html">When reads come up short</a>)</li>
+<li>The bytes are waiting in the kernel in the meantime. It keeps a buffer for each pipe, a queue with a fixed size. On Linux, it is normally 65,536 bytes.</li>
+<li><code class="whole">read</code> returns 0 as soon as the writing end is closed <em>and</em> everything has been read.</li>
+</ul>
+<p>A pipe has no name, and is not on the disk. How does another process get to it? By inheriting it: after <code class="whole">fork</code>, the child has the same open descriptors.</p>
+
+<h2 id="between-two-processes">Between two processes</h2>
+<p>First create the pipe, then <code class="whole">fork</code>. Now both processes have both ends. One of them writes, the other one reads. And <strong>each closes the end that it does not need</strong>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">letter.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">perror</span>(<span class="t-str">&quot;pipe&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="18">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {                           <span class="t-com">/* the child writes */</span>
+</span><span class="ln" data-n="22">        <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;hello from the child&quot;</span>;
+</span><span class="ln" data-n="23">        ssize_t size = (ssize_t)<span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="26">        <span class="t-fn">_exit</span>(<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], text, <span class="t-fn">strlen</span>(text)) == size ? <span class="t-num">0</span> : <span class="t-num">1</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> buffer[<span class="t-num">100</span>];                           <span class="t-com">/* the parent reads */</span>
+</span><span class="ln" data-n="30">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);                             <span class="t-com">/* important! */</span>
+</span><span class="ln" data-n="34">    <span class="t-key">while</span> ((got = <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer)) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="35">        total += got;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld bytes, finished\n&quot;</span>, total);
+</span><span class="ln" data-n="38">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="39">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic letter.c -o letter</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic letter.c -o letter">Copy</button></div><div class="cmd"><code>./letter</code><button type="button" class="copy" data-copy="./letter">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>20 bytes, finished</samp></pre></figure></div></div></div>
+<figure class="diagram layers" role="img" aria-label="Descriptors after closing. The child has only the writing end, the parent has only the reading end, and the kernel holds the bytes between them."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>Child</b><span><code class="whole">ends[0]</code> closed</span><span><code class="whole">ends[1]</code> writes into the pipe</span></div><div class="layer"><b>Kernel</b><span>the bytes that are on their way</span><span>up to 65,536 bytes</span></div><div class="layer"><b>Parent</b><span><code class="whole">ends[0]</code> reads from the pipe</span><span><code class="whole">ends[1]</code> closed</span></div></div></div></figure>
+
+<h2 id="why-closing-is-so-important">Why closing is so important</h2>
+<p>When does <code class="whole">read</code> return 0? When <em>no</em> writing end is open any more, in the whole system. The kernel counts them.</p>
+<p>After <code class="whole">fork</code>, there are two writing ends: one in the child, and one in the parent. In the program from the beginning, the child ended, and so its writing end was closed. But the second one was still open, in the <em>parent itself</em>. So the kernel said to the parent: &quot;Somebody could still write something. Wait.&quot; And the only one who could have written was the parent, who was waiting.</p>
+
+<figure class="activity memory"><figcaption class="act-head">Who holds the writing end?</figcaption><div class="stage" data-stage="0"><p class="stage-cap">Directly after fork: two writing ends are open</p><div class="mem"><table class="stack"><caption>parent</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2" data-to="8"><th scope="row">ends[0]</th><td class="addr">-</td><td class="val">reads <span class="to">→ kernel.pipe</span></td></tr><tr data-id="3" data-to="8"><th scope="row">ends[1]</th><td class="addr">-</td><td class="val">writes <span class="to">→ kernel.pipe</span></td></tr></tbody></table><table class="stack"><caption>child</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5" data-to="8"><th scope="row">ends[0]</th><td class="addr">-</td><td class="val">reads <span class="to">→ kernel.pipe</span></td></tr><tr data-id="6" data-to="8"><th scope="row">ends[1]</th><td class="addr">-</td><td class="val">writes <span class="to">→ kernel.pipe</span></td></tr></tbody></table><table class="stack"><caption>kernel</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="8"><th scope="row">pipe</th><td class="addr">-</td><td class="val">writing ends: 2</td></tr></tbody></table></div></div><div class="stage" data-stage="1"><p class="stage-cap">The child has ended. The parent has closed nothing: read waits for ever</p><div class="mem"><table class="stack"><caption>parent</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="11" data-to="14"><th scope="row">ends[0]</th><td class="addr">-</td><td class="val">reads <span class="to">→ kernel.pipe</span></td></tr><tr data-id="12" data-to="14"><th scope="row">ends[1]</th><td class="addr">-</td><td class="val">writes <span class="to">→ kernel.pipe</span></td></tr></tbody></table><table class="stack"><caption>kernel</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="14"><th scope="row">pipe</th><td class="addr">-</td><td class="val">writing ends: 1</td></tr></tbody></table></div></div><div class="stage" data-stage="2"><p class="stage-cap">With close(ends[1]) in the parent: read returns 0</p><div class="mem"><table class="stack"><caption>parent</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="17" data-to="20"><th scope="row">ends[0]</th><td class="addr">-</td><td class="val">reads <span class="to">→ kernel.pipe</span></td></tr><tr data-id="18"><th scope="row">ends[1]</th><td class="addr">-</td><td class="val">closed</td></tr></tbody></table><table class="stack"><caption>kernel</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="20"><th scope="row">pipe</th><td class="addr">-</td><td class="val">writing ends: 0</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+<p>The missing line is <code class="whole">close(ends[1]);</code> in the parent, before reading.</p>
+<p>And the <em>reading</em> ends? They are the other side of the same rule. If a reader has ended, the writer should notice that nobody is listening any more. But as long as a reading end is open somewhere, perhaps in the writer itself, the kernel believes that somebody could still read. Then the pipe fills up, and the writer waits for ever. More about this follows in the section &quot;Full, or without a reader&quot;.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The speaking tube</span></p><p>On old ships, a tube led from the bridge down to the engine room. Whoever spoke in at the top could be heard at the bottom. At the end of the shift, the man below listens until he hears all lids at the top being closed. Then he knows: nothing more will come.</p>
+<p>Now somebody has built a second opening, beside the listener himself. He has forgotten it, and its lid is open. So he goes on listening for ever.</p>
+<p><strong>Where this breaks down:</strong> a real tube does not store anything. In a pipe, the words remain until somebody fetches them. And each word is only heard once: if two processes read from the same pipe, each byte goes to only one of them.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A parent starts three children, which all inherit the same writing end. When does the parent see the end of the pipe?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>when the first child ends</span><span class="fb" hidden>The other two could still write.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>when all three children have ended, whatever the parent does</span><span class="fb" hidden>Only if the parent has closed its own writing end, too.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>when all three have ended, and the parent has closed its own writing end</span><span class="fb" hidden>Yes. The last one counts.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The kernel counts all open writing ends. Only at 0 does the pipe end.</p></details></fieldset>
+
+<h2 id="another-place-for-the-output-dup2">Another place for the output: dup2</h2>
+<p>How does the shell manage <code class="whole">ls &gt; list.txt</code>? <code class="whole">ls</code> knows nothing about the file. It writes to descriptor 1, as always. So the shell must make sure that the number 1 leads somewhere else, <em>before</em> <code class="whole">ls</code> starts.</p>
+<p>This is what <strong><code class="whole">dup2(old, new)</code></strong> is for. Afterwards, the number <code class="whole">new</code> leads to the same place as <code class="whole">old</code>. If <code class="whole">new</code> was open, it is closed first.</p>
+<p>And when? In the gap between <code class="whole">fork</code> and <code class="whole">exec</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">redirect.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">int</span> fd = <span class="t-fn">open</span>(<span class="t-str">&quot;list.tmp&quot;</span>, O_WRONLY | O_CREAT | O_TRUNC, <span class="t-num">0666</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (fd == -<span class="t-num">1</span> || <span class="t-fn">dup2</span>(fd, STDOUT_FILENO) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="18">            <span class="t-fn">perror</span>(<span class="t-str">&quot;list.tmp&quot;</span>);
+</span><span class="ln" data-n="19">            <span class="t-fn">_exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        <span class="t-fn">close</span>(fd);                              <span class="t-com">/* descriptor 1 is enough */</span>
+</span><span class="ln" data-n="22">        <span class="t-fn">execlp</span>(<span class="t-str">&quot;echo&quot;</span>, <span class="t-str">&quot;echo&quot;</span>, <span class="t-str">&quot;written by echo&quot;</span>, (<span class="t-key">char</span> *)NULL);
+</span><span class="ln" data-n="23">        <span class="t-fn">perror</span>(<span class="t-str">&quot;echo&quot;</span>);
+</span><span class="ln" data-n="24">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;echo has ended\n&quot;</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> text[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">    FILE *file = <span class="t-fn">fopen</span>(<span class="t-str">&quot;list.tmp&quot;</span>, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (file != NULL &amp;&amp; <span class="t-fn">fgets</span>(text, <span class="t-key">sizeof</span> text, file) != NULL) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;in the file: %s&quot;</span>, text);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="36">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;list.tmp&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic redirect.c -o redirect</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic redirect.c -o redirect">Copy</button></div><div class="cmd"><code>./redirect</code><button type="button" class="copy" data-copy="./redirect">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>echo has ended
+in the file: written by echo</samp></pre></figure></div></div></div>
+<p>The table of open files in the child, step by step:</p>
+<table>
+<thead>
+<tr>
+  <th>After</th>
+  <th>0</th>
+  <th>1</th>
+  <th>2</th>
+  <th>3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">fork</code></td>
+  <td>keyboard</td>
+  <td>screen</td>
+  <td>screen</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">open</code></td>
+  <td>keyboard</td>
+  <td>screen</td>
+  <td>screen</td>
+  <td><strong>list.tmp</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">dup2(fd, 1)</code></td>
+  <td>keyboard</td>
+  <td><strong>list.tmp</strong></td>
+  <td>screen</td>
+  <td>list.tmp</td>
+</tr>
+<tr>
+  <td><code class="whole">close(fd)</code></td>
+  <td>keyboard</td>
+  <td>list.tmp</td>
+  <td>screen</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">exec</code></td>
+  <td>keyboard</td>
+  <td>list.tmp</td>
+  <td>screen</td>
+  <td></td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">exec</code> exchanges the program, but not the table. So <code class="whole">echo</code> finds the file under number 1, and writes into it without knowing. The parent has its own table, and is not affected.</p>
+<p>(<code class="whole">execlp</code> is a relative of <code class="whole">execvp</code>. It takes the arguments one by one, and at the end a <code class="whole">NULL</code> pointer. The cast is necessary, as with all variadic functions.)</p>
+
+<h2 id="your-own-a-b">Your own <code class="whole">a | b</code></h2>
+<p>Now everything comes together: one pipe, two children. The first one gets the writing end as its number 1, the second one the reading end as its number 0. This is <code>echo &quot;one two three&quot; | wc -w</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">pipeline.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Starts a program. Its descriptor `target` (0 or 1) will lead to</span>
+</span><span class="ln" data-n="6"><span class="t-com">   ends[mine], so to one of the two ends of the pipe. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> pid_t <span class="t-fn">start</span>(<span class="t-key">char</span> *<span class="t-key">const</span> argv[], <span class="t-key">int</span> ends[<span class="t-num">2</span>], <span class="t-key">int</span> mine, <span class="t-key">int</span> target)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (child != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> child;                           <span class="t-com">/* the parent, or an error */</span>
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">dup2</span>(ends[mine], target) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;dup2&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">_exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="19">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="20">    <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="21">    <span class="t-fn">perror</span>(argv[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="22">    <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> *first[] = {<span class="t-str">&quot;echo&quot;</span>, <span class="t-str">&quot;one two three&quot;</span>, NULL};
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> *second[] = {<span class="t-str">&quot;wc&quot;</span>, <span class="t-str">&quot;-w&quot;</span>, NULL};
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="32">        <span class="t-fn">perror</span>(<span class="t-str">&quot;pipe&quot;</span>);
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    pid_t a = <span class="t-fn">start</span>(first, ends, <span class="t-num">1</span>, STDOUT_FILENO);
+</span><span class="ln" data-n="37">    pid_t b = <span class="t-fn">start</span>(second, ends, <span class="t-num">0</span>, STDIN_FILENO);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="40">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);                             <span class="t-com">/* the parent needs neither */</span>
+</span><span class="ln" data-n="41">    <span class="t-key">if</span> (a &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="42">        <span class="t-fn">waitpid</span>(a, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (b &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="45">        <span class="t-fn">waitpid</span>(b, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> a &gt; <span class="t-num">0</span> &amp;&amp; b &gt; <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic pipeline.c -o pipeline</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic pipeline.c -o pipeline">Copy</button></div><div class="cmd"><code>./pipeline</code><button type="button" class="copy" data-copy="./pipeline">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3</samp></pre></figure></div></div></div>
+<p>Count the <code class="whole">close</code> calls. After <code class="whole">dup2</code>, both ends are closed in each child, because the numbers 0 and 1 are enough. And in the parent, both ends are closed as well. If a <em>writing</em> end remains open in the parent or in <code class="whole">wc</code>, <code class="whole">wc</code> waits for ever. A forgotten reading end does not harm this small example. But it does if the reader ends early, as described above. So make it a habit to close all of them.</p>
+<p>Notice also that both children are started <em>before</em> the parent waits. They run at the same time. This is necessary, as you will see at once.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">One feverish night</span></p><p>Douglas McIlroy at Bell Labs had wanted to connect programs like garden hoses for years. He described his idea at the blackboard, and nobody built it. Around 1972, he had finally convinced the others. Ken Thompson added <code class="whole">pipe</code> to the system &quot;in one feverish night&quot;, as McIlroy later wrote, and at once changed many commands so that they could be connected. The next day, everybody in the office was trying out lines with several programs one behind the other.</p>
+</section>
+
+<h2 id="full-or-without-a-reader">Full, or without a reader</h2>
+<p>Two cases remain. What happens if the writer is faster than the reader?</p>
+<p><strong>The pipe is full.</strong> Then <code class="whole">write</code> waits until there is room again. The faster one is slowed down automatically. That is why <code>cat huge-file | slow-program</code> needs hardly any memory: never more than 64 KiB are on the way. This is the ring buffer from <a href="14-06-ring-buffer.html">Part 14</a>, with a kernel that puts both sides to sleep and wakes them up.</p>
+<p>But one can also block oneself with it:</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Waiting first, and reading afterwards</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="2"><span class="t-com">/* ... the child writes 100,000 bytes into the pipe ... */</span>
+</span><span class="ln" data-n="3"><span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);                <span class="t-com">/* first wait until it has ended */</span>
+</span><span class="ln" data-n="4">got = <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, size);      <span class="t-com">/* and then read */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> with small amounts of data, everything works. With larger ones, the program hangs.</p>
+<p><strong>Why:</strong> after 65,536 bytes, the pipe is full. The child waits until somebody reads. The parent waits until the child ends. Both wait for ever: a deadlock, just as with two mutexes.</p>
+<p><strong>How to avoid it:</strong> first read until the end, then <code class="whole">waitpid</code>.</p>
+</section>
+<p><strong>Nobody reads any more.</strong> <code class="whole">yes</code> prints <code class="whole">y</code> for ever, and <code class="whole">head -n 2</code> only reads two lines and then ends. Why does <code class="whole">yes</code> stop?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ yes | head -n 2; echo &quot;yes: ${PIPESTATUS[0]}&quot;</kbd>
+y
+y
+yes: 141</samp></pre></figure>
+<p>(<code class="whole">PIPESTATUS[0]</code> is the exit status of the first program in the pipe.) 141 is 128 + 13, and signal 13 is <code class="whole">SIGPIPE</code>. If a program writes into a pipe without any reading end, the kernel sends it this signal, and it ends. This is useful: the whole line of programs ends as soon as the last one has seen enough.</p>
+<p>For a server, however, it is dangerous. The same rule holds for network connections: if a visitor hangs up too early, and the server still writes something, the signal ends the whole server. Such programs switch the signal off with <code class="whole">signal(SIGPIPE, SIG_IGN)</code>. Then <code class="whole">write</code> returns -1 with the error <code class="whole">EPIPE</code>, &quot;Broken pipe&quot;, and the program can deal with it.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The comfortable version</span></p><p>If you only want to read the output of another program, <code class="whole">popen</code> is enough:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">FILE *p = <span class="t-fn">popen</span>(<span class="t-str">&quot;ls -l&quot;</span>, <span class="t-str">&quot;r&quot;</span>);          <span class="t-com">/* then fgets(line, size, p) */</span>
+</span><span class="ln" data-n="2"><span class="t-key">int</span> status = <span class="t-fn">pclose</span>(p);                 <span class="t-com">/* and not fclose */</span>
+</span></code></pre></figure>
+<p>It does <code class="whole">pipe</code>, <code class="whole">fork</code>, <code class="whole">dup2</code> and <code class="whole">exec</code>, and gives you a normal stream. But a shell reads the command. So the same is true as for <code class="whole">system</code>: never put in any text from outside.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Pipes between tasks</span></p><p>FreeRTOS has <em>queues</em> and <em>stream buffers</em> for the same purpose. One task puts something in, the other one takes it out, and whoever finds nothing or has no room sleeps. There, too, you have to answer the question of the full pipe: wait, or refuse? A task may wait. An interrupt must never wait, so it may only try, and count what is lost.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Could I use one pipe for both directions?</span></p><p>Technically, both processes have both ends. But then a process could read back its own words, because nobody can say for whom a byte is meant. So one takes two pipes, one for each direction. And be careful: if both sides first write a lot and only then read, both pipes can be full, and everything stands still.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="pipes-with-a-name-and-how-large-they-are">Pipes with a name, and how large they are</h2><span class="tag">Deeper</span></summary><p>A pipe from <code class="whole">pipe</code> can only be used by relatives, because it has to be inherited. For strangers, there are pipes with a name in a folder, <strong>FIFOs</strong>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ mkfifo mailbox</kbd>
+<kbd>$ (echo &quot;Good morning&quot; &gt; mailbox) &amp;</kbd>
+<kbd>$ cat mailbox</kbd>
+Good morning
+<kbd>$ stat -c &quot;%A %F&quot; mailbox | cut -c 1,11-</kbd>
+p fifo</samp></pre></figure>
+<p>(In the last line, <code class="whole">cut</code> keeps only the first letter of the permissions, a <code class="whole">p</code> for pipe, and the kind.) The first command runs in the background, because of the <code class="whole">&amp;</code>. This is necessary, because <code class="whole">open</code> waits here until the other side has opened it as well. After that, it behaves like a normal pipe. The bytes never go to the disk. Only the name is there.</p>
+<p>And is it true that 65,536 bytes fit into a pipe? One can try it out. With <code class="whole">O_NONBLOCK</code>, <code class="whole">write</code> does not wait when the pipe is full, but returns -1 with <code class="whole">EAGAIN</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">size.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">fcntl</span>(ends[<span class="t-num">1</span>], F_SETFL, O_NONBLOCK) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">perror</span>(<span class="t-str">&quot;pipe&quot;</span>);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;x&quot;</span>, <span class="t-num">1</span>) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="16">        count++;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld bytes, then: %s\n&quot;</span>, count, errno == EAGAIN ? <span class="t-str">&quot;full&quot;</span> : <span class="t-str">&quot;an error&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="20">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic size.c -o size</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic size.c -o size">Copy</button></div><div class="cmd"><code>./size</code><button type="button" class="copy" data-copy="./size">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>65536 bytes, then: full</samp></pre></figure></div></div></div>
+<p><code class="whole">fcntl</code> changes the properties of an open descriptor. On another system, a pipe can be larger or smaller. So never rely on these 65,536 bytes.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="without-leaks-and-without-copying">Without leaks, and without copying</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">pipe2(ends, O_CLOEXEC)</code></strong> creates both ends so that they are closed automatically at <code class="whole">exec</code>. In programs with several threads, this is the only safe way: otherwise, another thread could call <code class="whole">fork</code> and <code class="whole">exec</code> between <code class="whole">pipe</code> and <code class="whole">close</code>, and its program would hold your writing end open. <code class="whole">dup2</code> removes this flag from the new number, so exactly the wanted ones survive.</li>
+<li><strong>A special case with <code class="whole">dup2</code>:</strong> if <code class="whole">old</code> and <code class="whole">new</code> are the same number, <code class="whole">dup2</code> does nothing, and the <code class="whole">close(old)</code> after it closes the only one. This happens if descriptor 1 was already closed when your program started: then <code class="whole">open</code> gives you the lowest free number, and this is just 1. So careful programs call <code class="whole">dup2</code> and <code class="whole">close</code> only <code class="whole">if (fd != STDOUT_FILENO)</code>.</li>
+<li><strong><code class="whole">splice</code> and <code class="whole">tee</code></strong> move data between a pipe and a file, or between two pipes, without copying it into your program. For large amounts, this saves two copies per byte.</li>
+<li><strong><code class="whole">socketpair</code></strong> delivers two connected ends which can both read and write. This is what one takes for a conversation. In addition, one can pass open file descriptors through it to another process.</li>
+<li><strong><code class="whole">set -o pipefail</code></strong> in shell scripts: normally, the result of <code class="whole">a | b</code> is only that of <code class="whole">b</code>. If <code class="whole">a</code> fails, nobody notices it. With this option, the failure counts.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What does the reader see?</span></h3><p>Which three lines does this program print? Think about each <code class="whole">read</code>: is something there, is it the end, or would it wait?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> buffer[<span class="t-num">4</span>];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;abcdef&quot;</span>, <span class="t-num">6</span>) != <span class="t-num">6</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> second = <span class="t-fn">dup</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer));
+</span><span class="ln" data-n="16">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer));
+</span><span class="ln" data-n="18">    <span class="t-fn">close</span>(second);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read</span>(ends[<span class="t-num">0</span>], buffer, <span class="t-key">sizeof</span> buffer));
+</span><span class="ln" data-n="20">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What would happen if the line <code class="whole">close(second);</code> were missing?</p>
+
+<details class="hint"><summary>Hint</summary><p>Six bytes are in the pipe, and the buffer has four places.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4
+2
+0</samp></pre></figure>
+<p>First 4 bytes, then the remaining 2. After that, the pipe is empty. Both writing ends are closed, so <code class="whole">read</code> returns 0.</p>
+<p>Without <code class="whole">close(second)</code>, one writing end would still be open. The third <code class="whole">read</code> would wait for ever, although there is only one process, and this one is waiting.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The child calculates</span></h3><p>Complete the program. The child calculates the sum of 1 to <code class="whole">n</code>, and sends the result as a <code class="whole">long</code> through the pipe. The parent receives it, and prints it. (With the exit status, this would not work: only 8 bits arrive there.)</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">sum_to</span>(<span class="t-key">long</span> n)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">1</span>; i &lt;= n; i++) {
+</span><span class="ln" data-n="10">        sum += i;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-com">/* TODO: pipe, fork. The child calculates sum_to(100000) and sends it. */</span>
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)sum_to;
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %ld\n&quot;</span>, result);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Both are the same program on the same computer. So you may send the bytes of the <code class="whole">long</code> as they are: <code>write(ends[1], &amp;sum, sizeof sum)</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">sum_to</span>(<span class="t-key">long</span> n)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">1</span>; i &lt;= n; i++) {
+</span><span class="ln" data-n="10">        sum += i;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="18">    <span class="t-key">long</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">perror</span>(<span class="t-str">&quot;pipe&quot;</span>);
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="28">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-key">long</span> sum = <span class="t-fn">sum_to</span>(<span class="t-num">100000</span>);
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="35">        <span class="t-fn">_exit</span>(<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], &amp;sum, <span class="t-key">sizeof</span> sum) == <span class="t-key">sizeof</span> sum ? <span class="t-num">0</span> : <span class="t-num">1</span>);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (<span class="t-fn">read</span>(ends[<span class="t-num">0</span>], &amp;result, <span class="t-key">sizeof</span> result) != <span class="t-key">sizeof</span> result) {
+</span><span class="ln" data-n="39">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no result\n&quot;</span>);
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="43">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %ld\n&quot;</span>, result);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sum 5000050000</samp></pre></figure></div></div></div>
+<p>Why is one <code class="whole">read</code> enough here? A <code class="whole">write</code> of at most 4096 bytes goes into the pipe in one piece, and nobody else writes. In general, <code class="whole">read_all</code> from <a href="15-02-when-reads-come-up-short.html">the chapter before last</a> is the safe choice.</p>
+</details><p>Save your program as <code>my-work/15-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">It waits for ever</span></h3><p>This program should send the text <code class="whole">pipe</code> through the program <code class="whole">tr</code>, which turns small letters into capital ones. The output should be <code class="whole">PIPE</code>. It prints nothing, and hangs. (<code class="whole">tr</code> collects its output in a buffer, and only prints it at the end.) Two <code class="whole">close</code> calls are missing. Find the two places, and say for each of them who is waiting because of it.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">dup2</span>(ends[<span class="t-num">0</span>], STDIN_FILENO);
+</span><span class="ln" data-n="17">        <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="18">        <span class="t-fn">execlp</span>(<span class="t-str">&quot;tr&quot;</span>, <span class="t-str">&quot;tr&quot;</span>, <span class="t-str">&quot;a-z&quot;</span>, <span class="t-str">&quot;A-Z&quot;</span>, (<span class="t-key">char</span> *)NULL);
+</span><span class="ln" data-n="19">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;pipe\n&quot;</span>, <span class="t-num">5</span>) != <span class="t-num">5</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">tr</code> reads until the end. Who has a writing end after <code class="whole">fork</code>? There are two.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">dup2</span>(ends[<span class="t-num">0</span>], STDIN_FILENO);
+</span><span class="ln" data-n="17">        <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="18">        <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);                 <span class="t-com">/* 1: the child itself has one, too */</span>
+</span><span class="ln" data-n="19">        <span class="t-fn">execlp</span>(<span class="t-str">&quot;tr&quot;</span>, <span class="t-str">&quot;tr&quot;</span>, <span class="t-str">&quot;a-z&quot;</span>, <span class="t-str">&quot;A-Z&quot;</span>, (<span class="t-key">char</span> *)NULL);
+</span><span class="ln" data-n="20">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;pipe\n&quot;</span>, <span class="t-num">5</span>) != <span class="t-num">5</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);                     <span class="t-com">/* 2: nothing more will come */</span>
+</span><span class="ln" data-n="27">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>PIPE</samp></pre></figure></div></div></div>
+<p>In both cases, <code class="whole">tr</code> is waiting for the end of its input. Without the first <code class="whole">close</code>, <code class="whole">tr</code> itself holds a writing end open, without knowing it. Without the second one, the parent holds it, and in addition waits for <code class="whole">tr</code> with <code class="whole">waitpid</code>.</p>
+<p>Try it out: if you add only one of them, it still hangs.</p>
+</details><p>Save your program as <code>my-work/15-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Output into a file</span></h3><p>Write <code class="whole">ex4.c</code>. <code>./ex4 FILE PROGRAM ARGUMENTS...</code> starts the program, and its output goes into the file, as with <code class="whole">PROGRAM &gt; FILE</code>. Error messages of the program still go to the screen. Afterwards, <code class="whole">ex4</code> prints <code>exit status S, N bytes in FILE</code>, with the exit status of the program and the size of the file. If the file cannot be opened, <code class="whole">ex4: FILE: REASON</code> on stderr and 1, without starting the program. Wrong use: <code>Usage: ex4 FILE PROGRAM...</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>If you open the file already in the parent, you can deal with the error there. The child inherits the descriptor.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">fstat(fd, &amp;info)</code> from <a href="15-03-files-and-folders-on-linux.html">Files and folders on Linux</a> gives the size in <code class="whole">info.st_size</code>, as long as the parent still has the file open.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_into</span>(<span class="t-key">int</span> fd, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (<span class="t-fn">dup2</span>(fd, STDOUT_FILENO) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="19">            <span class="t-fn">_exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="22">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="23">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="24">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (argc &lt; <span class="t-num">3</span>) {
+</span><span class="ln" data-n="37">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 FILE PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">int</span> fd = <span class="t-fn">open</span>(argv[<span class="t-num">1</span>], O_WRONLY | O_CREAT | O_TRUNC, <span class="t-num">0666</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="45">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex4: %s: %s\n&quot;</span>, argv[<span class="t-num">1</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="46">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> result = <span class="t-fn">run_into</span>(fd, argv + <span class="t-num">2</span>);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (result == -<span class="t-num">1</span> || <span class="t-fn">fstat</span>(fd, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="52">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="53">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="56">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d, %lld bytes in %s\n&quot;</span>, result, (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 ex4.tmp echo four words are here</code><button type="button" class="copy" data-copy="./ex4 ex4.tmp echo four words are here">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 ex4.tmp echo four words are here)</span></figcaption><pre tabindex="0"><samp>exit status 0, 20 bytes in ex4.tmp</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 ex4.tmp no-such-program)</span></figcaption><pre tabindex="0"><samp>no-such-program: No such file or directory
+exit status 127, 0 bytes in ex4.tmp</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 no-folder/x echo hi; exit status 1)</span></figcaption><pre tabindex="0"><samp>ex4: no-folder/x: No such file or directory</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">As many programs as you like</span></h3><p>Write <code class="whole">ex5.c</code>. It connects any number of programs, separated by a colon: <code>./ex5 echo hello : tr a-z A-Z : rev</code> does the same as <code>echo hello | tr a-z A-Z | rev</code>. (<code class="whole">rev</code> reverses each line. With <code class="whole">|</code>, your shell would build the pipe itself.) At the end, <code class="whole">ex5</code> returns the exit status of the last program. If a program is missing (a colon at the beginning or at the end, or two in a row, or no arguments at all), <code>Usage: ex5 PROGRAM... : PROGRAM...</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Replace each <code class="whole">&quot;:&quot;</code> in <code class="whole">argv</code> by <code class="whole">NULL</code>. Then every part is a finished <code class="whole">argv</code> of its own.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In the loop, you need only one number from the previous turn: the reading end of the last pipe. The first program has none, and the last one creates no new pipe.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* In the child: number `target` leads to where fd leads. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">move_to</span>(<span class="t-key">int</span> fd, <span class="t-key">int</span> target)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (fd == target) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">dup2</span>(fd, target) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">_exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* Starts one part. in and out become its input and output.</span>
+</span><span class="ln" data-n="22"><span class="t-com">   spare is an end that only the child has to close, or -1. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> pid_t <span class="t-fn">start</span>(<span class="t-key">char</span> *argv[], <span class="t-key">int</span> in, <span class="t-key">int</span> out, <span class="t-key">int</span> spare)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (child != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> child;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (spare != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">close</span>(spare);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">move_to</span>(in, STDIN_FILENO);
+</span><span class="ln" data-n="34">    <span class="t-fn">move_to</span>(out, STDOUT_FILENO);
+</span><span class="ln" data-n="35">    <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="36">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="37">    <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-com">/* Every colon becomes NULL. false if a part is empty. */</span>
+</span><span class="ln" data-n="41"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">split</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">bool</span> empty = <span class="t-key">true</span>;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;:&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">            empty = <span class="t-key">false</span>;
+</span><span class="ln" data-n="48">        } <span class="t-key">else</span> <span class="t-key">if</span> (empty) {
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="50">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="51">            argv[i] = NULL;
+</span><span class="ln" data-n="52">            empty = <span class="t-key">true</span>;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> !empty;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">int</span> in = STDIN_FILENO;
+</span><span class="ln" data-n="61">    pid_t last = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">if</span> (!<span class="t-fn">split</span>(argc, argv)) {
+</span><span class="ln" data-n="64">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 PROGRAM... : PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="65">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="68">        <span class="t-key">char</span> **part = &amp;argv[i];
+</span><span class="ln" data-n="69">        <span class="t-key">int</span> ends[<span class="t-num">2</span>] = {-<span class="t-num">1</span>, STDOUT_FILENO};      <span class="t-com">/* for the last part */</span>
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">        <span class="t-key">while</span> (argv[i] != NULL) {               <span class="t-com">/* argv[argc] is NULL, too */</span>
+</span><span class="ln" data-n="72">            i++;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (i &lt; argc &amp;&amp; <span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="75">            <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="76">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">        last = <span class="t-fn">start</span>(part, in, ends[<span class="t-num">1</span>], ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (last == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="80">            <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="81">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        <span class="t-key">if</span> (in != STDIN_FILENO) {
+</span><span class="ln" data-n="84">            <span class="t-fn">close</span>(in);
+</span><span class="ln" data-n="85">        }
+</span><span class="ln" data-n="86">        <span class="t-key">if</span> (ends[<span class="t-num">1</span>] != STDOUT_FILENO) {
+</span><span class="ln" data-n="87">            <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="88">        }
+</span><span class="ln" data-n="89">        in = ends[<span class="t-num">0</span>];
+</span><span class="ln" data-n="90">    }
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="93">    <span class="t-key">int</span> result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="94">    pid_t ended = <span class="t-num">0</span>;
+</span><span class="ln" data-n="95"> 
+</span><span class="ln" data-n="96">    <span class="t-key">while</span> ((ended = <span class="t-fn">wait</span>(&amp;status)) != -<span class="t-num">1</span> || errno == EINTR) {
+</span><span class="ln" data-n="97">        <span class="t-key">if</span> (ended == last) {
+</span><span class="ln" data-n="98">            result = <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="99">        }
+</span><span class="ln" data-n="100">    }
+</span><span class="ln" data-n="101">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="102">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 echo hello : tr a-z A-Z : rev</code><button type="button" class="copy" data-copy="./ex5 echo hello : tr a-z A-Z : rev">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 echo hello : tr a-z A-Z : rev)</span></figcaption><pre tabindex="0"><samp>OLLEH</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 echo alone)</span></figcaption><pre tabindex="0"><samp>alone</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 echo x : sh -c &#x27;cat; exit 3&#x27;; exit status 3)</span></figcaption><pre tabindex="0"><samp>x</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 echo x :; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 PROGRAM... : PROGRAM...</samp></pre></figure></div></div></div>
+<p>In each turn, the parent keeps only one end open: the reading end for the next program. Everything else is closed immediately. If one forgets it, the later children inherit the writing ends of the earlier pipes, and somebody waits for ever.</p>
+<p>With this, you can complete the shell from the last chapter: <code class="whole">&gt;</code> with <code class="whole">dup2</code>, and <code class="whole">|</code> with this loop.</p>
+</details><p>Save your program as <code>my-work/15-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which end is <code class="whole">ends[1]</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the one for writing</span><span class="fb" hidden>Yes, like standard output, which also has the number 1.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the one for reading</span><span class="fb" hidden>This is <code class="whole">ends[0]</code>, like standard input.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It depends on who calls <code class="whole">fork</code></span><span class="fb" hidden>The two ends have fixed roles.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Out of 0 comes something, into 1 goes something.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">read</code> from a pipe never returns, although the writer has ended. What is the most likely reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The pipe is full</span><span class="fb" hidden>Then the writer would wait, and not the reader.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The writer has not sent a 0 at the end</span><span class="fb" hidden>A pipe does not know any end mark.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Somebody still has a writing end open, often the reader itself</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only when the last writing end is closed does <code class="whole">read</code> return 0.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">dup2(fd, 1)</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It copies the content of the file to the screen</span><span class="fb" hidden>No byte is moved.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>From now on, number 1 leads to where <code class="whole">fd</code> leads</span><span class="fb" hidden>Yes. Whoever writes to 1 afterwards writes there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It exchanges the two numbers</span><span class="fb" hidden><code class="whole">fd</code> stays as it was.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Two numbers for one opening. The old 1 is closed first.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where must the redirection for another program take place?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>in the parent, before <code class="whole">fork</code></span><span class="fb" hidden>Then the output of the parent would be redirected, too.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>in the new program</span><span class="fb" hidden>It knows nothing about it, and that is the point.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>in the child, between <code class="whole">fork</code> and <code class="whole">exec</code></span><span class="fb" hidden>Yes. There, your own code is still running, but already in the new process.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">exec</code> keeps the table of open files.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program writes 1 MB into a pipe, and its parent first calls <code class="whole">waitpid</code> and then reads. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It works, but slowly</span><span class="fb" hidden>It does not work at all.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Both wait for each other for ever</span><span class="fb" hidden>Yes. The pipe is full after 64 KiB.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The kernel throws away what does not fit</span><span class="fb" hidden>A pipe never loses anything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First read until the end, then wait.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">pipe(ends)</code> creates a pipe: <code class="whole">ends[0]</code> for reading, <code class="whole">ends[1]</code> for writing. After <code class="whole">fork</code>, both processes have both ends.</li>
+<li>Each process closes the ends that it does not need. <code class="whole">read</code> returns 0 only when <em>all</em> writing ends are closed.</li>
+<li><code class="whole">dup2(fd, 1)</code> turns descriptor 1 into another way out. Between <code class="whole">fork</code> and <code class="whole">exec</code>, this redirects any program.</li>
+<li>A full pipe makes the writer wait. So first read, then <code class="whole">waitpid</code>.</li>
+<li>Without any reader, the writer gets <code class="whole">SIGPIPE</code>, or the error <code class="whole">EPIPE</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>child sends to parent</td>
+  <td><code class="whole">pipe</code>, <code class="whole">fork</code>, child closes <code class="whole">[0]</code>, parent closes <code class="whole">[1]</code></td>
+</tr>
+<tr>
+  <td><code class="whole">program &gt; file</code></td>
+  <td>in the child: <code class="whole">open</code>, <code class="whole">dup2(fd, 1)</code>, <code class="whole">close(fd)</code>, <code class="whole">execvp</code></td>
+</tr>
+<tr>
+  <td><code class="whole">a | b</code></td>
+  <td>one pipe, two children, the parent closes both ends, then waits twice</td>
+</tr>
+<tr>
+  <td>only read the output of a program</td>
+  <td><code class="whole">popen</code> and <code class="whole">pclose</code></td>
+</tr>
+<tr>
+  <td>both directions</td>
+  <td>two pipes, or <code class="whole">socketpair</code></td>
+</tr>
+<tr>
+  <td>connect strangers</td>
+  <td><code class="whole">mkfifo</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In this chapter, a signal has ended a program: <code class="whole">SIGPIPE</code>. There is another one that tells a parent when a child has ended. In <a href="13-09-signals.html">Signals</a>, you learned the few things that standard C permits. On Linux, one can do much more, and also make many more mistakes: <span class="soon" title="This chapter is not written yet">Handling signals properly</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-05-pipes"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-04-processes.html"><small>Previous</small>Processes</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

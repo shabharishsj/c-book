@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-05 (Pipes)**.
+**Write 15-06 (Handling signals properly)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-05, McIlroy and "one feverish night" (read): en.wikipedia.org/wiki/Pipeline_(Unix), and Ritchie's paper as in 15-04 (year 1972 there, 1973 in Wikipedia, so "around 1972").
 - 15-04, chdir and fork, 27 lines of assembly: Dennis Ritchie, "The Evolution of the Unix Time-sharing System" (read): nokia.com/bell-labs/about/dennis-m-ritchie/hist.html. Redis and fork: general knowledge.
 - 15-03, the riddle, the story of the full disk and all facts: general knowledge and tried out. (No single source.)
 - 15-02, the story of the visitor from MIT, Richard Gabriel, "The Rise of Worse is Better", about 1990 (read): dreamsongs.com/RiseOfWorseIsBetter.html. Netstrings, D. J. Bernstein, 1997: general knowledge. fread and EINTR: tried out with glibc and strace -e inject.
@@ -537,6 +538,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | reading from a pipe | the letter box | letters have borders, bytes have none | 15-02 |
 | file, inode and name | coat and tickets in a theatre | an open file stays without any ticket | 15-03 |
 | fork | the photocopied notebook | open files are shared, pages are only copied when written | 15-04 |
+| pipe | the speaking tube on a ship | a pipe stores, and each byte is heard only once | 15-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -717,6 +719,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-02 | partial read and write, `EINTR`, `read_all`, `write_all` (io.h, io.c), stream without borders, length first, `alarm`, first look at `sigaction`, [Deeper] `strace -e inject`, `/dev/full`, [Expert] `EAGAIN`, `O_NONBLOCK`, `PIPE_BUF`, `writev` |
 | 15-03 | owner, group, permissions, `chmod`, umask, `mode_t`, `stat`, `fstat`, `lstat`, `S_ISDIR`, inode, hard link, symbolic link, `opendir`, `readdir`, `mkdir`, `rmdir`, `rename`, `O_EXCL`, TOCTOU, `mkstemp`, [Expert] setuid, sticky bit, `openat`, `fsync` for folders |
 | 15-04 | process, PID, parent, child, `fork`, `wait`, `waitpid`, `WIFEXITED`, `execvp`, `_exit`, 127 and 128 + signal, zombie, orphan, `WNOHANG`, `system`, `chdir`, fork bomb, [Deeper] copy on write, [Expert] `posix_spawn`, `O_CLOEXEC`, `clone`, namespaces |
+| 15-05 | `pipe`, writing and reading end, `dup2`, `execlp`, redirection, `SIGPIPE`, `EPIPE`, `popen`, `PIPESTATUS`, [Deeper] FIFO, `fcntl`, [Expert] `pipe2`, `splice`, `socketpair`, `pipefail` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -894,6 +897,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-02 | count what is done and ask for the rest; EINTR means again | one write arrives as one read | true story: the visitor from MIT |
 | 15-03 | deleting changes the folder; a name is not the file; path = folder + name | a file without permissions cannot be deleted | riddle: the protected file that can be deleted |
 | 15-04 | fork returns twice; exec does not return; collect every child | the child can change the variables of the parent | true story: chdir stopped working |
+| 15-05 | read ends only when all writing ends are closed; dup2 between fork and exec | the end comes when the writer has ended | trap: the program that never finishes |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1144,7 +1148,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 15-02-when-reads-come-up-short | When reads come up short | reviewed
 - 15-03-files-and-folders-on-linux | Files and folders on Linux | reviewed
 - 15-04-processes | Processes | reviewed
-- 15-05-pipes | Pipes | todo
+- 15-05-pipes | Pipes | reviewed
 - 15-06-handling-signals-properly | Handling signals properly | todo
 - 15-07-pthreads | pthreads | todo
 - 15-08-mapping-and-sharing-memory | Mapping and sharing memory | todo
