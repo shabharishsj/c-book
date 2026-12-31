@@ -737,9 +737,9 @@ Before finishing a chapter, check its text against its lines here and update the
 16-09 | reviewed | VMA vs LMA
 16-09 | reviewed | KEEP
 16-09 | reviewed | linker symbols used from C
-16-10 | todo | GCC attributes (section, weak, alias, used, packed, aligned, noinline, interrupt)
-16-10 | todo | unaligned access
-16-10 | todo | running code from RAM
+16-10 | reviewed | GCC attributes (section, weak, alias, used, packed, aligned, noinline, interrupt)
+16-10 | reviewed | unaligned access
+16-10 | reviewed | running code from RAM
 16-11 | todo | newlib and newlib-nano
 16-11 | todo | syscall stubs
 16-11 | todo | printf without an OS

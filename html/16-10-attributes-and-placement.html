@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 300">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attributes and placement - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-10" data-slug="16-10-attributes-and-placement">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Attributes and placement</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 16-10</p>
+<h1>Attributes and placement</h1><span class="huge" aria-hidden="true">16</span></div>
+<p>A device receives measurements over a serial line. Each one arrives as a row of 9 bytes, a so-called <strong>frame</strong>: first the byte <code class="whole">0x7E</code>, which marks the beginning, then the time, then the measured value, 4 bytes each. Somebody writes this function to store the last measurement:</p>
+
+<figure class="code"><figcaption><span class="file">receive.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> reading {
+</span><span class="ln" data-n="4">    uint32_t time;
+</span><span class="ln" data-n="5">    uint32_t value;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* 0x7E, then the time 1000, then the value 2000 */</span>
+</span><span class="ln" data-n="9"><span class="t-key">_Alignas</span>(<span class="t-num">4</span>) <span class="t-key">static</span> uint8_t frame[] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xD0</span>, <span class="t-num">0x07</span>, <span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> reading last;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-fn">__attribute__</span>((noinline))
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    last = *(<span class="t-key">const</span> <span class="t-key">struct</span> reading *)(bytes + <span class="t-num">1</span>);        <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">store</span>(frame);
+</span><span class="ln" data-n="21">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;time&quot;</span>, last.time);
+</span><span class="ln" data-n="22">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;value&quot;</span>, last.value);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+<p>The finished device is built with <code class="whole">-Os</code>, for small code. It works. Weeks later, the same person looks for a completely different mistake. The debugger is easier to use without optimisation, so this time, the same files are built with <code class="whole">-O0</code>. (Here, a fixed array takes the place of the serial line.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -T placement.ld startup.c say.c receive.c -o small.elf</kbd>
+<kbd>$ board -kernel small.elf</kbd>
+time 1000
+value 2000
+<kbd>$ build -O0 -T placement.ld startup.c say.c receive.c -o debug.elf</kbd>
+<kbd>$ board -kernel debug.elf</kbd>
+fault, reason 0x01000000</samp></pre></figure>
+<p>(<code class="whole">build</code> and <code class="whole">board</code> are the same abbreviations as in the last two chapters. This time, <code class="whole">build</code> also contains <code class="whole">-Wall -Wextra</code>, but no <code class="whole">-O</code>, so you see it in each line. If <code class="whole">-mcpu</code> appears a second time behind it, the last one counts. The word <code class="whole">__attribute__</code> above <code class="whole">store</code> is explained in a moment. Here, it only keeps <code class="whole">store</code> a function of its own, so that we can find it in the machine code later.)</p>
+<p>Not one character of the C code has changed, and there was no warning. And yet, one of the two programs crashes. The mistake was there from the beginning. The version with <code class="whole">-Os</code> only had luck.</p>
+<p>The reason has to do with the place at which <code class="whole">time</code> lies. This chapter is about such places: where data may lie, where code may lie, and how you tell the compiler. The tool for it is the strange word with the double brackets.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read and write the eight attributes that appear in nearly every firmware</li>
+<li>Explain why reading a number at an odd address can crash, and do it safely</li>
+<li>Protect code and data from being thrown away</li>
+<li>Let a function run from the RAM, and say when this is necessary</li>
+<li>Say which attributes an interrupt function needs on your chip</li>
+</ul>
+</section>
+
+<h2 id="notes-for-the-compiler">Notes for the compiler</h2>
+<p>An <strong>attribute</strong> is a note for the compiler (or, passed on by it, for the linker). It stands beside a function, a variable or a structure, and says something about it that C has no words for:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(<span class="t-key">const</span> uint8_t *bytes);
+</span><span class="ln" data-n="2"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.ramfunc&quot;</span>), noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">erase_all</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) frame { ... };
+</span></code></pre></figure>
+<p>The double brackets belong to it. Several attributes are separated by commas. For functions and variables, write them at the very beginning. For a structure, write them between <code class="whole">struct</code> and its name.</p>
+<p>Attributes are not part of C17. They are an extension of GCC, and Clang understands most of them. (C23 has a form of its own with square brackets, <code class="whole">[[gnu::noinline]]</code>. You know it from <a href="13-20-c23-attributes-and-preprocessor.html">C23 attributes and preprocessor</a>.)</p>
+<p>These eight are the ones you will meet all the time. You have already met most of them one by one. Here they are together:</p>
+<table>
+<thead>
+<tr>
+  <th>Attribute</th>
+  <th>What the note says</th>
+  <th>Typical use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">section(&quot;name&quot;)</code></td>
+  <td>put it into this section</td>
+  <td>vector table, code in the RAM</td>
+</tr>
+<tr>
+  <td><code class="whole">used</code></td>
+  <td>keep it, even if it looks unused</td>
+  <td>vector table, version text</td>
+</tr>
+<tr>
+  <td><code class="whole">weak</code></td>
+  <td>another function with this name may replace it</td>
+  <td>default functions</td>
+</tr>
+<tr>
+  <td><code class="whole">alias(&quot;other&quot;)</code></td>
+  <td>only a second name for <code class="whole">other</code></td>
+  <td>the empty places in the vector table</td>
+</tr>
+<tr>
+  <td><code class="whole">noinline</code></td>
+  <td>never copy its body into the caller</td>
+  <td>code in the RAM, measuring</td>
+</tr>
+<tr>
+  <td><code class="whole">packed</code></td>
+  <td>no padding, may lie anywhere</td>
+  <td>frames, file formats</td>
+</tr>
+<tr>
+  <td><code class="whole">aligned(n)</code></td>
+  <td>the address must be divisible by <code class="whole">n</code></td>
+  <td>DMA buffers, vector table in the RAM</td>
+</tr>
+<tr>
+  <td><code class="whole">interrupt</code></td>
+  <td>the hardware calls this function</td>
+  <td>interrupts on some cores</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Stickers on the boxes</span></p><p>In <a href="16-07-cross-compiling.html">Cross compiling</a>, the finished program was a removal van with labelled boxes. Attributes are the stickers that you put on single things before the removal firm comes. &quot;Do not throw away.&quot; &quot;Into the cellar, not into the living room.&quot; &quot;This side up.&quot; The firm would treat the thing differently without the sticker, and nobody could blame it, because it cannot know what you know.</p>
+<p><strong>Where this breaks down:</strong> a human reads a misspelled sticker and still understands it. The compiler does not. And it does not check whether a sticker is <em>true</em>, either. Some of them, such as a wrong <code class="whole">section</code>, can break a program that was right without them.</p>
+</section>
+
+<h3 id="a-note-that-nobody-can-read">A note that nobody can read</h3>
+<p>What happens with a typing mistake? It depends on where it is:</p>
+
+<figure class="code"><figcaption><span class="file">typo.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">__attribute__</span>((noinlin)) <span class="t-key">int</span> <span class="t-fn">first</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.ramfunk&quot;</span>))) <span class="t-key">int</span> <span class="t-fn">second</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -c typo.c 2&gt;&amp;1 | grep warning</kbd>
+typo.c:2:1: warning: &#x27;noinlin&#x27; attribute directive ignored [-Wattributes]
+<kbd>$ arm-none-eabi-objdump -h typo.o | grep -o &#x27;\.ram[a-z]*&#x27;</kbd>
+.ramfunk</samp></pre></figure>
+<p>The first function has a wrong attribute name. There is one warning, and then the compiler goes on without it. The second one has a wrong <em>section</em> name, <code class="whole">.ramfunk</code> instead of <code class="whole">.ramfunc</code>. There is no warning at all, because you may invent any names you like. The function is now in a section that no line of the linker script mentions. The linker puts it anywhere (an orphan). So a function that you wanted in the RAM is perhaps in the flash, and nobody tells you.</p>
+<p>So do not type section names again and again. Give the note a name once, in a header:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> RAM_CODE <span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.ramfunc&quot;</span>), noinline))
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">RAM_CODE <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">erase_all</span>(<span class="t-key">void</span>);
+</span></code></pre></figure>
+<p>If you now write <code class="whole">RAM_COED</code>, there is an error.</p>
+
+<h2 id="why-the-reading-crashed">Why the reading crashed</h2>
+<p>Back to the crash. The message was <code class="whole">fault, reason 0x01000000</code>. It comes from the function <code class="whole">fault</code> in our helper file <code class="whole">say.c</code>, which stands in the vector table. The core calls it when something goes wrong. It reads the register at <code class="whole">0xE000ED28</code>, in which the core notes the reason, and prints it. Here, only bit 24 is set. In the manual of the Cortex-M3, this bit is called <code class="whole">UNALIGNED</code>.</p>
+<p>You know the rule from <a href="07-07-alignment.html">Alignment</a>: a <code class="whole">uint32_t</code> belongs at an address divisible by 4. The buffer <code class="whole">frame</code> begins at such an address. But the first byte is <code class="whole">0x7E</code>. So the time begins one byte later:</p>
+
+<figure class="diagram layers" role="img" aria-label="Groups of four bytes. Bytes 0 to 3: 7E, then the first three bytes of the time. Bytes 4 to 7: the last byte of the time, then three bytes of the value. Byte 8: the last byte of the value."><div aria-hidden="true"><div class="grid cells" style="--cols:4"><div class="layer"><b><strong>Bytes 0 to 3</strong></b><span><code class="whole">7E</code></span><span>time</span><span>time</span><span>time</span></div><div class="layer"><b><strong>Bytes 4 to 7</strong></b><span>time</span><span>value</span><span>value</span><span>value</span></div><div class="layer"><b><strong>Byte 8</strong></b><span>value</span><span><ul>
+<li></li>
+</ul></span><span><ul>
+<li></li>
+</ul></span><span><ul>
+<li></li>
+</ul></span></div></div></div></figure>
+<p>Both numbers lie across a border between two groups of four. If an instruction reads or writes a number at an address that does not suit its size, this is called an <strong>unaligned access</strong>. For C, it is undefined behaviour, no matter which chip you have. But why did one version work?</p>
+<p>Look at the instructions that the compiler has chosen for reading the frame:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn small.elf | grep -A6 &#x27;&lt;store.*&gt;:&#x27; | grep &#x27;ldr\.w&#x27;</kbd>
+ 188:	ldr.w	r0, [r2, #1]
+ 18c:	ldr.w	r1, [r2, #5]
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn debug.elf | grep -A8 &#x27;&lt;store.*&gt;:&#x27; | grep &#x27;ldmia&#x27;</kbd>
+ 262:	ldmia.w	r2, {r0, r1}</samp></pre></figure>
+<ul>
+<li>With <code class="whole">-Os</code>, there are two single <code class="whole">ldr</code> instructions. Each of them reads one number.</li>
+<li>With <code class="whole">-O0</code>, there is one <code class="whole">ldmia</code>. This is a form of <code class="whole">ldm</code> (<em>load multiple</em>): it reads several numbers that lie one behind the other, here two, into several registers.</li>
+</ul>
+<p>(The <code class="whole">.w</code> only says that the instruction is 4 bytes long, and not 2.)</p>
+<p>A Cortex-M3 treats these two differently. Here they are, with their relatives. The <code class="whole">b</code> stands for <em>byte</em>, the <code class="whole">h</code> for <em>half</em> a word, and the <code class="whole">d</code> for <em>double</em>:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>Reads</th>
+  <th>At an unaligned address</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">ldrb</code></td>
+  <td>1 byte</td>
+  <td>there is no unaligned address for 1 byte</td>
+</tr>
+<tr>
+  <td><code class="whole">ldrh</code>, <code class="whole">ldr</code></td>
+  <td>2 or 4 bytes</td>
+  <td>works, but takes longer</td>
+</tr>
+<tr>
+  <td><code class="whole">ldrd</code>, <code class="whole">ldm</code></td>
+  <td>two or more numbers of 4 bytes</td>
+  <td>always a fault, if the address is not divisible by 4</td>
+</tr>
+</tbody>
+</table>
+<p>So the program works as long as the compiler happens to choose <code class="whole">ldr</code>. It chooses anew at every change: another option, another version of GCC, one more member in the structure. The cast <code class="whole">(const struct reading *)</code> was a promise from you: &quot;at this address, there is a properly aligned structure&quot;. The compiler believed it.</p>
+<p>On other chips, it is stricter:</p>
+<ul>
+<li>The smaller <strong>Cortex-M0</strong> and <strong>M0+</strong> cannot do <em>any</em> unaligned access. There, already the plain <code class="whole">ldr</code> leads to a fault.</li>
+<li>In the area of the <strong>peripheral registers</strong>, unaligned accesses are not allowed on the M3 either.</li>
+</ul>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The kernel that repairs your mistake</span></p><p>Many older Arm processors could not do unaligned accesses either, and programs that had been written on a PC were full of them. The Linux kernel for Arm therefore got a part that catches such a fault. It looks at which instruction has failed, collects the bytes one by one, and lets the program go on as if nothing had happened. Through the file <code class="whole">/proc/cpu/alignment</code>, one can choose: repair silently, print a warning, or end the program.</p>
+<p>And the same page of the kernel documentation that describes this calls it a bad idea to rely on it. Each repair is very slow, because the kernel has to step in for a single number. On a chip without an operating system, there is nobody who repairs anything.</p>
+</section>
+
+<h2 id="three-safe-ways">Three safe ways</h2>
+<p><strong>1. Put the number together from its bytes.</strong> This is the best way for everything that comes from outside. Single bytes may lie anywhere. And the order of the bytes is written down in your code: the first one is the smallest. So the result is the same on every processor:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> bytes[<span class="t-num">0</span>] | (uint32_t)bytes[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | (uint32_t)bytes[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="4">           | (uint32_t)bytes[<span class="t-num">3</span>] &lt;&lt; <span class="t-num">24</span>;
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p><strong>2. Copy the bytes with <code class="whole">memcpy</code></strong> into a real variable. You know this from <a href="07-07-alignment.html">Alignment</a>. The byte order remains that of the processor.</p>
+<p><strong>3. Copy the whole frame with <code class="whole">memcpy</code> into a <code class="whole">packed</code> structure.</strong> With this attribute, the structure has no padding, so its members lie exactly as in the frame. <em>And</em> they count as &quot;may lie anywhere&quot;, so the compiler only uses instructions that can cope with it. You will do this in exercise 3. (Do not cast the pointer to such a structure instead. The alignment would be right then, but the rule of <a href="13-04-strict-aliasing.html">Strict aliasing</a> would still be broken.)</p>
+<p>With the first way, our function is repaired. Both versions work now, and not by luck:</p>
+
+<figure class="code"><figcaption><span class="file">repaired.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> reading {
+</span><span class="ln" data-n="4">    uint32_t time;
+</span><span class="ln" data-n="5">    uint32_t value;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">_Alignas</span>(<span class="t-num">4</span>) <span class="t-key">static</span> uint8_t frame[] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xD0</span>, <span class="t-num">0x07</span>, <span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> reading last;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> bytes[<span class="t-num">0</span>] | (uint32_t)bytes[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | (uint32_t)bytes[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="14">           | (uint32_t)bytes[<span class="t-num">3</span>] &lt;&lt; <span class="t-num">24</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    last.time = <span class="t-fn">read_u32</span>(bytes + <span class="t-num">1</span>);
+</span><span class="ln" data-n="20">    last.value = <span class="t-fn">read_u32</span>(bytes + <span class="t-num">5</span>);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">store</span>(frame);
+</span><span class="ln" data-n="26">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;time&quot;</span>, last.time);
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;value&quot;</span>, last.value);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -T placement.ld startup.c say.c repaired.c -o small.elf</kbd>
+<kbd>$ board -kernel small.elf</kbd>
+time 1000
+value 2000
+<kbd>$ build -O0 -T placement.ld startup.c say.c repaired.c -o debug.elf</kbd>
+<kbd>$ board -kernel debug.elf</kbd>
+time 1000
+value 2000</samp></pre></figure>
+<p>Is the first way not terribly slow, with four reads and three shifts? Let us look at what the compiler makes of it, once for a Cortex-M3 and once for a Cortex-M0:</p>
+
+<figure class="code"><figcaption><span class="file">safe.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) frame {
+</span><span class="ln" data-n="4">    uint8_t start;
+</span><span class="ln" data-n="5">    uint32_t time;
+</span><span class="ln" data-n="6">    uint32_t value;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> bytes[<span class="t-num">0</span>] | (uint32_t)bytes[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | (uint32_t)bytes[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="12">           | (uint32_t)bytes[<span class="t-num">3</span>] &lt;&lt; <span class="t-num">24</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">uint32_t <span class="t-fn">get_time</span>(<span class="t-key">const</span> <span class="t-key">struct</span> frame *f)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> f-&gt;time;
+</span><span class="ln" data-n="18">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -c safe.c -o m3.o</kbd>
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn m3.o | tail -n +7</kbd>
+00000000 &lt;read_u32&gt;:
+   0:	ldr	r0, [r0, #0]
+   2:	bx	lr
+
+00000004 &lt;get_time&gt;:
+   4:	ldr.w	r0, [r0, #1]
+   8:	bx	lr
+<kbd>$ build -mcpu=cortex-m0 -Os -c safe.c -o m0.o</kbd>
+<kbd>$ arm-none-eabi-objdump -d m0.o | grep -c ldrb</kbd>
+8</samp></pre></figure>
+<p>On the Cortex-M3, <em>one</em> <code class="whole">ldr</code> remains of the whole expression with shifts. GCC has recognised what you want, and knows that a single <code class="whole">ldr</code> may be unaligned here. For the Cortex-M0, it reads single bytes with <code class="whole">ldrb</code>, 4 in each of the two functions, because nothing else works there. The same C code is right on both, and as fast as possible on each.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The address of a packed member</span></p><p><code class="whole">packed</code> protects only as long as the compiler can see it:</p>
+
+<figure class="code"><figcaption><span class="file">lost.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) frame {
+</span><span class="ln" data-n="4">    uint8_t start;
+</span><span class="ln" data-n="5">    uint32_t time;
+</span><span class="ln" data-n="6">    uint32_t value;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">uint32_t *<span class="t-fn">time_of</span>(<span class="t-key">struct</span> frame *f)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> &amp;f-&gt;time;                    <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -c lost.c 2&gt;&amp;1 | grep -o &#x27;warning:.*&#x27;</kbd>
+warning: taking address of packed member of &#x27;struct frame&#x27; may result in an unaligned pointer value [-Waddress-of-packed-member]</samp></pre></figure>
+<p><strong>What you see:</strong> this warning, and perhaps, much later, a crash in a completely different file.</p>
+<p><strong>Why:</strong> the result is an ordinary <code class="whole">uint32_t *</code>. Whoever gets it does not know anything about <code class="whole">packed</code>, and may read it with any instruction.</p>
+<p><strong>How to avoid it:</strong> pass on the <em>value</em> (<code class="whole">f-&gt;time</code>), or a pointer to the whole structure. And let GCC tell you about suspicious casts, too: <code class="whole">-Wall -Wextra</code> said nothing about our <code class="whole">receive.c</code>, but <code class="whole">-Wcast-align=strict</code> does:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -Wcast-align=strict -c receive.c 2&gt;&amp;1 | grep -o &#x27;warning:.*&#x27;</kbd>
+warning: cast increases required alignment of target type [-Wcast-align]</samp></pre></figure></section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>On your Cortex-M3, a program reads a <code class="whole">uint32_t</code> at the address 0x20000003, and the result is right. What does this prove?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The code is right, at least for this chip</span><span class="fb" hidden>The compiler may choose <code class="whole">ldrd</code> or <code class="whole">ldm</code> at the next change, and these always fail.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Nothing. The compiler has chosen an instruction that can cope with it</span><span class="fb" hidden>Yes. This time. You have no influence on it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The buffer was aligned</span><span class="fb" hidden>0x20000003 is not divisible by 4.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Undefined behaviour can look right for years. Only the type (<code class="whole">packed</code>, or single bytes) makes sure that the compiler knows about the address.</p></details></fieldset>
+
+<h2 id="the-opposite-aligned">The opposite: aligned</h2>
+<p><code class="whole">packed</code> lowers the demand. <code class="whole">aligned(n)</code> raises it: the address must be divisible by <code class="whole">n</code>, a power of two. Standard C has had a word of its own for this since C11, <code class="whole">_Alignas</code>, and you should prefer it where it fits:</p>
+
+<figure class="code"><figcaption><span class="file">buffers.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">char</span> small;
+</span><span class="ln" data-n="4"><span class="t-key">_Alignas</span>(<span class="t-num">32</span>) uint8_t receive_buffer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="5"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">32</span>))) uint8_t send_buffer[<span class="t-num">100</span>];
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -c buffers.c</kbd>
+<kbd>$ arm-none-eabi-nm -n buffers.o</kbd>
+00000000 B send_buffer
+00000080 B receive_buffer
+000000e4 B small</samp></pre></figure>
+<p>The compiler may choose the order, and it has turned it round here. <code class="whole">send_buffer</code> begins at 0 and <code class="whole">receive_buffer</code> at <code class="whole">0x80</code>, which is 128. Both are divisible by 32. <code class="whole">send_buffer</code> has only 100 bytes, so the 28 bytes behind it stay unused. <code class="whole">small</code> may lie anywhere, and follows directly behind <code class="whole">receive_buffer</code>. (These are the places within the object file. The linker also puts the buffers only at addresses divisible by 32.)</p>
+<p>You need this if the <em>hardware</em> reads the memory, and not only your code:</p>
+<ul>
+<li><strong>Vector table in the RAM:</strong> the address in <code class="whole">VTOR</code> must be divisible by at least 128, as you saw in <a href="16-08-startup-code.html">Startup code</a>.</li>
+<li><strong>DMA buffers:</strong> DMA is a peripheral that copies data without the core. Some of them want addresses divisible by 4, 16 or 32. The manual says which. It has its chapter in Part 17.</li>
+</ul>
+<p>There is one thing that only the attribute can do: it may stand at a whole type, <code>struct __attribute__((aligned(8))) message { ... };</code>. Then every variable of this type is aligned in this way.</p>
+
+<h2 id="do-not-throw-this-away">Do not throw this away</h2>
+<p>Two tools remove things that look unused, one after the other. You need to stop each of them separately:</p>
+<table>
+<thead>
+<tr>
+  <th>Who</th>
+  <th>When</th>
+  <th>What stops it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the compiler</td>
+  <td>a <code class="whole">static</code> thing that nobody in this file uses</td>
+  <td><code class="whole">used</code></td>
+</tr>
+<tr>
+  <td>the linker, with <code class="whole">--gc-sections</code></td>
+  <td>a section that nobody refers to</td>
+  <td><code class="whole">KEEP</code> in the script</td>
+</tr>
+</tbody>
+</table>
+<p>An example that many devices have: a version text in the flash. No code reads it. But if somebody sends in a broken device, you can read out its flash, and look for the text.</p>
+
+<figure class="code"><figcaption><span class="file">version.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">__attribute__</span>((used)) <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> version[] = <span class="t-str">&quot;firmware 1.4.2&quot;</span>;
+</span></code></pre></figure>
+<p>We compile it twice, the second time without the attribute (<code class="whole">sed</code> removes it):</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -c version.c</kbd>
+<kbd>$ strings version.o | grep firmware</kbd>
+firmware 1.4.2
+<kbd>$ sed &#x27;s/__attribute__((used)) //&#x27; version.c &gt; without.c</kbd>
+<kbd>$ build -Os -c without.c 2&gt;&amp;1 | grep -o &#x27;warning:.*&#x27;</kbd>
+warning: &#x27;version&#x27; defined but not used [-Wunused-const-variable=]
+<kbd>$ strings without.o | grep -c firmware</kbd>
+0</samp></pre></figure>
+<p>Without <code class="whole">used</code>, the text has not even reached the object file. No <code class="whole">KEEP</code> in the linker script could bring it back. The other way round, <code class="whole">used</code> does not help against <code class="whole">--gc-sections</code>. So if you build with this option, the text needs a section of its own, and a line in the script that keeps it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.version&quot;</span>), used)) <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> version[] = <span class="t-str">&quot;firmware 1.4.2&quot;</span>;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-fn">KEEP</span>(*(.version))                       <span class="t-com">/* in the linker script, inside .text */</span>
+</span></code></pre></figure>
+<p>The vector table has both for the same reason.</p>
+<p>The third note of this kind is <code class="whole">noinline</code>. At higher optimisation levels, the compiler likes to copy the body of a small function directly into its caller. Then the function as such no longer exists. Mostly, this is good. It is bad if the <em>place</em> of the function matters. You will see such a case below, with code in the RAM, and it ends badly.</p>
+
+<h2 id="weak-and-where-it-fails">Weak, and where it fails</h2>
+<p>In the startup file, <code class="whole">weak</code> and <code class="whole">alias</code> filled the empty places of the vector table. <code class="whole">weak</code> is useful in your own code, too: a module brings a default, and each project may replace it. Here, a module tests a sensor. If the sensor is broken, it calls <code class="whole">on_error</code>. By default, nothing happens then. Our project controls a heating, and it must be switched off in this case. (The test is left out here. The module always reports an error.)</p>
+
+<figure class="code"><figcaption><span class="file">module.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* A project may write its own on_error. */</span>
+</span><span class="ln" data-n="4"><span class="t-fn">__attribute__</span>((weak)) <span class="t-key">void</span> <span class="t-fn">on_error</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">say</span>(<span class="t-str">&quot;default: nothing happens\n&quot;</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">test_sensor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">on_error</span>();
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">project.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">on_error</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">say</span>(<span class="t-str">&quot;project: heating off\n&quot;</span>);
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">weak-main.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">test_sensor</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">test_sensor</span>();
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p>This works well, as the first program shows. But then the project grows, and somebody packs <code class="whole">project.o</code> into a library, for the second program:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -T placement.ld startup.o say.o weak-main.o module.o project.o -o one.elf</kbd>
+<kbd>$ board -kernel one.elf</kbd>
+project: heating off
+<kbd>$ arm-none-eabi-ar rcs libproject.a project.o</kbd>
+<kbd>$ build -T placement.ld startup.o say.o weak-main.o module.o libproject.a -o two.elf</kbd>
+<kbd>$ board -kernel two.elf</kbd>
+default: nothing happens</samp></pre></figure>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The replacement in the library</span></p><p><strong>What you see:</strong> the second program uses the default, although a strong <code class="whole">on_error</code> exists. There is no message from the linker. The heating stays on.</p>
+<p><strong>Why:</strong> the linker takes an object file out of a library only if a name is <em>still missing</em>. (You know this from <a href="09-04-symbols-and-linking.html">Symbols and linking</a>.) But <code class="whole">on_error</code> is not missing. The weak one is already there. So the linker never looks into the library for it.</p>
+<p><strong>How to avoid it:</strong> hand over files that replace weak functions directly, as an object file, or put <code class="whole">-Wl,--whole-archive</code> in front of the library and <code class="whole">-Wl,--no-whole-archive</code> behind it. (<code class="whole">-Wl,</code> hands an option on to the linker, as with <code class="whole">--gc-sections</code>.) Then all of it is taken. And check it with <code class="whole">nm</code>: <code class="whole">T on_error</code> is the strong one, <code class="whole">W on_error</code> the weak one.</p>
+</section>
+
+<h2 id="functions-that-run-from-the-ram">Functions that run from the RAM</h2>
+<p>Normally, the core fetches each instruction directly from the flash. Now the program itself wants to change the flash, for example to save a setting, or to install an update. For this, it must first erase a part of it. With many chips, one can read <em>nothing</em> from this flash while it is being erased or written. This takes some milliseconds.</p>
+<p>But where does the next instruction come from? Out of the flash. Depending on the chip, the core then stands still until the erasing is finished, or it reads nonsense, and crashes. The way out: the function that erases must lie in the RAM.</p>
+<p>For this, three things have to work together.</p>
+<p><strong>1. The C code puts the function into a section of its own.</strong> This program does the worst thing possible. It erases its <em>whole</em> flash, and with it everything that it consists of. Then it sends one more character:</p>
+
+<figure class="code"><figcaption><span class="file">erase.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> UART_DATA  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> UART_STATE (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004004</span>)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> RAM_CODE <span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.ramfunc&quot;</span>), noinline))
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">extern</span> uint32_t flash_begin[];          <span class="t-com">/* from the linker script */</span>
+</span><span class="ln" data-n="9"><span class="t-key">extern</span> uint32_t flash_end[];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">RAM_CODE <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">erase_all</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">volatile</span> uint32_t *p = flash_begin; p &lt; flash_end; p++) {
+</span><span class="ln" data-n="14">        *p = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (UART_STATE &amp; <span class="t-num">1u</span>) {
+</span><span class="ln" data-n="17">        <span class="t-com">/* wait until there is room */</span>
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    UART_DATA = <span class="t-str">&#x27;!&#x27;</span>;
+</span><span class="ln" data-n="20">    <span class="t-com">/* The same as stop(). But stop() was in the flash. */</span>
+</span><span class="ln" data-n="21">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;mov r0, #0x18\n&quot;</span>
+</span><span class="ln" data-n="22">                      <span class="t-str">&quot;ldr r1, =0x20026\n&quot;</span>
+</span><span class="ln" data-n="23">                      <span class="t-str">&quot;bkpt 0xAB&quot;</span> : : : <span class="t-str">&quot;r0&quot;</span>, <span class="t-str">&quot;r1&quot;</span>, <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-fn">say</span>(<span class="t-str">&quot;erasing everything\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">erase_all</span>();
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+<p>(A real flash cannot be erased by plain writing. This needs a certain order of register accesses, which is in the manual. In QEMU, the flash of this board behaves like a RAM, and we use this for our experiment.)</p>
+<p><strong>2. The linker script puts this section into <code class="whole">.data</code>.</strong> Compared with <code class="whole">small.ld</code> from the last chapter, there is one more pattern in the block:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">    .data :
+</span><span class="ln" data-n="2">    {
+</span><span class="ln" data-n="3">        data_begin = .;
+</span><span class="ln" data-n="4">        *(.data*)
+</span><span class="ln" data-n="5">        . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="6">        *(.ramfunc*)                    <span class="t-com">/* new */</span>
+</span><span class="ln" data-n="7">        . = <span class="t-fn">ALIGN</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="8">        data_end = .;
+</span><span class="ln" data-n="9">    } &gt; ram AT &gt; flash
+</span></code></pre></figure>
+<p>(The script also defines <code class="whole">flash_begin</code> and <code class="whole">flash_end</code>.)</p>
+<p><strong>3. The startup code copies it.</strong> For this, you do not have to do anything. <code class="whole">.data</code> is stored in the flash and copied into the RAM before <code class="whole">main</code>. The instructions of <code class="whole">erase_all</code> are now part of it, and the loop does not care whether it copies numbers or instructions.</p>
+<p>Let us try it, first with the function in the RAM. In the second attempt, <code class="whole">sed</code> removes the attributes, so that it lies in the flash like all others:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -Os -T placement.ld startup.c say.c erase.c -o ram.elf</kbd>
+<kbd>$ arm-none-eabi-nm ram.elf | grep &#x27; erase_all&#x27;</kbd>
+20000000 t erase_all
+<kbd>$ board -kernel ram.elf; echo</kbd>
+erasing everything
+!
+<kbd>$ sed &#x27;s/^RAM_CODE //; s/^static void erase_all/__attribute__((noinline)) &amp;/&#x27; erase.c &gt; flash.c</kbd>
+<kbd>$ build -Os -T placement.ld startup.c say.c flash.c -o flash.elf</kbd>
+<kbd>$ arm-none-eabi-nm flash.elf | grep &#x27; erase_all&#x27;</kbd>
+00000184 t erase_all
+<kbd>$ board -kernel flash.elf 2&gt;&amp;1 | head -2</kbd>
+erasing everything
+qemu: fatal: Lockup: can&#x27;t escalate 3 to HardFault (current priority -1)</samp></pre></figure>
+<p>In the first program, <code class="whole">erase_all</code> lies at <code class="whole">0x20000000</code>, the beginning of the RAM. (This program has no variables of its own in <code class="whole">.data</code>. They would come before it.) It survives its own work, and sends the <code class="whole">!</code>. In the second one, it lies in the flash. At some point, the loop erases the very instructions that it consists of. After that, there is not even a vector table for the fault, and the core gives up.</p>
+
+<figure class="diagram memory-map" role="img" aria-label="Flash from 0: vector table, say and main, and the stored copy of erase_all. RAM from 0x20000000: the running copy of erase_all, free room, and the stack at the top."><div aria-hidden="true"><div class="areas"><div class="edge">high addresses</div><div class="area stack grows"><b>Stack</b><small>from 0x20005000 downwards</small><i class="grow"><i>grows down</i></i></div><div class="area free"><b>free</b><small></small></div><div class="area static"><b>erase_all</b><small>at 0x20000000, copied by reset, runs here</small></div><div class="area free"><b>nothing</b><small>no memory between flash and RAM</small></div><div class="area static"><b>Flash: stored values of .data</b><small>with the instructions of erase_all</small></div><div class="area static"><b>Flash: vectors, say, main</b><small>erased during the experiment</small></div><div class="edge">low addresses</div></div><div class="key"><span class="stack">comes and goes with each function</span><span class="heap">you ask for it, and give it back</span><span class="static">there during the whole program</span></div></div></figure>
+
+<h3 id="what-the-function-may-use">What the function may use</h3>
+<p>A function in the RAM is only safe if <em>everything</em> it touches is outside of the flash as well:</p>
+<ul>
+<li><strong>Calls:</strong> if it calls <code class="whole">say</code>, the core jumps into the flash. Every function that it calls must be <code class="whole">RAM_CODE</code>, too.</li>
+<li><strong>Hidden calls:</strong> the compiler can insert calls to <code class="whole">memcpy</code> or to the library for divisions, without your writing them.</li>
+<li><strong>Constants:</strong> texts and <code class="whole">const</code> tables lie in the flash. That is why there is a single <code class="whole">'!'</code> above, and no text. Single numbers and characters are no problem: they are inside the instructions, or directly behind the function, and are copied with it.</li>
+<li><strong>Interrupts:</strong> the vector table and the interrupt functions usually lie in the flash. So lock the interrupts for this time, or put both into the RAM.</li>
+</ul>
+<p>So look into the finished machine code. But mind a trap. We add a call of <code class="whole">say</code> to our function, and look for the calls in it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &quot;s/^    UART_DATA = &#x27;!&#x27;;/    say(\&quot;done\&quot;);/&quot; erase.c &gt; calls.c</kbd>
+<kbd>$ build -Os -T placement.ld startup.c say.c calls.c -o calls.elf</kbd>
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn calls.elf | grep -A20 &#x27;&lt;erase_all&gt;:&#x27; | grep -w bl</kbd>
+2000001a:	bl	20000040 &lt;__say_veneer&gt;
+<kbd>$ arm-none-eabi-nm calls.elf | grep -w -E &#x27;say|__say_veneer&#x27;</kbd>
+20000040 t __say_veneer
+00000088 T say</samp></pre></figure>
+<p>At first sight, the call goes to an address in the RAM. But look at the name. <code class="whole">bl</code> can only jump about 16 MB far, and the flash is 512 MB away. So the linker has inserted a small piece of code in between, a <strong>veneer</strong>. It lies in the RAM, and does nothing but jump on to the real <code class="whole">say</code>, in the flash. There is no warning. So a RAM function is only right if its calls go to addresses beginning with <code class="whole">2000</code>, <em>and</em> none of them has <code class="whole">veneer</code> in its name.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The function that came back into the flash</span></p><p>Somebody thinks that <code class="whole">noinline</code> is not important, and only writes the section. The function comes back into the flash by a detour:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/, noinline//&#x27; erase.c &gt; inlined.c</kbd>
+<kbd>$ build -Os -T placement.ld startup.c say.c inlined.c -o inlined.elf</kbd>
+<kbd>$ arm-none-eabi-nm inlined.elf | grep -c erase_all</kbd>
+0
+<kbd>$ board -kernel inlined.elf 2&gt;&amp;1 | head -2</kbd>
+erasing everything
+qemu: fatal: Lockup: can&#x27;t escalate 3 to HardFault (current priority -1)</samp></pre></figure>
+<p><strong>What you see:</strong> no warning, but the function no longer exists in the program, and it crashes.</p>
+<p><strong>Why:</strong> <code class="whole">erase_all</code> is <code class="whole">static</code>, and is called only once. So GCC has copied its body into <code class="whole">main</code>. And <code class="whole">main</code> lies in the flash.</p>
+<p><strong>How to avoid it:</strong> always write <code class="whole">section</code> and <code class="whole">noinline</code> together, best in one macro such as <code class="whole">RAM_CODE</code>. The makers of chips do the same. In the library for the Raspberry Pi Pico, for example, there is a macro with the long name <code>__no_inline_not_in_flash_func</code>, which says exactly these two things.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Only what has to be there</span></p><p>Code from the RAM can also be faster, because the flash of fast chips is slower than the core. But each function in the RAM costs its size twice: once in the flash, and once in the RAM, of which there is much less. So take only what has to be there, and measure before you do it for the speed.</p>
+</section>
+
+<h2 id="the-attribute-interrupt">The attribute interrupt</h2>
+<p>An interrupt function is not called by your code. The hardware interrupts the program between any two instructions, and goes to the function. Afterwards, everything must be as it was. For this, many cores need a special way in and a special way back. <strong><code class="whole">interrupt</code></strong> tells the compiler to generate them.</p>
+<p>Do you need it on a Cortex-M? We compile the same function with and without the attribute, for two processors. First for an ARM7TDMI, an older Arm core:</p>
+
+<figure class="code"><figcaption><span class="file">irq.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">count</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-fn">__attribute__</span>((interrupt)) <span class="t-key">void</span> <span class="t-fn">marked</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">count</span>();
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">plain</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">count</span>();
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -mcpu=arm7tdmi -marm -Os -c irq.c -o arm7.o</kbd>
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn arm7.o | tail -n +7</kbd>
+00000000 &lt;marked&gt;:
+   0:	sub	lr, lr, #4
+   4:	push	{r0, r1, r2, r3, ip, lr}
+   8:	bl	0 &lt;count&gt;
+   c:	ldm	sp!, {r0, r1, r2, r3, ip, pc}^
+
+00000010 &lt;plain&gt;:
+  10:	push	{r4, lr}
+  14:	bl	0 &lt;count&gt;
+  18:	pop	{r4, lr}
+  1c:	bx	lr
+<kbd>$ arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -Os -c irq.c -o m3.o</kbd>
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn m3.o | tail -n +7</kbd>
+00000000 &lt;marked&gt;:
+   0:	mov	r0, sp
+   2:	bic.w	r1, r0, #7
+   6:	mov	sp, r1
+   8:	push	{r0, lr}
+   a:	bl	0 &lt;count&gt;
+   e:	ldmia.w	sp!, {r0, lr}
+  12:	mov	sp, r0
+  14:	bx	lr
+
+00000016 &lt;plain&gt;:
+  16:	b.w	0 &lt;count&gt;</samp></pre></figure>
+<p>You do not have to understand each line. Look at how each function ends.</p>
+<ul>
+<li><strong>ARM7:</strong> at an interrupt, this core notes an address in <code class="whole">lr</code> that is 4 too high. So <code class="whole">marked</code> first corrects it (<code class="whole">sub lr, lr, #4</code>). It also saves more registers, because the interrupted program did not expect a call, and still needs all of them. And it goes back with a special instruction (the <code class="whole">^</code> at the end), which also switches the core back from &quot;in an interrupt&quot; to normal. Without the attribute, all this is missing. After the first interrupt, the program would go on at a wrong place and in a wrong state.</li>
+<li><strong>Cortex-M3:</strong> <code class="whole">marked</code> goes back with <code class="whole">bx lr</code>, the ordinary way back from any function. <code class="whole">plain</code> is even shorter: it jumps to <code class="whole">count</code>, and <code class="whole">count</code> goes back for both of them. Nothing special is needed, because the hardware itself saves the registers and restores them. So on a Cortex-M, an interrupt function is a completely normal C function. The few additional lines in <code class="whole">marked</code> only make sure that the stack address is divisible by 8, as the rules for Arm functions demand. Nearly all Cortex-M cores do this by themselves as well (only the very first version of the M3 did not do it by default), so nothing is lost without them.</li>
+</ul>
+<p>So on a Cortex-M, you can leave <code class="whole">interrupt</code> out, and most people do. On other families (older Arm cores, RISC-V, AVR), it is necessary, or there is a macro of the maker that contains it. If you take over code for another chip, look for it first. How interrupts work, you will see in <span class="soon" title="This chapter is not written yet">Interrupt basics</span>.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">All of them in one project</span></p><p>In a real project, you find these attributes in only a few places: the startup file (<code class="whole">weak</code>, <code class="whole">alias</code>, <code class="whole">section</code>, <code class="whole">used</code>), the driver for the flash (<code class="whole">section</code>, <code class="whole">noinline</code>), the code that takes frames apart (<code class="whole">packed</code>), and the DMA buffers (<code class="whole">aligned</code>). If they appear everywhere, something is wrong. Each one is a place at which the compiler can no longer check your work.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the compiler not warn about unaligned accesses by itself?</strong> It cannot know the address. <code class="whole">bytes</code> could point to anything. It only sees your cast, and with it, you say: &quot;I know better.&quot; With <code class="whole">-Wcast-align=strict</code>, it reports each of these casts, also those at which you know that the address is suitable.</p>
+<p><strong>Why is <code class="whole">packed</code> not simply always on?</strong> Because every access might then be slow, and on a Cortex-M0, every 4-byte number would need several instructions. Padding costs a little memory, and saves much time.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="let-the-chip-find-it">Let the chip find it</h2><span class="tag">Deeper</span></summary><p>The Cortex-M3 has a switch that makes it as strict as a Cortex-M0. In the register <code class="whole">CCR</code> (address <code class="whole">0xE000ED14</code>), bit 3 is called <code class="whole">UNALIGN_TRP</code>. If it is set, <em>every</em> unaligned access leads to a fault, also with <code class="whole">ldr</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> CCR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED14</span>)
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">CCR |= <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span>;                         <span class="t-com">/* at the beginning of main */</span>
+</span></code></pre></figure>
+<p>In the test version of a device, this is a good idea: such mistakes show up at the first access, and not only after a change of the compiler. But be careful: GCC itself uses unaligned <code class="whole">ldr</code> on purpose, as you saw with <code class="whole">read_u32</code>. So you have to compile everything with <code class="whole">-mno-unaligned-access</code>, also the libraries. This option says: never generate unaligned accesses.</p>
+<p>NOT TESTED: QEMU 10.2.1 does not imitate this switch in our experiment. An unaligned <code class="whole">ldr</code> still works there after setting the bit. So you can see the effect only on a real chip.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="more-notes-and-their-traps">More notes, and their traps</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">long_call</code>:</strong> with this attribute at the declaration of a function, the caller loads its full address into a register, and jumps there directly. Then no veneer is needed. In our program, the linker has inserted one for the call from <code class="whole">main</code> to <code class="whole">erase_all</code>, too. This one is harmless, because the flash is still intact at this moment.</li>
+<li><strong><code class="whole">retain</code></strong>, from GCC 11 on and with a linker that knows it, also protects from <code class="whole">--gc-sections</code>, without <code class="whole">KEEP</code>.</li>
+<li><strong><code class="whole">naked</code>:</strong> the compiler generates no beginning and no end for the function. Only assembly is allowed in it. This is for switching between tasks in a small operating system (Part 19).</li>
+<li><strong><code class="whole">constructor</code>:</strong> the function is called before <code class="whole">main</code>, if the startup code goes through <code class="whole">.init_array</code>.</li>
+<li><strong><code class="whole">optimize(&quot;O0&quot;)</code></strong> for a single function: the documentation of GCC recommends it for debugging only, not for finished programs.</li>
+<li><strong>RAM without execution:</strong> many chips have a unit that can forbid certain accesses to an area of the memory (the <em>memory protection unit</em>). If it forbids execution in the RAM, <code class="whole">RAM_CODE</code> leads to a fault. Then this area needs a rule of its own.</li>
+<li><strong>Caches:</strong> a Cortex-M7 has two caches, one for data and one for instructions. After copying, the new instructions are perhaps only in the data cache, and the core does not look for instructions there. CMSIS has two functions for this: <code class="whole">SCB_CleanDCache</code> writes the data back into the memory, and <code class="whole">SCB_InvalidateICache</code> empties the other cache.</li>
+<li><strong><code class="whole">packed</code> and <code class="whole">aligned</code> together:</strong> <code>struct __attribute__((packed, aligned(4)))</code> has no padding inside, but the whole begins at an address divisible by 4.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/16-10/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">With and without gaps</span></h3><p>Which numbers does this program print? Write them down first. (The three structures have the same members.)</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> normal {
+</span><span class="ln" data-n="6">    uint8_t start;
+</span><span class="ln" data-n="7">    uint32_t time;
+</span><span class="ln" data-n="8">    uint16_t sum;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) tight {
+</span><span class="ln" data-n="12">    uint8_t start;
+</span><span class="ln" data-n="13">    uint32_t time;
+</span><span class="ln" data-n="14">    uint16_t sum;
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">16</span>))) wide {
+</span><span class="ln" data-n="18">    uint8_t start;
+</span><span class="ln" data-n="19">    uint32_t time;
+</span><span class="ln" data-n="20">    uint16_t sum;
+</span><span class="ln" data-n="21">};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;normal: time at %zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> normal, time),
+</span><span class="ln" data-n="26">           <span class="t-key">sizeof</span>(<span class="t-key">struct</span> normal));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;tight: time at %zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> tight, time),
+</span><span class="ln" data-n="28">           <span class="t-key">sizeof</span>(<span class="t-key">struct</span> tight));
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wide: time at %zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> wide, time),
+</span><span class="ln" data-n="30">           <span class="t-key">sizeof</span>(<span class="t-key">struct</span> wide));
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then change <code class="whole">tight</code> to <code class="whole">packed, aligned(4)</code>. What is its size now, and why?</p>
+
+<details class="hint"><summary>Hint</summary><p>The size of a structure is always a multiple of its alignment, so that arrays work.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>normal: time at 4, size 12
+tight: time at 1, size 7
+wide: time at 4, size 16</samp></pre></figure>
+<p><code class="whole">normal</code> has 3 bytes of padding behind <code class="whole">start</code>, and 2 at the end, so that the size is divisible by 4. <code class="whole">tight</code> has none: 1 + 4 + 2. <code class="whole">wide</code> looks like <code class="whole">normal</code> inside, but its size is rounded up to 16.</p>
+<p>With <code class="whole">packed, aligned(4)</code>, <code class="whole">time</code> still lies at 1, but the size is 8, the next multiple of 4 after 7.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Reading a frame properly</span></h3><p>Complete the two functions, so that they work at any address and on any processor. The smallest byte comes first. No casts to other pointer types, and no <code class="whole">memcpy</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)bytes;
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_u32</span>(uint8_t *bytes, uint32_t value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)bytes;
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)value;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    uint8_t frame[<span class="t-num">9</span>] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xD0</span>, <span class="t-num">0x07</span>, <span class="t-num">0</span>, <span class="t-num">0x80</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_u32</span>(frame + <span class="t-num">1</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_u32</span>(frame + <span class="t-num">5</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">write_u32</span>(frame + <span class="t-num">1</span>, <span class="t-num">0x12345678</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">9</span>; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)frame[i]);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Convert each byte to <code class="whole">uint32_t</code> <em>before</em> you shift it. Otherwise, it becomes an <code class="whole">int</code>, and <code class="whole">0x80 &lt;&lt; 24</code> does not fit into it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For writing: <code>bytes[i] = (uint8_t)(value &gt;&gt; (8 * i));</code></p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="9">        value |= (uint32_t)bytes[i] &lt;&lt; (<span class="t-num">8</span> * i);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_u32</span>(uint8_t *bytes, uint32_t value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="17">        bytes[i] = (uint8_t)(value &gt;&gt; (<span class="t-num">8</span> * i));
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    uint8_t frame[<span class="t-num">9</span>] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xD0</span>, <span class="t-num">0x07</span>, <span class="t-num">0</span>, <span class="t-num">0x80</span>};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_u32</span>(frame + <span class="t-num">1</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_u32</span>(frame + <span class="t-num">5</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">write_u32</span>(frame + <span class="t-num">1</span>, <span class="t-num">0x12345678</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">9</span>; i++) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X &quot;</span>, (<span class="t-key">unsigned</span>)frame[i]);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000
+0x800007D0
+7E 78 56 34 12 D0 07 00 80</samp></pre></figure></div></div></div>
+<p>The first byte, <code class="whole">7E</code>, and the last four are unchanged. So <code class="whole">write_u32</code> has touched exactly its four bytes.</p>
+</details><p>Save your program as <code>my-work/16-10/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-10 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-10 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-10#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The time is wrong</span></h3><p>This program copies the 7 bytes of a frame into a structure, with <code class="whole">memcpy</code>, so there is no unaligned access. And yet, it prints wrong numbers. It should print <code>start 7E, time 1000, sum 517</code>. Repair it with <em>one</em> attribute.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> frame {
+</span><span class="ln" data-n="6">    uint8_t start;
+</span><span class="ln" data-n="7">    uint32_t time;
+</span><span class="ln" data-n="8">    uint16_t sum;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> uint8_t bytes[<span class="t-num">7</span>] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0x05</span>, <span class="t-num">0x02</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> frame f = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">memcpy</span>(&amp;f, bytes, <span class="t-key">sizeof</span> bytes);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;start %02X, time %u, sum %u\n&quot;</span>, (<span class="t-key">unsigned</span>)f.start, (<span class="t-key">unsigned</span>)f.time,
+</span><span class="ln" data-n="18">           (<span class="t-key">unsigned</span>)f.sum);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Where does <code class="whole">time</code> lie in the structure, and where in the bytes?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) frame {
+</span><span class="ln" data-n="6">    uint8_t start;
+</span><span class="ln" data-n="7">    uint32_t time;
+</span><span class="ln" data-n="8">    uint16_t sum;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> frame) == <span class="t-num">7</span>, <span class="t-str">&quot;the frame has 7 bytes&quot;</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> uint8_t bytes[<span class="t-num">7</span>] = {<span class="t-num">0x7E</span>, <span class="t-num">0xE8</span>, <span class="t-num">0x03</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0x05</span>, <span class="t-num">0x02</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> frame f = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">memcpy</span>(&amp;f, bytes, <span class="t-key">sizeof</span> bytes);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;start %02X, time %u, sum %u\n&quot;</span>, (<span class="t-key">unsigned</span>)f.start, (<span class="t-key">unsigned</span>)f.time,
+</span><span class="ln" data-n="20">           (<span class="t-key">unsigned</span>)f.sum);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>start 7E, time 1000, sum 517</samp></pre></figure></div></div></div>
+<p>Without <code class="whole">packed</code>, there are three bytes of padding behind <code class="whole">start</code>, and the first three bytes of the time disappeared into them. The line with <code class="whole">_Static_assert</code> is not necessary, but it would have found the mistake when compiling. This solution relies on a processor that stores the smallest byte first. The one from exercise 2 does not.</p>
+</details><p>Save your program as <code>my-work/16-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Does it crash?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 CORE</code> gets <code class="whole">m0</code> or <code class="whole">m3</code>. Standard input contains one access per line: an instruction and an address in hexadecimal, for example <code class="whole">ldr 20000002</code>. For each line, print what happens:</p>
+<ul>
+<li><code class="whole">ok</code> if the address is suitable. <code class="whole">ldrb</code> can use any address, <code class="whole">ldrh</code> needs one divisible by 2, and <code class="whole">ldr</code>, <code class="whole">ldrd</code> and <code class="whole">ldm</code> need one divisible by 4.</li>
+<li>Otherwise <code class="whole">slow</code> or <code class="whole">fault</code>. On the <code class="whole">m0</code>, every unaligned access is a <code class="whole">fault</code>. On the <code class="whole">m3</code>, <code class="whole">ldrh</code> and <code class="whole">ldr</code> are <code class="whole">slow</code>, and <code class="whole">ldrd</code> and <code class="whole">ldm</code> are a <code class="whole">fault</code>. But from <code class="whole">40000000</code> to <code class="whole">5FFFFFFF</code>, where the peripherals are, <code class="whole">ldrh</code> and <code class="whole">ldr</code> are a <code class="whole">fault</code> on the <code class="whole">m3</code>, too.</li>
+</ul>
+<p>The form is <code class="whole">ldr 0x20000002: slow</code>, for <code class="whole">ok</code> and <code class="whole">fault</code> as well, with the address as <code class="whole">0x%08X</code>. Return 1 if there was at least one <code class="whole">fault</code>, otherwise 0. Wrong use: <code class="whole">Usage: ex4 m0|m3</code> on stderr and 2. A line with a wrong form or an unknown instruction: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+<p>(A real M0 has no <code class="whole">ldrd</code> at all. Your program treats it like the other instructions all the same.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Make a table of structures: name, needed alignment, and whether the M3 can do it unaligned.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(line, &quot;%7s %x %1s&quot;, name, &amp;address, rest) == 2</code> with an <code class="whole">unsigned int address</code>. The third part finds something superfluous.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> instruction {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> alignment;
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> tolerant;                      <span class="t-com">/* unaligned is possible on the M3 */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> instruction all[] = {
+</span><span class="ln" data-n="12">    {<span class="t-str">&quot;ldrb&quot;</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;ldrh&quot;</span>, <span class="t-num">2</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;ldr&quot;</span>, <span class="t-num">4</span>, <span class="t-key">true</span>},
+</span><span class="ln" data-n="13">    {<span class="t-str">&quot;ldrd&quot;</span>, <span class="t-num">4</span>, <span class="t-key">false</span>}, {<span class="t-str">&quot;ldm&quot;</span>, <span class="t-num">4</span>, <span class="t-key">false</span>}
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* NULL if it is unknown. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> instruction *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> all / <span class="t-key">sizeof</span> all[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(all[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">            <span class="t-key">return</span> &amp;all[i];
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">result</span>(<span class="t-key">const</span> <span class="t-key">struct</span> instruction *in, <span class="t-key">unsigned</span> <span class="t-key">int</span> address, <span class="t-key">bool</span> m3)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">bool</span> peripheral = address &gt;= <span class="t-num">0x40000000</span> &amp;&amp; address &lt;= <span class="t-num">0x5FFFFFFF</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (address % in-&gt;alignment == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-str">&quot;ok&quot;</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> m3 &amp;&amp; in-&gt;tolerant &amp;&amp; !peripheral ? <span class="t-str">&quot;slow&quot;</span> : <span class="t-str">&quot;fault&quot;</span>;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">    <span class="t-key">bool</span> any_fault = <span class="t-key">false</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || (<span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;m0&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;m3&quot;</span>) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="44">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 m0|m3\n&quot;</span>);
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="48">        <span class="t-key">char</span> name[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="49">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="50">        <span class="t-key">unsigned</span> <span class="t-key">int</span> address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">        <span class="t-key">const</span> <span class="t-key">struct</span> instruction *in = NULL;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">        number++;
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%7s %x %1s&quot;</span>, name, &amp;address, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="55">            in = <span class="t-fn">find</span>(name);
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">        <span class="t-key">if</span> (in == NULL) {
+</span><span class="ln" data-n="58">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="59">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">        <span class="t-key">const</span> <span class="t-key">char</span> *what = <span class="t-fn">result</span>(in, address, <span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;m3&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s 0x%08X: %s\n&quot;</span>, name, address, what);
+</span><span class="ln" data-n="65">        any_fault = any_fault || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;fault&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-key">return</span> any_fault ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="68">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 m3</code><button type="button" class="copy" data-copy="./ex4 m3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 m3; exit status 1)</span></figcaption><pre tabindex="0"><samp>ldrb 20000003
+ldrb 0x20000003: ok
+ldrh 20000003
+ldrh 0x20000003: slow
+ldr 20000004
+ldr 0x20000004: ok
+ldr 20000002
+ldr 0x20000002: slow
+ldr 40000002
+ldr 0x40000002: fault
+ldm 20000002
+ldm 0x20000002: fault</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 m0; exit status 1)</span></figcaption><pre tabindex="0"><samp>ldr 20000004
+ldr 0x20000004: ok
+ldrh 20000001
+ldrh 0x20000001: fault</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 m3)</span></figcaption><pre tabindex="0"><samp>ldr 20000001
+ldr 0x20000001: slow</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 m3; exit status 2)</span></figcaption><pre tabindex="0"><samp>str 20000001
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 m4; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 m0|m3</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/16-10/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-10 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-10 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-10#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Who still lives in the flash?</span></h3><p>A function in the RAM must not call anything in the flash, not even indirectly. Write <code class="whole">ex5.c</code>, which checks this. <code class="whole">./ex5 FUNCTION</code> gets the name of the function that erases the flash. Standard input contains two kinds of lines:</p>
+<ul>
+<li><code class="whole">at NAME ADDRESS</code>: the function begins at this hexadecimal address</li>
+<li><code class="whole">call FROM TO</code>: the first function calls the second one</li>
+</ul>
+<p>Each function has its <code class="whole">at</code> line before it is used in a <code class="whole">call</code> line. At most 50 functions, names up to 30 characters. Everything from <code class="whole">20000000</code> on is RAM, everything below it is flash.</p>
+<p>Go through all functions that can be reached from <code class="whole">FUNCTION</code>, including itself. For each one in the flash, print <code class="whole">NAME is in the flash</code>, in the order of the <code class="whole">at</code> lines. If there is none, print <code class="whole">ok</code>. Return 1 if at least one was found, otherwise 0. Functions can call each other in a circle.</p>
+<p>Wrong use: <code class="whole">Usage: ex5 FUNCTION</code> on stderr and 2. A wrong line, an unknown name in a <code class="whole">call</code> line, or a name defined twice: <code class="whole">line N: wrong</code> on stderr and 2. If <code class="whole">FUNCTION</code> itself is unknown: <code class="whole">unknown function</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>This is a graph, as in <a href="14-12-graphs.html">Graphs</a>. Mark each function that you have already visited, and then a circle does no harm.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>static bool calls[50][50];</code> and a function <code class="whole">visit(int from)</code> that calls itself.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">50</span>, NAME = <span class="t-num">31</span>, LINE = <span class="t-num">200</span>, RAM_BEGIN = <span class="t-num">0x20000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> function {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> address;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> visited;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">struct</span> function functions[MOST];
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> calls[MOST][MOST];
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* -1 if it is unknown. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(functions[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">visit</span>(<span class="t-key">int</span> from)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (functions[from].visited) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    functions[from].visited = <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> to = <span class="t-num">0</span>; to &lt; count; to++) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (calls[from][to]) {
+</span><span class="ln" data-n="36">            <span class="t-fn">visit</span>(to);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-com">/* false for a wrong line. */</span>
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">char</span> first[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">char</span> second[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">unsigned</span> <span class="t-key">int</span> address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;at %30s %x %1s&quot;</span>, first, &amp;address, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (count == MOST || <span class="t-fn">find</span>(first) != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="51">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">        <span class="t-fn">strcpy</span>(functions[count].name, first);
+</span><span class="ln" data-n="54">        functions[count].address = address;
+</span><span class="ln" data-n="55">        count++;
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;call %30s %30s %1s&quot;</span>, first, second, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="59">        <span class="t-key">int</span> from = <span class="t-fn">find</span>(first);
+</span><span class="ln" data-n="60">        <span class="t-key">int</span> to = <span class="t-fn">find</span>(second);
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">        <span class="t-key">if</span> (from == -<span class="t-num">1</span> || to == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="63">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">        calls[from][to] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="66">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="69">}
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="72">{
+</span><span class="ln" data-n="73">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="74">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="75">    <span class="t-key">bool</span> found = <span class="t-key">false</span>;
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (argc != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="78">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 FUNCTION\n&quot;</span>);
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="82">        number++;
+</span><span class="ln" data-n="83">        <span class="t-key">if</span> (!<span class="t-fn">take</span>(line)) {
+</span><span class="ln" data-n="84">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="85">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="86">        }
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89">    <span class="t-key">int</span> start = <span class="t-fn">find</span>(argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91">    <span class="t-key">if</span> (start == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="92">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;unknown function\n&quot;</span>);
+</span><span class="ln" data-n="93">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="94">    }
+</span><span class="ln" data-n="95">    <span class="t-fn">visit</span>(start);
+</span><span class="ln" data-n="96">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="97">        <span class="t-key">if</span> (functions[i].visited &amp;&amp; functions[i].address &lt; RAM_BEGIN) {
+</span><span class="ln" data-n="98">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s is in the flash\n&quot;</span>, functions[i].name);
+</span><span class="ln" data-n="99">            found = <span class="t-key">true</span>;
+</span><span class="ln" data-n="100">        }
+</span><span class="ln" data-n="101">    }
+</span><span class="ln" data-n="102">    <span class="t-key">if</span> (!found) {
+</span><span class="ln" data-n="103">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="104">    }
+</span><span class="ln" data-n="105">    <span class="t-key">return</span> found ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="106">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 erase</code><button type="button" class="copy" data-copy="./ex5 erase">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 erase; exit status 1)</span></figcaption><pre tabindex="0"><samp>at erase 20000000
+at wait 20000040
+at memcpy 1a0
+at main 100
+call main erase
+call erase wait
+call wait memcpy
+call wait erase
+memcpy is in the flash</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 erase)</span></figcaption><pre tabindex="0"><samp>at erase 20000000
+at main 100
+call main erase
+ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 erase; exit status 2)</span></figcaption><pre tabindex="0"><samp>at erase 20000000
+call erase say
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 wipe; exit status 2)</span></figcaption><pre tabindex="0"><samp>at erase 20000000
+unknown function</samp></pre></figure></div></div></div>
+<p><code class="whole">main</code> lies in the flash too, but it does not count: it calls <code class="whole">erase</code>, and is not called by it. In a real project, you can get the lines from <code class="whole">objdump -d</code>: the addresses, and one <code class="whole">bl</code> for each call.</p>
+</details><p>Save your program as <code>my-work/16-10/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-10 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-10 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-10#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A structure is <code class="whole">packed</code>. Which of these is dangerous?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">f.time = 5;</code></span><span class="fb" hidden>The compiler knows that <code class="whole">time</code> may be unaligned.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">uint32_t t = f.time;</code></span><span class="fb" hidden>This copies the value into an aligned variable.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span><code class="whole">uint32_t *p = &amp;f.time;</code></span><span class="fb" hidden>Yes. The pointer no longer knows anything about <code class="whole">packed</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The protection belongs to the type of the structure. It is lost with an ordinary pointer.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The same code reads unaligned numbers with a cast. It works on a Cortex-M3 with <code class="whole">-Os</code>. Where can it crash?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>on a Cortex-M0, and on the M3 after another choice of the compiler</span><span class="fb" hidden>Yes. The M0 can do no unaligned access at all, and the M3 cannot with <code class="whole">ldm</code> and <code class="whole">ldrd</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>only on a PC</span><span class="fb" hidden>A PC usually copes with it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>nowhere, as <code class="whole">ldr</code> can do it</span><span class="fb" hidden>You do not choose the instruction. The compiler does.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Put the number together from its bytes. This is right everywhere.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A <code class="whole">static const</code> text is missing in the finished program. In the linker script, there is <code class="whole">KEEP</code> for its section. What is missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">noinline</code></span><span class="fb" hidden>This is for functions.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">weak</code></span><span class="fb" hidden>This permits a replacement.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">aligned</code></span><span class="fb" hidden>The place does not matter here.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">used</code></span><span class="fb" hidden>Yes. The compiler has removed it before the linker even saw it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">used</code> stops the compiler, <code class="whole">KEEP</code> stops the linker.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function for erasing the flash has <code class="whole">section(&quot;.ramfunc&quot;)</code>, but not <code class="whole">noinline</code>. What can happen?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is copied into the RAM twice</span><span class="fb" hidden>It is copied once, or not at all.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The compiler copies its body into the caller, which lies in the flash</span><span class="fb" hidden>Yes. Then the section has no effect any more.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The linker reports an error</span><span class="fb" hidden>For it, everything is in order.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Where the place matters, the function must remain a function.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why must a function in the RAM not print a text such as <code class="whole">&quot;done&quot;</code> while the flash is being erased?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The text lies in the flash</span><span class="fb" hidden>Yes, and probably so does the function that prints it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Texts are too long for the RAM</span><span class="fb" hidden>Four letters fit in.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The serial port is switched off</span><span class="fb" hidden>It works independently of the flash.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Everything that it touches must be outside of the flash: functions, constants, and the interrupts.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>An attribute is a note for the compiler: <code class="whole">__attribute__((name))</code>. Misspelled names give a warning, misspelled section names do not.</li>
+<li>An unaligned access is undefined in C. On a Cortex-M3, <code class="whole">ldr</code> copes with it, but <code class="whole">ldrd</code> and <code class="whole">ldm</code> do not. On a Cortex-M0, nothing does.</li>
+<li>Data from outside: put it together from its bytes. Never cast a <code class="whole">uint8_t *</code> to a pointer to something larger.</li>
+<li><code class="whole">used</code> stops the compiler, <code class="whole">KEEP</code> the linker.</li>
+<li>Bit 24 in the fault reason means: unaligned access.</li>
+<li>A function in the RAM needs <code class="whole">section</code>, <code class="whole">noinline</code>, a place in <code class="whole">.data</code>, and may not touch anything in the flash.</li>
+<li>On a Cortex-M, interrupt functions are ordinary functions. On other cores, they need <code class="whole">interrupt</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You want</th>
+  <th>Write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>read 4 bytes from a frame</td>
+  <td><code class="whole">read_u32(bytes + 1)</code></td>
+</tr>
+<tr>
+  <td>a structure without padding</td>
+  <td><code>struct __attribute__((packed)) name</code></td>
+</tr>
+<tr>
+  <td>a buffer at a multiple of 32</td>
+  <td><code>_Alignas(32) uint8_t buffer[100];</code></td>
+</tr>
+<tr>
+  <td>keep an unused thing</td>
+  <td><code class="whole">__attribute__((used))</code>, and <code class="whole">KEEP</code> in the script</td>
+</tr>
+<tr>
+  <td>a default that can be replaced</td>
+  <td><code class="whole">__attribute__((weak))</code></td>
+</tr>
+<tr>
+  <td>a second name</td>
+  <td><code>__attribute__((alias(&quot;other&quot;)))</code></td>
+</tr>
+<tr>
+  <td>a function in the RAM</td>
+  <td><code>__attribute__((section(&quot;.ramfunc&quot;), noinline))</code></td>
+</tr>
+<tr>
+  <td>find dangerous casts</td>
+  <td><code class="whole">-Wcast-align=strict</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>So far, we have printed with a small function of our own, <code class="whole">say_number</code>. Everybody asks sooner or later: why not <code class="whole">printf</code>? It is in the C library. But where does it send its characters if there is no screen and no operating system? The answer consists of a few functions that you write yourself: <span class="soon" title="This chapter is not written yet">A small C library</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-10-attributes-and-placement"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-09-linker-scripts.html"><small>Previous</small>Linker scripts</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
