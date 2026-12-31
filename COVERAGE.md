@@ -783,12 +783,12 @@ Before finishing a chapter, check its text against its lines here and update the
 17-13 | reviewed | transfer, half and complete events
 17-14 | reviewed | internal flash/EEPROM
 17-14 | reviewed | wear and wear levelling
-17-15 | todo | overviews: I2S
-17-15 | todo | SDIO
-17-15 | todo | Ethernet/lwIP
-17-15 | todo | BLE
-17-15 | todo | PCIe
-17-15 | todo | USB
+17-15 | reviewed | overviews: I2S
+17-15 | reviewed | SDIO
+17-15 | reviewed | Ethernet/lwIP
+17-15 | reviewed | BLE
+17-15 | reviewed | PCIe
+17-15 | reviewed | USB
 17-99 | todo | part project and mixed revision quiz
 
 ## Part 18: Embedded software design

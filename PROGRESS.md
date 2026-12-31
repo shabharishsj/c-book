@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-99** (17-15 is written and checked, the beginner review is still missing). Thermostat 12 is tried out in QEMU, with the thermometer (`-device tmp105,address=0x48`) and an EEPROM that keeps its content in a file (`-drive if=none,id=memory,file=eeprom.bin,format=raw -device at24c-eeprom,address=0x50,rom-size=512,address-size=1,drive=memory`, file of 512 bytes FF).
+**Finish 17-99 (Part 17 wrap-up)**: written, thermostat 12 runs in QEMU. Review and browser check are missing.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-15, Harald Bluetooth, Jim Kardach and the name: general knowledge. CMD0 with 40 00 00 00 00 95, USB and BLE descriptors, PCIe BAR: general knowledge, the programs tried out on the PC.
 - 17-14, Tesla, February 2021, 134,951 cars, 8 GB eMMC (seen in a search): static.nhtsa.gov/odi/rcl/2021/RCLRPT-21V035-4682.PDF, cnbc.com/2021/02/02. Cycles and times of flash and EEPROM: general knowledge.
 - 17-13, the border of 64 KB in the first IBM PC (8237 with page registers): general knowledge. Everything tried out on the PC with a simulated controller.
 - 17-12, Bosch and CAN, Detroit, February 1986 (seen in a search): can-cia.org/can-knowledge/can-history. The Jeep, Andy Greenberg, Charlie Miller and Chris Valasek, July 2015, 1.4 million (partly seen in a search, details general knowledge): wired.com. Error counters and the exception for a missing ACK: general knowledge.
@@ -366,6 +367,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 17-15: I2S, SDIO, USB, Ethernet on a chip, BLE and PCIe are only described. Only their data formats were tried on the PC.
 - 17-14: the store was tried only with a simulated flash on the PC.
 - 17-13: our board has no DMA in QEMU, so it is simulated on the PC.
 - 17-12: CAN is only simulated on the PC, our board has none.
@@ -643,6 +645,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | arbitration | everybody shows a number digit by digit | two people could have the same number, two nodes must not | 17-12 |
 | DMA | a porter with a list of boxes | a porter would say that there is no more room | 17-13 |
 | wear levelling | a visitors' book, always the next free line | a book has an end, the flash begins again | 17-14 |
+| six buses | a water pipe, a lorry, a waiter, the post, a call on the market square, a door | they are layered on top of each other | 17-15 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -862,6 +865,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-12 | CAN, node, dominant, recessive, identifier, arbitration, frame, CRC, ACK, bit stuffing, can.h (`struct can_frame`, `speed_pack`, `speed_unpack`), counter in a message, acceptance filter and mask, error passive, bus-off, gateway, CAN FD, OBD-II, [Deeper] load of the bus |
 | 17-13 | DMA, channel, request, SOURCE, DEST, COUNT, width, dma.h (`dma_start`, `dma_request`), circular mode, half and complete, too late, receiving with an unknown length (`size - COUNT`), buffer must live long enough, [Deeper] priorities, scatter-gather |
 | 17-14 | EEPROM, FRAM, cycles, lifetime, wear levelling, entry, sequence number, store.h (`store_load`, `store_save`), fake flash with a power failure at every action, compare, wait until quiet, version number of the format, bank, [Deeper] keys, compaction, LittleFS |
+| 17-15 | I2S (BCK, WS, SD), SDIO, block, FatFs, USB (host, device, endpoint, descriptor, class, CDC, interface, configuration), Ethernet frame, MAC address, network stack, lwIP, BLE (advertising, TLV, service, characteristic, GATT), WLAN module, [Deeper] PCIe, configuration space, BAR, lane |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1078,6 +1082,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-12 | 0 wins, so the smallest ID wins without lost time; counter and time limit in the program | CAN knows who has sent a frame | scene: two people begin to speak at the same moment |
 | 17-13 | work on the half that is left alone; buffer static, width right, flag volatile | DMA notices when the buffer is full | question with numbers: 48,000 values per second |
 | 17-14 | never destroy the old one before the new one is complete; the best write is none at all | reading wears out the flash, or: it lasts for ever | true story with numbers: the worn-out screen computers |
+| 17-15 | who gives the beat, and how does one learn what is there; check every length | a mouse reports by itself | question: how many ways does a phone have to talk? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1375,7 +1380,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 17-12-can | CAN | reviewed
 - 17-13-dma | DMA | reviewed
 - 17-14-flash-and-eeprom | Flash and EEPROM | reviewed
-- 17-15-other-buses | Other buses | todo
+- 17-15-other-buses | Other buses | reviewed
 - 17-99 Part 17 wrap-up - todo
   - Project: thermostat v12: simulated sensor and UART drivers
 

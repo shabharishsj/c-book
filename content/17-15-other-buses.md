@@ -8,25 +8,27 @@ This chapter is a map. You get to know six connections, each with one picture, o
 
 ::: goals
 - Say for each of the six connections what it is made for
-- Recognise the building blocks that you know: clock, frame, descriptor, DMA, checksum
+- Recognise the building blocks that you know: clock, frame, address, DMA, checksum
 - Take apart the first bytes of each one yourself
 - Decide which of them a device needs, and which would be too much
 :::
 
 ## Two questions for every bus [Core]
 
-There are dozens of connections. But two questions sort them quickly:
+There are dozens of connections. But two questions tell you much about each of them:
 
-1. **Who gives the beat?** One wire for the clock (SPI, I2C, I2S, SDIO), or none, and the receiver has to find it out from the data (UART, CAN, USB, Ethernet).
-2. **How does one find out what is at the other end?** Not at all, one has to know it (SPI, I2S). By an address (I2C). Or the other side *describes itself* (USB, PCIe, BLE). This is the great difference between a sensor and a USB stick: you can plug in something that your program has never seen before.
+1. **Who gives the beat?** Either there is one wire for the clock, as with SPI and I2C. Or there is none, and the receiver has to find it out from the data, as with UART and CAN.
+2. **How does one find out what is at the other end?** With SPI, not at all: one has to know it. With I2C, one asks an address. And there is a third way, which is new: the other side *describes itself*. This is the great difference between a sensor and a USB stick: you can plug in something that your program has never seen before.
 
-```layers alt="Six connections, each with its purpose and typical speed."
-**I2S** | sound between chips | 1 to 12 Mbit/s
-**SDIO** | memory cards, WLAN chips | 100 to 800 Mbit/s
-**USB** | everything that a person plugs in | 12 Mbit/s to many Gbit/s
-**Ethernet** | networks with cables | 10 Mbit/s to many Gbit/s
-**BLE** | small devices without a cable | below 1 Mbit/s in practice
-**PCIe** | graphics cards, SSDs in the PC | many Gbit/s
+Here are the six of this chapter, with the answers to both questions:
+
+```layers alt="Six connections, each with its purpose, who gives the beat, and how one learns what is there."
+**I2S** | sound between chips | clock wire | one has to know it
+**SDIO** | memory cards | clock wire | the card answers questions
+**USB** | what a person plugs in | from the data | describes itself
+**Ethernet** | networks with cables | from the data | addresses
+**BLE** | small devices without a cable | from the radio signal | describes itself
+**PCIe** | cards and SSDs in the PC | from the data | describes itself
 ```
 
 ::: mental-model Six kinds of delivery
@@ -71,13 +73,19 @@ SD 00010010001101001111111111111110
 bit clock for 48 kHz: 1536000 Hz
 ```
 
-The strange thing about it is that WS changes one beat *before* the first bit of the new word. If your sound is far too quiet or distorted, everything is often shifted by just this one bit.
+The strange thing about it is that WS changes one beat *before* the first bit of the new word. If your sound is distorted, or only half as loud as it should be, everything is often shifted by just this one bit.
 
-A UART or an SPI may make a pause. I2S may not: every pause is a crackling in the ear. So I2S without [DMA](17-13-dma.md) with two halves is practically impossible. And there is a second trap: both sides must take their beat from the *same* clock. If the converter has its own crystal, one of the two is a little faster, and after some minutes, a value is missing or left over.
+A UART or an SPI may make a pause. I2S may not: every pause is a crackling in the ear. So I2S without [DMA](17-13-dma.md) with two halves is practically impossible. And there is a second trap: both sides must take their beat from the *same* clock. If the converter has its own clock source, one of the two is a little faster. After some minutes, one side has sent one value more than the other one has used.
 
 ## SDIO: memory cards [Core]
 
-A memory card can talk in two ways: slowly over SPI, which every chip can do, and quickly over **SDIO**, with a clock, one wire for commands, and four for data. In both cases, one gives it commands of 6 bytes: the number, four bytes for an address or something else, and a small checksum (*CRC-7*). The first command after switching on is number 0, "go back to the beginning":
+A memory card can talk in two ways: slowly over SPI, which every chip can do, and quickly over **SDIO**, with a clock, one wire for commands, and four for data. In both cases, one gives it commands of 6 bytes:
+
+- byte 0: `0x40` plus the number of the command
+- bytes 1 to 4: an argument, for example which block to read, the highest byte first
+- byte 5: a checksum with 7 bits (*CRC-7*), and behind it always a 1
+
+The first command after switching on is number 0, "go back to the beginning". Number 8 asks the card which voltage it can work with. (`0x1AA` stands for 3.3 volts, as laid down in the manual.) Number 17 reads a block. How a CRC works comes in Part 18. Here, only the result is interesting:
 
 ```c file=sdcard.c std=gnu17
 #include <stdint.h>
@@ -133,22 +141,22 @@ CMD17 51 00 00 04 D2 51
 
 The first line, `40 00 00 00 00 95`, is known to everybody who has ever started a memory card. You find it in thousands of programs.
 
-One reads and writes only whole **blocks** of 512 bytes. What is *in* them, files and folders, is not the business of the card. For this, one needs a file system, such as the ready-made library *FatFs*, so that a PC can read the card, too. And the card itself is a small computer that spreads the writes over its flash, as in [Flash and EEPROM](17-14-flash-and-eeprom.md). When it does this, it can suddenly be busy for a quarter of a second. So keep a large buffer, and never write directly from an interrupt.
+One reads and writes only whole **blocks** of 512 bytes. What is *in* them, files and folders, is not the business of the card. If a PC is to read the card as well, your program needs a file system, such as the ready-made library *FatFs*. And the card itself is a small computer that spreads the writes over its flash, as in [Flash and EEPROM](17-14-flash-and-eeprom.md). When it does this, it can suddenly be busy for a quarter of a second. So keep a large buffer, and never write directly from an interrupt.
 
 ## USB: whoever is plugged in introduces itself [Core]
 
 With **USB**, there is one **host** (the PC) and up to 127 **devices**. Only the host begins to speak. It asks each device regularly: "do you have something?" Even a mouse may not simply report that it was moved. It has to wait until it is asked, usually every 8 milliseconds or more often.
 
-A device consists of up to 30 **endpoints**. These are small mailboxes, each with one direction and one of four kinds:
+A device consists of up to 30 **endpoints**. These are small mailboxes, each of one of four kinds. All of them have one direction, to the PC or from the PC, except for the kind *control*, which works both ways:
 
 | Kind | Promise | For example |
 |---|---|---|
 | control | always there, for questions about the device | setting up |
-| interrupt | is asked regularly, small amounts | mouse, keyboard |
+| interrupt | is asked regularly, small amounts (this has nothing to do with the interrupts of a chip) | mouse, keyboard |
 | bulk | large amounts, without a mistake, but no time is promised | memory stick, printer |
 | isochronous | a fixed time, but lost is lost | microphone, camera |
 
-When a device is plugged in, the host asks for its **descriptors**. These are small structures in which it describes itself. The first one has 18 bytes:
+When a device is plugged in, the host asks for its **descriptors**. These are small structures of bytes in which it describes itself. The first one has 18 bytes. Byte 0 is its length, byte 1 its kind. Bytes 2 and 3 are the version of USB, `0x0200` for 2.0. Byte 4 is the class, bytes 8 to 11 are the numbers of maker and product:
 
 ```c file=usb.c std=gnu17
 #include <stdint.h>
@@ -183,21 +191,21 @@ maker 0483, product 5740
 packets of up to 64 bytes
 ```
 
-From the two numbers for maker and product, the PC knows which driver it needs. And the **class** says what kind of device it is. For the usual classes (keyboard, memory, serial port, sound), every PC already has a driver. So if you build a device, let it look like a *serial port* (class 2, *CDC*), or like a keyboard. Then nobody has to install anything.
+The PC now looks for a driver. The **class** says what kind of device it is. For the usual classes (keyboard, memory, serial port, sound), every PC already has a driver. Only if the class is an unknown one does the PC need a special driver for exactly this maker and product. So if you build a device, write a known class into its descriptor, for example class 2, *CDC*. Then it appears as a serial port, and nobody has to install anything.
 
-You would never program USB from the registers up. Take the library of the chip maker, or *TinyUSB*. Your part is the descriptors, and the functions "something has arrived" and "there is room again". And with Linux, `lsusb -v` shows the descriptors of all devices that are plugged in.
+You would never program USB from the registers up. Take the library of the chip maker, or *TinyUSB*. Your part is the descriptors, and two functions that the library calls: "something has arrived", and "there is room again". And with Linux, `lsusb -v` shows the descriptors of all devices that are plugged in.
 
 ::: mistake The device that disappears during debugging
 **What you see:** you stop your USB device at a breakpoint. When you let it go on, the PC says "device not recognised".
 
-**Why:** the host asks all the time. If nobody answers for some milliseconds, it takes the device for dead, and throws it out.
+**Why:** the host asks all the time. For a while, the hardware can say "not ready yet" by itself. But the questions of the host about the device have to be answered by your program, and it stands still at the breakpoint. If no answer comes in time (depending on the question, between some milliseconds and a few seconds), the host takes the device for dead.
 
-**How to avoid it:** do not stop with a debugger while USB is running. Write into a ring buffer in the RAM, and look at it afterwards. The handler for USB must always come quickly, so do not lock interrupts for long.
+**How to avoid it:** do not stop with a debugger while USB is running. Let the program write short messages into a ring buffer in the RAM, and look at them afterwards. The handler for USB must always come quickly, so do not lock interrupts for long.
 :::
 
 ## Ethernet and lwIP [Core]
 
-**Ethernet** you know from the other side: sockets, TCP and UDP. In the chip, one sees what is below. A network chip delivers **frames** of up to 1518 bytes. Each one begins with the address of the receiver, that of the sender (6 bytes each, the *MAC address*), and a number that says what is in it:
+**Ethernet** you know from the other side: sockets, TCP and UDP. In the chip, one sees what is below. A network chip delivers **frames** of up to 1518 bytes. Each one begins with the address of the receiver, that of the sender (6 bytes each, the *MAC address*), and a number of 2 bytes that says what is in it. So the content begins at byte 14. With `0x0800`, this is an IP packet. In its header, byte 9 says what is in *it* (17 is UDP, 6 is TCP), and bytes 12 to 15 are the IP address of the sender:
 
 ```c file=ethernet.c std=gnu17
 #include <stdint.h>
@@ -223,13 +231,14 @@ int main(void)
     const uint8_t frame[] = {
         0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02, 0x00, 0x00, 0x12, 0x34, 0x56, 0x08, 0x00,
         0x45, 0x00, 0x00, 0x1C, 0x00, 0x01, 0x00, 0x00, 0x40, 0x11, 0x00, 0x00,
-        192, 168, 1, 50, 192, 168, 1, 255
+        192, 168, 1, 50, 192, 168, 1, 255,
+        0x13, 0x88, 0x13, 0x89, 0x00, 0x08, 0x00, 0x00
     };
     const uint8_t *ip = frame + 14;
 
     print_mac("to  ", frame);
     print_mac("from", frame + 6);
-    if (be16(frame + 12) == 0x0800) {
+    if (be16(frame + 12) == 0x0800 && sizeof frame >= 14 + 20) {
         printf("IPv4 from %u.%u.%u.%u, protocol %u (%s)\n", ip[12], ip[13], ip[14], ip[15],
                ip[9], ip[9] == 17 ? "UDP" : ip[9] == 6 ? "TCP" : "other");
     }
@@ -249,8 +258,8 @@ Under Linux, the kernel does everything above this: answering questions, repeati
 
 Your part consists of three things:
 
-1. **A driver below it:** "here is a frame that has arrived", and "send this frame". Between the network chip and the memory, DMA carries the data, with a chain of descriptors.
-2. **A regular call:** lwIP has clocks, for example for repeating packets. In the main loop, one calls `sys_check_timeouts()`.
+1. **A driver below it:** "here is a frame that has arrived", and "send this frame". Between the network chip and the memory, DMA carries the data.
+2. **A regular call:** lwIP has to do some things after a certain time, for example repeat a packet that nobody has confirmed. So in the main loop, one calls `sys_check_timeouts()`.
 3. **Functions above it:** without an operating system, there is no `read` that waits. In place of it, you register functions that lwIP calls: "somebody has connected", "data have arrived". With an RTOS, lwIP also offers the sockets that you know from [TCP sockets](15-09-tcp-sockets.md).
 
 And a chip in a network can be reached by everybody in this network. Everything from [Inside the kernel](15-14-inside-the-kernel.md) about data that one may not trust applies here as well: check each length *before* you use it.
@@ -301,14 +310,14 @@ kind 09:Room 5
 kind 03: 1A 18
 ```
 
-Kind `09` is the name. Kind `03` contains numbers of *services* that the device offers, here `181A` (the lower byte comes first), "environment". After connecting, one finds the values below it: *characteristics*, such as "temperature", each with a number of its own. One can read them, write them, or have oneself informed when they change. This tree is called **GATT**.
+Kind `01` says in some bits what the device can do. Kind `09` is the name. Kind `03` contains numbers of *services* that the device offers, here `181A` (the lower byte comes first), "environment". After connecting, one finds the values below it: *characteristics*, such as "temperature", each with a number of its own. So a device contains services, and a service contains characteristics. One can read them, write them, or have oneself informed when they change. This tree is called **GATT**.
 
 BLE is also something that nobody programs from the radio up. The makers deliver a finished part of the software, often without the source code. Your part is the tree of services, and the question how often the radio is switched on. This decides about the battery.
 
 ::: fun-fact A king with a bad tooth
 In the 1990s, several companies worked on a radio connection between phones and computers. Jim Kardach of Intel was just reading a novel about Vikings. In it, there was King Harald of Denmark, who lived in the 10th century, and had united quarrelling tribes under one crown. His nickname was *Blåtand*, "blue tooth", perhaps because of a dead tooth.
 
-Kardach suggested the name for the time being, until somebody from marketing found a better one. The better one did not come in time. And the sign on your phone consists of the two runes for H and B, the first letters of the king's name.
+The new radio was to unite something as well: devices of companies that competed with each other. So Kardach suggested "Bluetooth" for the time being, until somebody from marketing found a better name. But the better one was not ready when the technology was presented. And the sign on your phone consists of the two runes for H and B, the first letters of the king's name.
 :::
 
 ```quiz
@@ -335,9 +344,11 @@ For each of these, there are programs that listen in and take the messages apart
 
 ## PCIe: a door in the wall [Deeper]
 
-**PCIe** (*PCI Express*) is in every PC, and in larger chips with Linux. In small microcontrollers, you will not find it. Its idea is different from all the others: the device appears *in the memory map of the processor*. One reads and writes at an address, and the hardware makes messages out of it, which travel to the card and back. So a driver uses it like the registers that you know since Part 16, only with a cable in between.
+**PCIe** (*PCI Express*) is in every PC, and in larger chips with Linux. In small microcontrollers, you will not find it. Its idea is different from all the others: the device appears *in the memory map of the processor*. One reads and writes at an address, and the hardware makes messages out of it, which travel to the card and back. So a driver uses it like the registers that you know since Part 16, although they are on a card of its own.
 
-At the start, the PC looks through all places. Each card has an area of 256 bytes or more in which it introduces itself (*configuration space*). It says who it is, and how large the areas are that it would like to have (**BAR**, *base address register*). The size is asked for in a clever way: one writes only ones into the register, and reads it back. The bits that have remained 0 cannot be changed, and they tell the size:
+At the start, the PC looks into every slot in which a card could be. Each card has an area of 256 bytes or more in which it introduces itself (*configuration space*). It begins with the numbers of maker and device, lower byte first. Further behind, there are registers with the name **BAR** (*base address register*). Into each of them, the PC later writes the address at which the card should answer.
+
+But how much room does the card need there? The PC asks in a clever way: it writes only ones into the BAR, and reads it back. A card that needs 128 KB can only begin at multiples of 128 KB. So the lowest 17 bits of its address are always 0, and cannot be changed. The PC reads back `FFFE0000`. If one inverts this and adds 1, one has the size. (The lowest 4 bits have another meaning, so one deletes them first.)
 
 ```c file=pcie.c std=gnu17
 #include <stdint.h>
@@ -360,7 +371,7 @@ maker 8086, device 153E
 wants 128 KB
 ```
 
-`8086` is the number of Intel. (Whoever knows the name of their first famous processor will smile.) With `lspci -v`, you can see all cards in your Linux PC, with these numbers and areas. The PC then puts an address into each BAR, and from then on, the card answers there. Large amounts are not fetched by the processor. The card itself has a DMA, and writes directly into the memory of the PC (*bus master*).
+`8086` is the number of Intel. This is a small joke: the 8086 was the processor of theirs from which those in today's PCs descend. With `lspci -v`, you can see all cards in your Linux PC, with these numbers and areas. Large amounts are not fetched by the processor. The card itself has a DMA, and writes directly into the memory of the PC (*bus master*).
 
 The wires are pairs, as with USB and CAN, and each pair goes in one direction. One pair for each direction is a **lane**. A graphics card has 16 of them, and an SSD usually 4.
 
@@ -575,17 +586,17 @@ Write `ex4.c`. Each line of standard input is an Ethernet frame as hexadecimal d
 
 - `too short`, if it has fewer than 14 bytes
 - `ARP`, for the type `0806`
-- `IPv4 192.168.1.50 -> 192.168.1.255 UDP 5000 -> 5001, 4 bytes`, for the type `0800` with protocol 17: the ports are the first 4 bytes behind the IP header, and the number is the length field of UDP (bytes 4 and 5 of its header) minus 8
+- `IPv4 192.168.1.50 -> 192.168.1.255 UDP 5000 -> 5001, 4 bytes`, for the type `0800` with protocol 17. Behind the IP header comes the one of UDP: 2 bytes port of the sender, 2 bytes port of the receiver, 2 bytes length. The last number is this length minus 8
 - the same with `TCP` for protocol 6, but without `, 4 bytes`
 - `IPv4 192.168.1.50 -> 192.168.1.255 protocol 1`, for all other protocols
 - `type 86DD`, for everything else (4 hexadecimal digits)
 
-The IP header begins at byte 14. The lower 4 bits of its first byte are its length in steps of 4 bytes (at least 5), and the upper ones must be 4. Protocol: byte 9 of the header. Addresses: bytes 12 to 15 and 16 to 19. If something does not fit (version, length, not enough bytes for the header and the first 8 bytes behind it with UDP and TCP, UDP length below 8): `broken IPv4`.
+The type is at bytes 12 and 13. In all numbers, the higher byte comes first. The IP header begins at byte 14. The lower 4 bits of its first byte are its length in steps of 4 bytes (at least 5), and the upper ones must be 4. Protocol: byte 9 of the header. Addresses: bytes 12 to 15 and 16 to 19. Print `broken IPv4` if one of these is true: there are not enough bytes for the IP header; its version is not 4 or its length below 5; with UDP or TCP, there are fewer than 8 bytes behind it; the length of UDP is below 8.
 
-A line with other characters, an odd number of digits, an empty one, or a too long one: `line N: wrong` on stderr and exit status 2.
+At the first line with other characters, with an odd number of digits, that is empty or too long, the program stops: `line N: wrong` on stderr and exit status 2.
 
 ::: hint
-Check first, then read. A function `static bool has(size_t size, size_t needed)` is not necessary. But ask before each access: how many bytes do I need up to here?
+Check first, then read. Ask before each access: how many bytes do I need up to here?
 :::
 
 ::: solution
@@ -706,14 +717,16 @@ This is the beginning of a program such as Wireshark. It looks harmless, but cou
 :::
 
 ::: challenge 5 The family of descriptors
-After the device descriptor, the host asks for the *configuration*. It gets many descriptors one behind the other, and each begins with its length and its kind. Write `ex5.c`. It reads the bytes as hexadecimal numbers from standard input, with spaces or new lines between them (at most 1000), and prints a tree:
+A USB device can do several things at once. A headset, for example, plays sound, records sound, and has buttons. Each of these tasks is called an **interface**, and has its own class and its own endpoints. All interfaces together are the **configuration** of the device.
+
+After the device descriptor, the host asks for this configuration. It gets many descriptors one behind the other, and each begins with its length and its kind: first the configuration, then an interface with its endpoints, then the next interface. Write `ex5.c`. It reads the bytes as hexadecimal numbers from standard input, with spaces or new lines between them (at most 1000), and prints a tree:
 
 - Kind 2 (configuration, at least 9 bytes): `configuration: N interfaces, N mA`. The number of interfaces is byte 4. Byte 8 is the current in steps of 2 mA.
 - Kind 4 (interface, at least 9 bytes): two spaces, `interface N: class N`. Byte 2 is the number, byte 5 the class. For the classes 2, 3, 8 and 10, append ` (communication)`, ` (input device)`, ` (memory)`, ` (data)`.
 - Kind 5 (endpoint, at least 7 bytes): four spaces, `endpoint 1 in, bulk, 64 bytes`. Byte 2: the lower 4 bits are the number, bit 7 set means `in`, otherwise `out`. The lower 2 bits of byte 3: 0 `control`, 1 `isochronous`, 2 `bulk`, 3 `interrupt`. Bytes 4 and 5: the size, lower byte first, and of it only the lowest 11 bits.
 - All other kinds are skipped.
 
-At the end, compare the number of interfaces that were found (different numbers; the same one can occur several times) with the one in the configuration: `ok`, or `N interfaces promised, N found` and exit status 1.
+At the end, compare the number of interfaces that were found with the one in the configuration. (If the same interface number occurs several times, count it once.) Print `ok`, or `N interfaces promised, N found` and exit status 1.
 
 If a length is below 2 or reaches beyond the end, or if a known kind is too short: `broken at byte N` on stderr (the place at which the descriptor begins, counted from 0), and 1. If the first descriptor is not of kind 2: `no configuration` on stderr and 1. Something that is not a byte: `wrong` on stderr and 2.
 
@@ -884,7 +897,7 @@ why: This single comparison has been forgotten in many well-known security holes
 | You need | Take |
 |---|---|
 | a sensor on the same board | I2C or SPI |
-| many devices in a machine | CAN or RS-485 |
+| many devices in a machine | CAN, or RS-485 (see [UART with interrupts](17-09-uart-with-interrupts.md)) |
 | sound | I2S |
 | gigabytes of recordings | SD card |
 | a plug for the PC | USB as a serial port |
