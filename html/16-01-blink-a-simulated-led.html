@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blink a simulated LED - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-01" data-slug="16-01-blink-a-simulated-led">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Blink a simulated LED</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-01</p>
+<h1>Blink a simulated LED</h1>
+<p>Go through your home in your mind, and count the computers. The laptop, the phone, perhaps a games console. Have you finished?</p>
+<p>The washing machine has one. The microwave oven, too, and the electric toothbrush, the remote control, the headphones, the smoke detector, the kitchen scales, the bathroom thermometer. In a modern car, there are often more than a hundred. Each of them contains a small chip with a processor, and a program is running in it, day and night.</p>
+<p>Somebody has written each of these programs, and most of them were written in C. They have no screen, no keyboard and no files. Nobody starts them, and they never end. When the current comes, they begin, and when it goes, they stop.</p>
+<p>The first program that everybody writes for such a chip does not print <code class="whole">Hello, World</code>. How should it, without a screen? It lets a lamp blink. You will write it in this chapter: first for a chip that is only simulated on your computer. And then, without changing a single line, as machine code for a real kind of processor. An <em>emulator</em> will execute it, a program that imitates this processor instruction by instruction.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what firmware is, and what is different from a normal program</li>
+<li>Switch an LED on and off by writing to an address</li>
+<li>Explain why the main loop never ends</li>
+<li>Build a program for a Cortex-M3, and let it run in QEMU</li>
+<li>Say what a simulation can show, and what it cannot</li>
+</ul>
+</section>
+
+<h2 id="what-is-firmware">What is firmware?</h2>
+<p><strong>Firmware</strong> is the program that lives in a device and makes it work. The chip on which it runs is usually a <strong>microcontroller</strong>: a processor, memory, and connections to the outside world, all in one single piece, often for less than one euro. The part that executes the instructions is called the <strong>core</strong>.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>A program under Linux</th>
+  <th>Firmware on a small chip</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>who starts it?</td>
+  <td>the user, or another program</td>
+  <td>the current</td>
+</tr>
+<tr>
+  <td>below it</td>
+  <td>the operating system</td>
+  <td>nothing</td>
+</tr>
+<tr>
+  <td>memory</td>
+  <td>gigabytes</td>
+  <td>often 16 to 512 <em>kilo</em>bytes</td>
+</tr>
+<tr>
+  <td>where is the program?</td>
+  <td>on the disk, and is loaded</td>
+  <td>fixed in the flash memory of the chip, which keeps its content without current</td>
+</tr>
+<tr>
+  <td>output</td>
+  <td>screen, files, network</td>
+  <td><em>pins</em>, small metal legs that carry a voltage or do not</td>
+</tr>
+<tr>
+  <td>end</td>
+  <td><code class="whole">return 0</code></td>
+  <td>never</td>
+</tr>
+<tr>
+  <td>after a wrong pointer</td>
+  <td>&quot;Segmentation fault&quot;</td>
+  <td>anything: standing still, wrong values, a new start</td>
+</tr>
+</tbody>
+</table>
+<p>The language remains the same. Pointers, structures, bits, <code class="whole">volatile</code>: you already know everything that you need for it. What is new is that there is nobody any more between you and the hardware.</p>
+
+<h2 id="an-led-is-a-bit-at-an-address">An LED is a bit at an address</h2>
+<p>How does one switch on a lamp from C? There is no function for it, and no keyword. The makers of the chip have connected certain <em>addresses</em> with the hardware. Such a place is called a <strong>register</strong>. If you write a number there, no memory cell changes. Something happens.</p>
+<p>On the board that we use in this part, two green LEDs belong to the register at the address <code class="whole">0x40028000</code>. Bit 0 is the first LED, and bit 1 the second one:</p>
+
+<figure class="diagram layers" role="img" aria-label="The LED register at address 0x40028000 with 32 bits. Bits 31 to 2 are not used here, bit 1 is LED 1, bit 0 is LED 0."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>bits 31 to 2</strong></b><span><strong>bit 1</strong></span><span><strong>bit 0</strong></span></div><div class="layer"><b>not used here</b><span>LED 1</span><span>LED 0</span></div></div></div></figure>
+<p>So &quot;switch on LED 0&quot; is an assignment. For this, one needs a pointer to this address:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> LEDS (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028000</span>)
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">LEDS = <span class="t-num">1</span>;                   <span class="t-com">/* bit 0 is 1: LED 0 is on */</span>
+</span><span class="ln" data-n="4">LEDS = <span class="t-num">0</span>;                   <span class="t-com">/* both off */</span>
+</span></code></pre></figure>
+<p>Read the first line from the inside to the outside: <code class="whole">0x40028000</code> is a number. The cast turns it into a pointer to a <code class="whole">volatile uint32_t</code>, and the star in front follows this pointer. After that, <code class="whole">LEDS</code> can be used like a variable, only that it lies in the hardware.</p>
+<p><code class="whole">volatile</code> is necessary here. Without it, the compiler would think: &quot;nobody reads this variable, and nobody needs the 1 before it becomes 0&quot;. You have seen this in <a href="13-07-volatile.html">volatile</a>.</p>
+<p>Controlling hardware in this way, by addresses, is called <strong>memory-mapped I/O</strong> (input/output). The processor does not know that there is an LED behind the address. For it, it is an ordinary store instruction.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The switchboard in the basement</span></p><p>Imagine a long row of letter boxes. If you put a note into most of them, it simply lies there, until you take it out again. This is the memory. But some boxes have no bottom. Behind them, a cable leads to somewhere in the house. Whoever puts in a 1 there switches on the light in the stairwell.</p>
+<p>From the outside, both kinds look the same. Only the plan of the house, the <em>data sheet</em>, tells you which box leads where.</p>
+<p><strong>Where this breaks down:</strong> from a letter box, one takes out what one has put in. With a register, this need not be so. Some show something quite different when reading from what was written, and some cannot be read at all.</p>
+</section>
+
+<h2 id="first-on-the-pc">First on the PC</h2>
+<p>One can test firmware on a PC, if one replaces the hardware by something that behaves similarly. On your PC, there is no LED behind <code class="whole">0x40028000</code>, and writing there would crash the program. So we put this decision into a header, <code class="whole">board.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">board.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BOARD_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BOARD_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#ifdef</span> __arm__                          <span class="t-com">/* the real address on the board */</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> LEDS (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028000</span>)
+</span><span class="ln" data-n="8"><span class="t-pre">#else</span>                                   <span class="t-com">/* on the PC: an ordinary variable */</span>
+</span><span class="ln" data-n="9"><span class="t-key">extern</span> <span class="t-key">volatile</span> uint32_t simulated_leds;
+</span><span class="ln" data-n="10"><span class="t-pre">#define</span> LEDS simulated_leds
+</span><span class="ln" data-n="11"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Bit 0: LED 0. Bit 1: LED 1. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> { LED0 = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, LED1 = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">wait_ms</span>(<span class="t-key">int</span> ms);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>The compiler for the chip defines <code class="whole">__arm__</code>, and the one for a usual PC does not. (If your PC itself has an ARM processor with 64 bits, <code class="whole">__aarch64__</code> is defined there, and not <code class="whole">__arm__</code>. So this works, too.)</p>
+<p>And here is the whole firmware:</p>
+
+<figure class="code"><figcaption><span class="file">blink.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="6">        LEDS = LED0;
+</span><span class="ln" data-n="7">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="8">        LEDS = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic blink.c sim.c -o blink</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic blink.c sim.c -o blink">Copy</button></div><div class="cmd"><code>./blink</code><button type="button" class="copy" data-copy="./blink">Copy</button></div></details></figure>
+<p><code class="whole">for (;;)</code> is a loop without a condition, so it never ends. This is right here. Where should <code class="whole">main</code> return to? There is nobody who has called it and who is waiting for a result.</p>
+<p>For the PC, the function <code class="whole">wait_ms</code> is still missing. In the simulation, it does not really wait. It writes down what the LEDs show during this time. After 3 simulated seconds, it prints the picture, and ends the program:</p>
+
+<figure class="code"><figcaption><span class="file">sim.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* The board on the PC. One character stands for 100 ms. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { STEP = <span class="t-num">100</span>, STEPS = <span class="t-num">30</span>, LED_COUNT = <span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">volatile</span> uint32_t simulated_leds;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_and_end</span>(<span class="t-key">char</span> picture[LED_COUNT][STEPS + <span class="t-num">1</span>])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> led = <span class="t-num">0</span>; led &lt; LED_COUNT; led++) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;LED %d  %s\n&quot;</span>, led, picture[led]);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">void</span> <span class="t-fn">wait_ms</span>(<span class="t-key">int</span> ms)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> <span class="t-key">char</span> picture[LED_COUNT][STEPS + <span class="t-num">1</span>];
+</span><span class="ln" data-n="21">    <span class="t-key">static</span> <span class="t-key">int</span> now = <span class="t-num">0</span>;                         <span class="t-com">/* simulated time in ms */</span>
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ms; i++) {
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (now % STEP == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">            <span class="t-key">for</span> (<span class="t-key">int</span> led = <span class="t-num">0</span>; led &lt; LED_COUNT; led++) {
+</span><span class="ln" data-n="26">                picture[led][now / STEP] = simulated_leds &gt;&gt; led &amp; <span class="t-num">1u</span> ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;.&#x27;</span>;
+</span><span class="ln" data-n="27">            }
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        now++;
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (now == STEP * STEPS) {
+</span><span class="ln" data-n="31">            <span class="t-fn">print_and_end</span>(picture);
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  #####.....#####.....#####.....
+LED 1  ..............................</samp></pre></figure>
+<p>(Compile it with <code>gcc -std=gnu17 blink.c sim.c -o blink</code>.) Half a second on, half a second off, three times in three seconds. LED 1 stays dark.</p>
+<p>You do not have to understand each line of <code class="whole">sim.c</code>. It is the test bench, and not the firmware. In the firmware, there is not a single <code class="whole">printf</code>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens if you write <code>*(volatile uint32_t *)0x40028000 = 1;</code> in a normal program on your PC?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>An LED on the keyboard goes on</span><span class="fb" hidden>The address only has this meaning on our board.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The program crashes, normally with a segmentation fault</span><span class="fb" hidden>Yes. This address does not belong to your process.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Nothing, the line is skipped</span><span class="fb" hidden><code class="whole">volatile</code> even forces the compiler to execute it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Which hardware lies behind which address is different for each chip. On a PC with an operating system, a program may not get there at all.</p></details></fieldset>
+
+<h2 id="now-on-the-chip">Now on the chip</h2>
+<p>The real thing needs three more pieces:</p>
+<ul>
+<li><strong>another compiler:</strong> <code class="whole">arm-none-eabi-gcc</code> (on Ubuntu: <code>sudo apt install gcc-arm-none-eabi qemu-system-arm</code>) runs on your PC, but creates machine code for ARM. (<code class="whole">none</code> means: without an operating system.) This is called <em>cross-compiling</em>.</li>
+<li><strong>two files that prepare the start:</strong> <code class="whole">startup.c</code> and <code class="whole">chip.ld</code>. They say what the processor does first, and what goes where in the memory. For the moment, we simply use them. You find them, like all files of this chapter, in the folder <code>code/16-01-blink-a-simulated-led/</code>. They are explained in <span class="soon" title="This chapter is not written yet">Startup code</span> and <span class="soon" title="This chapter is not written yet">Linker scripts</span>.</li>
+<li><strong>a chip.</strong> We use <strong>QEMU</strong>, a program that imitates whole computers. Our board is called <code class="whole">mps2-an385</code>, with a Cortex-M3. This is one of the most widespread processor cores for microcontrollers.</li>
+</ul>
+<p>On the board, <code class="whole">wait_ms</code> must really wait. For this, there is another register. At the address <code class="whole">0x40028014</code>, the board counts up by itself, 100 times per second. So one count takes 10 ms, and 500 ms are 50 counts. (Times below 10 ms are not possible with it.)</p>
+
+<figure class="code"><figcaption><span class="file">chip.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* Counts up by itself, 100 times per second. Only for reading. */</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> CLOCK_100HZ (*(<span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028014</span>)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">wait_ms</span>(<span class="t-key">int</span> ms)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    uint32_t start = CLOCK_100HZ;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (CLOCK_100HZ - start &lt; (uint32_t)ms / <span class="t-num">10</span>) {
+</span><span class="ln" data-n="11">        <span class="t-com">/* look again, until enough time has passed */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+<p>Look at this loop with the eyes of a normal programmer: nobody in it changes anything, so it would have to run for ever. But the number changes, because hardware is behind it. This is the other half of memory-mapped I/O: <em>reading</em> a register asks the device.</p>
+
+
+
+
+<p>Now we build it, and let it run for a bit more than two seconds. The option <code class="whole">-trace &quot;led_change*&quot;</code> makes QEMU report each change of an LED, and <code class="whole">grep</code> picks out ours, which is called <code class="whole">USERLED0</code> there:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -O2 -Wall -ffreestanding -nostdlib -T chip.ld startup.c chip.c blink.c -o blink.elf</kbd>
+<kbd>$ timeout 2.3 qemu-system-arm -M mps2-an385 -display none -serial none -monitor none -kernel blink.elf -trace &quot;led_change*&quot; 2&gt;&amp;1 | grep USERLED0</kbd>
+led_change_intensity LED desc:&#x27;USERLED0&#x27; color:green intensity 0% -&gt; 100%
+led_change_intensity LED desc:&#x27;USERLED0&#x27; color:green intensity 100% -&gt; 0%
+led_change_intensity LED desc:&#x27;USERLED0&#x27; color:green intensity 0% -&gt; 100%
+led_change_intensity LED desc:&#x27;USERLED0&#x27; color:green intensity 100% -&gt; 0%
+led_change_intensity LED desc:&#x27;USERLED0&#x27; color:green intensity 0% -&gt; 100%
+<kbd>$ arm-none-eabi-size blink.elf</kbd>
+   text	   data	    bss	    dec	    hex	filename
+    176	      0	      0	    176	     b0	blink.elf</samp></pre></figure>
+<p>It blinks. (The first line comes from QEMU itself. When switching on, it begins with all lamps on. So our first <code class="whole">LEDS = LED0</code> changes nothing for LED 0. After that, every line is half a second later than the one before.) <code class="whole">blink.c</code> was not changed for this. Below it, there is no Linux, no C library and no other program: after switching on, the very first instruction that the processor executes is one of ours.</p>
+<p><code class="whole">timeout</code> ends QEMU, because the firmware never ends by itself. If you start it without <code class="whole">timeout</code>, Ctrl+C ends it. And the last command shows how small everything is: the complete program with its preparations is smaller than this paragraph.</p>
+
+<figure class="diagram flow" role="img" aria-label="blink.c is built twice: with sim.c by gcc for the PC, which prints a picture, and with chip.c, startup.c and chip.ld by arm-none-eabi-gcc for the chip, which runs in QEMU or on a real board."><div aria-hidden="true"><div class="tree"><span class="node still"><span><code class="whole">blink.c</code>: the firmware</span></span><ul><li><span class="node "><span>with <code class="whole">sim.c</code>, by <code class="whole">gcc</code></span></span><ul><li><span class="node still"><span>runs on the PC, and prints a picture</span></span></li></ul></li><li><span class="node "><span>with <code class="whole">chip.c</code>, <code class="whole">startup.c</code>, <code class="whole">chip.ld</code>, by <code class="whole">arm-none-eabi-gcc</code></span></span><ul><li><span class="node still"><span>runs on the chip, in QEMU</span></span></li></ul></li></ul></div></div></figure>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">One LED switches off the other one</span></p><p>First, LED 0 should go on, and one second later, LED 1 <em>in addition</em>:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">both.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    LEDS = LED0;
+</span><span class="ln" data-n="6">    <span class="t-fn">wait_ms</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="7">    LEDS = LED1;                <span class="t-com">/* wrong: LED 0 goes off */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="9">        <span class="t-fn">wait_ms</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic both.c sim.c -o both</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic both.c sim.c -o both">Copy</button></div><div class="cmd"><code>./both</code><button type="button" class="copy" data-copy="./both">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  ##########....................
+LED 1  ..........####################</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> as soon as LED 1 goes on, LED 0 goes off.</p>
+<p><strong>Why:</strong> both LEDs are in the <em>same</em> register. <code class="whole">LEDS = LED1</code> writes all 32 bits, and in this number, bit 0 is 0.</p>
+<p><strong>How to avoid it:</strong> only change your own bit. <code class="whole">LEDS |= LED1;</code> switches on, <code class="whole">LEDS &amp;= ~LED1;</code> switches off, <code class="whole">LEDS ^= LED1;</code> changes over. You know this from <a href="04-12-bitwise-basics.html">Bitwise basics</a>. (There is a trap in it as soon as interrupts are added. More about this in <span class="soon" title="This chapter is not written yet">Register hazards</span>.)</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Forgetting volatile</span></p><figure class="code"><figcaption><span class="file">forgetful.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> LEDS (*(uint32_t *)<span class="t-num">0x40028000</span>)          <span class="t-com">/* volatile is missing */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">flash</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    LEDS = <span class="t-num">1</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000000</span>; i++) {
+</span><span class="ln" data-n="9">        <span class="t-com">/* wait a little */</span>
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    LEDS = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - forgetful.c | sed -n &#x27;/^flash:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+flash:
+	movs	r2, #0
+	ldr	r3, .L3
+	str	r2, [r3]
+	bx	lr</samp></pre></figure>
+<p><strong>What you see:</strong> the LED never goes on. Without the optimiser, it works.</p>
+<p><strong>Why:</strong> there is only one <code class="whole">str</code> (store) in the machine code, the one with the 0. The compiler believes that nobody sees the 1 before it is overwritten, so it has thrown it away. The loop has disappeared as well, because it does nothing.</p>
+<p><strong>How to avoid it:</strong> every access to a register needs <code class="whole">volatile</code>. And for waiting, one asks a clock, as in <code class="whole">chip.c</code>, and does not count in an empty loop. In the headers of the chip makers, it is always there.</p>
+</section>
+<p>Two more in one line each:</p>
+<ul>
+<li><strong><code class="whole">main</code> returns.</strong> On a chip, the program then runs on somewhere, or stops. So the main loop is always endless.</li>
+<li><strong>Blinking without waiting.</strong> The LED then changes a million times per second. The eye only sees that it is half as bright.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">No board? No problem. With a board?</span></p><p>Everything in Parts 16 to 19 runs in QEMU, so you do not need to buy anything. If you want to have something real on your table, a board such as the <em>Nucleo-F103RB</em> (Cortex-M3) is suitable. But there, the addresses are different, and one has to wake up the pins first (this is the subject of the next chapter). The way there is described at the end of the chapters concerned. NOT TESTED for this book: no real board was available.</p>
+</section>
+
+<h3 id="what-a-simulation-cannot-show">What a simulation cannot show</h3>
+<table>
+<thead>
+<tr>
+  <th>Already on the PC</th>
+  <th>In QEMU as well</th>
+  <th>Only on a real board</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the logic: which bit, in which order</td>
+  <td>whether the program starts at all</td>
+  <td>whether the LED is connected the right way round</td>
+</tr>
+<tr>
+  <td>calculations, tables, state machines</td>
+  <td>the registers that QEMU knows</td>
+  <td>exact times: QEMU does not count single clock cycles</td>
+</tr>
+<tr>
+  <td>sanitizers, tests, gdb</td>
+  <td>crashes and wrong addresses</td>
+  <td>electrical things, and how long the battery lasts</td>
+</tr>
+</tbody>
+</table>
+<p>That is why one works in three steps: first the PC, then the emulator, then the real hardware. Most mistakes are already found in the first step, where searching is easy.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">You are there</span></p><p>From now on, this box is no longer necessary. The rest of the book <em>is</em> firmware.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why does everybody begin with an LED?</span></p><p>Because it answers the most important question: &quot;Is my program running at all?&quot; On a new board, a hundred things can be wrong: the power supply, the cable, the linker script, the clock. If the LED blinks, all of them are right. Experienced developers do this first on each new board, too. And many devices keep the LED later as a sign of life.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-look-at-the-machine-code">A look at the machine code</h2><span class="tag">Deeper</span></summary><p>What does the processor really do when an LED goes on? One can take the finished program apart:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn blink.elf | sed -n &#x27;/&lt;main&gt;:/,/^$/p&#x27;</kbd>
+0000008c &lt;main&gt;:
+  8c:	movs	r5, #1
+  8e:	push	{r3, lr}
+  90:	ldr	r4, [pc, #24]	@ (ac &lt;main+0x20&gt;)
+  92:	mov.w	r0, #500	@ 0x1f4
+  96:	str	r5, [r4, #0]
+  98:	bl	68 &lt;wait_ms&gt;
+  9c:	movs	r3, #0
+  9e:	mov.w	r0, #500	@ 0x1f4
+  a2:	str	r3, [r4, #0]
+  a4:	bl	68 &lt;wait_ms&gt;
+  a8:	b.n	92 &lt;main+0x6&gt;
+  aa:	nop
+  ac:	.word	0x40028000</samp></pre></figure>
+<p>You know the instructions from <a href="13-15-reading-assembly.html">Reading assembly</a>. The address <code class="whole">0x40028000</code> is loaded into a register of the processor. (The word has two meanings: <em>processor registers</em> such as <code class="whole">r4</code> are the fast storage places in the core. <em>Hardware registers</em> such as <code class="whole">LEDS</code> have an address.) After that, each switching is one single instruction: <code class="whole">str</code>. At the end, a jump leads back to the beginning. There is no way out.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="details">Details</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>The cast from a number to a pointer</strong> is implementation-defined (section 6.3.2.3 of the C standard). All compilers for microcontrollers do what one expects.</li>
+<li><strong>Which addresses are permitted?</strong> With a Cortex-M, the address space is divided in a fixed way: from <code class="whole">0x00000000</code> the program, from <code class="whole">0x20000000</code> the RAM, from <code class="whole">0x40000000</code> the devices. The area for devices has special properties: the processor does not change the order of accesses there, and does not execute any code from it.</li>
+<li><strong><code class="whole">mps2-an385</code></strong> is not a board that one can buy in a shop. It is a development board of the company Arm. Its registers are described in the document &quot;Application Note AN385&quot;. For learning, it has an advantage: QEMU imitates it well.</li>
+<li><strong><code class="whole">-ffreestanding</code></strong> tells the compiler that there is no complete C library, and that <code class="whole">main</code> has no special meaning. <code class="whole">-nostdlib</code> tells the linker not to add any libraries or start files.</li>
+<li><strong>Reading <code class="whole">LEDS</code> back</strong> works on this board. With other chips, there are separate registers for writing and for reading. So the data sheet decides whether <code class="whole">|=</code> is possible.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Copy <code class="whole">board.h</code> and <code class="whole">sim.c</code> from <code>code/16-01-blink-a-simulated-led/</code> into your folder. Compile with <code>gcc -std=gnu17 ex1.c sim.c -o ex1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What do the lamps do?</span></h3><p>Draw the picture for both LEDs, with one character for 100 ms: <code class="whole">#</code> for on, <code class="whole">.</code> for off. The simulation runs for 3 seconds, so there are 30 characters.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    LEDS = LED1;
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="7">        <span class="t-fn">wait_ms</span>(<span class="t-num">200</span>);
+</span><span class="ln" data-n="8">        LEDS ^= LED0;
+</span><span class="ln" data-n="9">        <span class="t-fn">wait_ms</span>(<span class="t-num">300</span>);
+</span><span class="ln" data-n="10">        LEDS ^= LED0 | LED1;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c sim.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c sim.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then replace the second <code class="whole">^=</code> by <code class="whole">=</code>, and predict again.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write down the register after each line: at first, it is <code class="whole">10</code> in binary.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  ..###..###..###..###..###..###
+LED 1  #####.....#####.....#####.....</samp></pre></figure>
+<p>At the beginning, the register is <code class="whole">10</code>. After 200 ms, bit 0 changes: <code class="whole">11</code>. After another 300 ms, both change: <code class="whole">00</code>. 200 ms later, <code class="whole">01</code>, and then 300 ms later, <code class="whole">10</code> again. So everything repeats after one second.</p>
+<p>With <code class="whole">=</code> in the last line, the register is always <code class="whole">11</code> there. Then <code class="whole">^= LED0</code> makes <code class="whole">10</code> out of it after 200 ms, for 300 ms. So LED 1 stays on, and LED 0 is on for 200 ms and off for 300 ms from then on.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The heartbeat</span></h3><p>Many devices do not blink evenly, but like a heart: two short beats, and then a pause. Complete the program for LED 0: 100 ms on, 100 ms off, 100 ms on, 700 ms off. LED 1 should be on all the time, and must not flicker.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">beat</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-com">/* TODO: LED 0 on for 100 ms, without changing LED 1 */</span>
+</span><span class="ln" data-n="6">    <span class="t-fn">wait_ms</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="12">        <span class="t-fn">beat</span>();
+</span><span class="ln" data-n="13">        <span class="t-fn">wait_ms</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="14">        <span class="t-fn">beat</span>();
+</span><span class="ln" data-n="15">        <span class="t-fn">wait_ms</span>(<span class="t-num">700</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c sim.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c sim.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">|=</code> for switching on, <code class="whole">&amp;= ~</code> for switching off. And who switches on LED 1?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">beat</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    LEDS |= LED0;
+</span><span class="ln" data-n="6">    <span class="t-fn">wait_ms</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="7">    LEDS &amp;= ~LED0;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    LEDS |= LED1;
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="14">        <span class="t-fn">beat</span>();
+</span><span class="ln" data-n="15">        <span class="t-fn">wait_ms</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">beat</span>();
+</span><span class="ln" data-n="17">        <span class="t-fn">wait_ms</span>(<span class="t-num">700</span>);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c sim.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c sim.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  #.#.......#.#.......#.#.......
+LED 1  ##############################</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/16-01/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-01 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-01 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-01#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The level crossing</span></h3><p>At a level crossing, two lamps blink in turns: when one is on, the other one is off, each for 500 ms. This program does something else. Find the mistake, and repair it.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    LEDS = LED0;
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="7">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="8">        LEDS |= LED1;
+</span><span class="ln" data-n="9">        LEDS &amp;= LED0;
+</span><span class="ln" data-n="10">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="11">        LEDS |= LED0;
+</span><span class="ln" data-n="12">        LEDS &amp;= LED1;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c sim.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c sim.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What remains after <code class="whole">&amp;= LED0</code>? And what should remain?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    LEDS = LED0;
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="7">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="8">        LEDS |= LED1;
+</span><span class="ln" data-n="9">        LEDS &amp;= ~LED0;
+</span><span class="ln" data-n="10">        <span class="t-fn">wait_ms</span>(<span class="t-num">500</span>);
+</span><span class="ln" data-n="11">        LEDS |= LED0;
+</span><span class="ln" data-n="12">        LEDS &amp;= ~LED1;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c sim.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c sim.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  #####.....#####.....#####.....
+LED 1  .....#####.....#####.....#####</samp></pre></figure></div></div></div>
+<p>The <code class="whole">~</code> was missing. <code class="whole">LEDS &amp;= LED0</code> keeps <em>only</em> bit 0, and deletes all others. It is even shorter with <code class="whole">LEDS ^= LED0 | LED1;</code>, because both always change over at the same time.</p>
+</details><p>Save your program as <code>my-work/16-01/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-01 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-01 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-01#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">An alarm with a pattern</span></h3><p>Write <code class="whole">ex4.c</code>. LED 0 blinks fast: 100 ms on, 100 ms off, five times. Then it is off for 500 ms. All this repeats without end. LED 1 shows the alarm itself: it is on during the five flashes (for 1000 ms altogether), and off during the pause. Store the durations and the number in an <code class="whole">enum</code>, so that they are easy to change.</p>
+
+<details class="hint"><summary>Hint</summary><p>An inner loop for the five flashes, and the outer one without end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { FLASHES = <span class="t-num">5</span>, FLASH_MS = <span class="t-num">100</span>, PAUSE_MS = <span class="t-num">500</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="8">        LEDS |= LED1;
+</span><span class="ln" data-n="9">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; FLASHES; i++) {
+</span><span class="ln" data-n="10">            LEDS |= LED0;
+</span><span class="ln" data-n="11">            <span class="t-fn">wait_ms</span>(FLASH_MS);
+</span><span class="ln" data-n="12">            LEDS &amp;= ~LED0;
+</span><span class="ln" data-n="13">            <span class="t-fn">wait_ms</span>(FLASH_MS);
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        LEDS &amp;= ~LED1;
+</span><span class="ln" data-n="16">        <span class="t-fn">wait_ms</span>(PAUSE_MS);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c sim.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c sim.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  #.#.#.#.#......#.#.#.#.#......
+LED 1  ##########.....##########.....</samp></pre></figure></div></div></div>
+<p>In the emulator, the same file runs with <code class="whole">chip.c</code> in place of <code class="whole">sim.c</code>.</p>
+</details><p>Save your program as <code>my-work/16-01/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-01 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-01 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-01#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Morse code</span></h3><p>Write <code class="whole">ex5.c</code>. LED 0 sends the text <code class="whole">ET</code> in Morse code, again and again. A dot is on for 100 ms, and a dash for 300 ms. After each of them, there is a pause of 100 ms. After each letter, 200 ms more, and after the text, another 400 ms more. Write a function <code class="whole">send(const char *text)</code>, which gets normal letters, so <code class="whole">send(&quot;ET&quot;)</code>. It looks up the code of each letter in a table from A to Z, in which <code class="whole">.</code> stands for a dot and <code class="whole">-</code> for a dash. Other characters are ignored. LED 1 stays off.</p>
+<p>The table: A <code class="whole">.-</code>, B <code class="whole">-...</code>, C <code class="whole">-.-.</code>, D <code class="whole">-..</code>, E <code class="whole">.</code>, F <code class="whole">..-.</code>, G <code class="whole">--.</code>, H <code class="whole">....</code>, I <code class="whole">..</code>, J <code class="whole">.---</code>, K <code class="whole">-.-</code>, L <code class="whole">.-..</code>, M <code class="whole">--</code>, N <code class="whole">-.</code>, O <code class="whole">---</code>, P <code class="whole">.--.</code>, Q <code class="whole">--.-</code>, R <code class="whole">.-.</code>, S <code class="whole">...</code>, T <code class="whole">-</code>, U <code class="whole">..-</code>, V <code class="whole">...-</code>, W <code class="whole">.--</code>, X <code class="whole">-..-</code>, Y <code class="whole">-.--</code>, Z <code class="whole">--..</code></p>
+<p>Test it also with <code class="whole">SOS</code>. (The simulation ends after 3 seconds, so you only see the beginning.)</p>
+
+<details class="hint"><summary>Hint</summary><p><code>static const char *const codes[26]</code>, and the place is <code class="whole">letter - 'A'</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { DOT_MS = <span class="t-num">100</span>, DASH_MS = <span class="t-num">300</span>, GAP_MS = <span class="t-num">100</span>, LETTER_MS = <span class="t-num">200</span>, TEXT_MS = <span class="t-num">400</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> codes[<span class="t-num">26</span>] = {
+</span><span class="ln" data-n="6">    <span class="t-str">&quot;.-&quot;</span>, <span class="t-str">&quot;-...&quot;</span>, <span class="t-str">&quot;-.-.&quot;</span>, <span class="t-str">&quot;-..&quot;</span>, <span class="t-str">&quot;.&quot;</span>, <span class="t-str">&quot;..-.&quot;</span>, <span class="t-str">&quot;--.&quot;</span>, <span class="t-str">&quot;....&quot;</span>, <span class="t-str">&quot;..&quot;</span>, <span class="t-str">&quot;.---&quot;</span>, <span class="t-str">&quot;-.-&quot;</span>, <span class="t-str">&quot;.-..&quot;</span>,
+</span><span class="ln" data-n="7">    <span class="t-str">&quot;--&quot;</span>, <span class="t-str">&quot;-.&quot;</span>, <span class="t-str">&quot;---&quot;</span>, <span class="t-str">&quot;.--.&quot;</span>, <span class="t-str">&quot;--.-&quot;</span>, <span class="t-str">&quot;.-.&quot;</span>, <span class="t-str">&quot;...&quot;</span>, <span class="t-str">&quot;-&quot;</span>, <span class="t-str">&quot;..-&quot;</span>, <span class="t-str">&quot;...-&quot;</span>, <span class="t-str">&quot;.--&quot;</span>, <span class="t-str">&quot;-..-&quot;</span>,
+</span><span class="ln" data-n="8">    <span class="t-str">&quot;-.--&quot;</span>, <span class="t-str">&quot;--..&quot;</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send_letter</span>(<span class="t-key">const</span> <span class="t-key">char</span> *code)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (; *code != <span class="t-str">&#x27;\0&#x27;</span>; code++) {
+</span><span class="ln" data-n="14">        LEDS |= LED0;
+</span><span class="ln" data-n="15">        <span class="t-fn">wait_ms</span>(*code == <span class="t-str">&#x27;.&#x27;</span> ? DOT_MS : DASH_MS);
+</span><span class="ln" data-n="16">        LEDS &amp;= ~LED0;
+</span><span class="ln" data-n="17">        <span class="t-fn">wait_ms</span>(GAP_MS);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">wait_ms</span>(LETTER_MS);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (*text &gt;= <span class="t-str">&#x27;A&#x27;</span> &amp;&amp; *text &lt;= <span class="t-str">&#x27;Z&#x27;</span>) {
+</span><span class="ln" data-n="26">            <span class="t-fn">send_letter</span>(codes[*text - <span class="t-str">&#x27;A&#x27;</span>]);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">wait_ms</span>(TEXT_MS);
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="35">        <span class="t-fn">send</span>(<span class="t-str">&quot;ET&quot;</span>);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c sim.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c sim.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>LED 0  #...###.......#...###.......#.
+LED 1  ..............................</samp></pre></figure></div></div></div>
+<p>Both words <code class="whole">const</code> in the table are important on a chip: it can then stay in the flash memory, and does not need any of the scarce RAM.</p>
+</details><p>Save your program as <code>my-work/16-01/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-01 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-01 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-01#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is a hardware register?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a variable of the compiler</span><span class="fb" hidden>Variables lie in normal memory.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>a place with an address that is connected with the hardware</span><span class="fb" hidden>Yes. Writing or reading there makes something happen, or asks something.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a list of all devices</span><span class="fb" hidden>This is a device tree or a data sheet.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For the processor, it is an ordinary address. What happens there is decided by the chip.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the main loop of firmware never end?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>There is nothing to which <code class="whole">main</code> could return</span><span class="fb" hidden>Yes. No operating system, no shell.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because the compiler removes <code class="whole">return</code></span><span class="fb" hidden>It does not do that.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>so that the LED does not go out</span><span class="fb" hidden>It would even stay on. But the device would no longer do anything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The device should work as long as there is current.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">LEDS = LED1;</code> What happens with LED 0?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>nothing</span><span class="fb" hidden>The assignment writes all bits of the register.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It goes on</span><span class="fb" hidden>Its bit is 0 in the new number.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It goes off</span><span class="fb" hidden>Yes. Only <code class="whole">|=</code> leaves the other bits as they are.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One register, many lamps: change only your own bit.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>while (CLOCK_100HZ - start &lt; 50) { }</code> Why does this loop end?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The compiler counts along</span><span class="fb" hidden>It does not know this register.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It does not end</span><span class="fb" hidden>It would not end with a normal variable.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The hardware changes the number, and <code class="whole">volatile</code> makes the program look each time</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Reading a register asks the device.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The program runs perfectly in QEMU. What do you <em>not</em> know yet?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>whether the right bits are written</span><span class="fb" hidden>QEMU has shown this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>whether the times are exact to the microsecond on the real board</span><span class="fb" hidden>Yes. QEMU does not count clock cycles.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>whether the program starts</span><span class="fb" hidden>It has started there.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An emulator shows the logic, and not the electricity and the exact timing.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Firmware is the program inside a device. It starts with the current, has no operating system below it, and never ends.</li>
+<li>Hardware is controlled over registers: places with fixed addresses. <code>*(volatile uint32_t *)address</code> makes them usable in C.</li>
+<li>One register often contains several things. Change single bits with <code class="whole">|=</code>, <code class="whole">&amp;= ~</code> and <code class="whole">^=</code>.</li>
+<li>With a header such as <code class="whole">board.h</code>, the same firmware runs on the PC and on the chip.</li>
+<li>QEMU runs the real machine code. Exact times and electrical things only show up on a real board.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>name a register</td>
+  <td><code>#define LEDS (*(volatile uint32_t *)0x40028000)</code></td>
+</tr>
+<tr>
+  <td>switch on</td>
+  <td><code class="whole">LEDS |= LED0;</code></td>
+</tr>
+<tr>
+  <td>switch off</td>
+  <td><code class="whole">LEDS &amp;= ~LED0;</code></td>
+</tr>
+<tr>
+  <td>change over</td>
+  <td><code class="whole">LEDS ^= LED0;</code></td>
+</tr>
+<tr>
+  <td>main loop</td>
+  <td><code class="whole">for (;;) { ... }</code></td>
+</tr>
+<tr>
+  <td>build for the chip</td>
+  <td><code>arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb ...</code></td>
+</tr>
+<tr>
+  <td>run it</td>
+  <td><code>qemu-system-arm -M mps2-an385 -kernel blink.elf ...</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>An LED, a counter: both were simply &quot;there&quot;, at some address. But what else is there in such a chip? Who decides how fast it works, and why does a pin often do nothing at all until one has switched on something else first? For this, we look <span class="soon" title="This chapter is not written yet">inside a microcontroller</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-01-blink-a-simulated-led"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-99-wrap-up.html"><small>Previous</small>Part 15 wrap-up</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-01 (Blink a simulated LED)**, the first chapter of Part 16. Part 15 is complete. The QEMU probe is in tools/tmp/a20/probe/.
+**Write 16-02 (Inside a microcontroller)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -114,7 +114,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | valgrind | 3.26.0 | clean program runs |
 | make, cmake, ninja | 4.4.1, 4.2.3, 1.13.2 | version only |
 | arm-none-eabi-gcc | 14.2.1 | newlib-nano program links for Cortex-M3 |
-| qemu-system-arm | 10.2.1 | lists mps2-an385; no program run on it yet |
+| qemu-system-arm | 10.2.1 | mps2-an385: a bare-metal program ran on 2026-12-31 (LEDs, UART0, semihosting exit) |
 | clang-tidy, clang-format | 21.1.8 | version only |
 | cppcheck, strace | 2.19.0, 6.19 | version only |
 | Python | 3.14.4 in WSL, venv works; 3.12.10 on Windows | - |
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-01, registers of the board mps2-an385: tried out in QEMU 10.2.1 (LEDs 0x40028000, 100 Hz counter 0x40028014); names as in Arm's Application Note AN385 (not read, only named).
 - 15-99, the heating in Lappeenranta, October and November 2016: theregister.co.uk/2016/11/09/finns_chilling_as_ddos_knocks_out_building_control_system, privacyinternational.org/examples/858, seclists.org/dataloss/2016/q4/140 (search results; the reports differ about how long it lasted, so the chapter does not say)
 - 15-14, ARM and Linus Torvalds, spring 2011: "ARM wrestling", Jonathan Corbet, LWN, 6 April 2011 (read): lwn.net/Articles/437162/. The rest: kernel documentation and general knowledge.
 - 15-13, Counter-Strike, Minh Le and Jess Cliffe, 1999 (read): en.wikipedia.org/wiki/Counter-Strike_(video_game). That the rules of Half-Life were in a library of their own: general knowledge (its published SDK).
@@ -335,6 +336,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-01: no real board was available. Everything marked "chip" ran only in QEMU.
 - 15-14: the driver cups.c was never loaded into a real kernel (needs sudo and kernel sources, which are missing in WSL). It was compiled unchanged against box.h, a stand-in, and tested there. Also not tested: Makefile, insmod, the device tree example (dtc is not installed), the snippets with wait queues.
 - 15-13: the two sentences about I2C and SPI in the in-firmware box (no such device was connected).
 - 15-12: no real serial device was connected. `serial_open` was only compiled; `usbipd-win`, `picocom`, `dialout` and the USB latency timer come from documentation and general knowledge.
@@ -345,7 +347,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Book content: 01-01 names a website (onlinegdb.com). Its Language list and Run button were
   seen on 2026-12-30, but no program was run there.
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
-  were not. QEMU has not run a program yet (needed before Part 16).
+  were not. QEMU: since 2026-12-31, bare-metal programs run on mps2-an385; `-trace "led_change*"` shows the LEDs.
 
 - Browser check of Part 11, 2026-12-31: links, a quiz, all kinds of its diagrams, dark mode and phone width were fine.
 - Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
@@ -562,6 +564,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | plugin interface | the power socket | a wrong plugin fits perfectly and destroys something afterwards | 15-13 |
 | copy_from_user | the customs officer and the table | an officer sees suspicious people, a driver does not | 15-14 |
 | event loop of the service | visitors are guests, the room must stay warm | (a rule, not an analogy) | 15-99 |
+| register | a letter box without a bottom, with a cable behind it | reading can give something different from what was written | 16-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -753,6 +756,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-13 | `dlopen`, `dlsym`, `dlerror`, `dlclose`, `RTLD_NOW`, plugin.h with version and table of functions, `ioctl`, `TIOCGWINSZ`, `FIONREAD`, `SIOCGIFADDR`, `SIGWINCH`, [Deeper] `_IOR`, `LD_PRELOAD`, `RTLD_NEXT`, [Expert] `-rdynamic`, constructor in libraries |
 | 15-14 | driver, kernel module, `struct file_operations`, `copy_from_user`, `copy_to_user`, `__user`, box.h, character and block devices, major and minor, `/sys`, device tree, `compatible`, `probe`, interrupt (first explanation), [Deeper] wait queue, spinlock, top and bottom half, [Expert] oops, KASAN, eBPF |
 | 15-99 | thermostat 10: module `server`, `timerfd` and `signalfd` in one loop, test from outside, process group with `setpgid`, firewall |
+| 16-01 | firmware, microcontroller, core, pin, hardware register, memory-mapped I/O, QEMU, emulator, mps2-an385, board.h and sim.c (PC) or chip.c (chip), main loop without end, `-trace "led_change*"` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -941,6 +945,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-13 | nobody checks types; one name, one structure, one version | a plugin crashes only itself | true story: Counter-Strike |
 | 15-14 | nothing from the program is used unchecked; as little as possible in the kernel | every device needs a driver of one's own | idea: the coffee pot as a file |
 | 15-99 | what must run must not depend on what would be nice to have | restarting always helps | true story: the cold flats of Lappeenranta |
+| 16-01 | the same firmware on the PC and on the chip; only change your own bit | firmware needs `printf` to show that it runs | question: how many computers are in your home? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1205,7 +1210,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v10: read over a socket
 
 ### Part 16: Embedded foundations
-- 16-01-blink-a-simulated-led | Blink a simulated LED | todo
+- 16-01-blink-a-simulated-led | Blink a simulated LED | reviewed
   - Note: Start Part 16 by blinking a simulated LED through a register; startup code and linker scripts follow in 16-08 and 16-09. Confirm the QEMU board (such as mps2-an385) works before writing this chapter.
 - 16-02-inside-a-microcontroller | Inside a microcontroller | todo
 - 16-03-registers-and-bit-masks | Registers and bit masks | todo
