@@ -57,15 +57,17 @@ Short on time? Turn on **Core only** at the top of the page, and the book hides 
 | 8 | Your own types: structures and more | ready |
 | 9 | Larger programs and how they are built | ready |
 | 10 | The standard library | ready |
-| 11 | Build tools | planned |
-| 12 | Debugging and testing | planned |
-| 13 | Advanced C | planned |
-| 14 | Data structures | planned |
-| 15 | Linux system programming | planned |
-| 16 to 19 | Embedded systems and firmware | planned |
-| 20 | Good practice | planned |
+| 11 | Build tools | ready |
+| 12 | Debugging and testing | ready |
+| 13 | Advanced C | ready |
+| 14 | Data structures | ready |
+| 15 | Linux system programming | ready |
+| 16 to 19 | Embedded systems and firmware | ready |
+| 20 | Good practice | ready |
+| 21 | Final project: a finished device | ready |
+| 90 | Appendices: glossary, tables and cheat sheets | ready |
 
-119 of 269 chapters are ready.
+All 270 chapters are ready.
 
 ## Can you trust it?
 

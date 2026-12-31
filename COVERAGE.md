@@ -896,7 +896,7 @@ Before finishing a chapter, check its text against its lines here and update the
 21-01 | reviewed | running without real hardware
 
 ## Appendices
-90-01 | todo | glossary
+90-01 | reviewed | glossary
 90-02 | todo | precedence table
 90-03 | todo | printf/scanf formats
 90-04 | todo | library reference
