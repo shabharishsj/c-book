@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-06 (Datasheets and pins)**.
+**Write 16-07 (Cross compiling)**. Material tried out: tools/tmp/a20/x.sh (readelf, nm, 64-bit division, gdb-multiarch with QEMU).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-06, electricity, pull-ups, open-drain, levels: general knowledge. The table of pins is invented, in the style of an STM32F103.
 - 16-05, two serial ports and the machine code: tried out with GCC 14.2 for Arm and QEMU. The excerpt in CMSIS style is modelled on the header of the STM32F103 (from memory, not copied).
 - 16-04, the lost changes, the flag of the timer: tried out in QEMU. With `-icount shift=5`, QEMU counts instructions, and results with interrupts are the same on every run; without it, they depend on the speed of the PC. Use it for every example with interrupts.
 - 16-03, widths of SysTick LOAD and UART CONTROL: tried out in QEMU. Bit-banding: general knowledge.
@@ -340,6 +341,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-06: no real circuit was built. The programs simulate the pins.
 - 16-05: the excerpt from a vendor header was not compiled (the header is not installed).
 - 16-02: the STM32F103 is only described, never run. In QEMU, the program memory can be written to, unlike on a real chip (tried).
 - 16-01: no real board was available. Everything marked "chip" ran only in QEMU.
@@ -575,6 +577,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | field and mask | a stencil over a board with 32 switches | the processor always writes all 32 at once | 16-03 |
 | read-modify-write | two people, one whiteboard and a photo | people would notice each other | 16-04 |
 | register structure | the furniture plan of a hotel room | nobody in the room tells you that the plan is wrong | 16-05 |
+| voltage, current, resistor | water in pipes | an open wire does not leak, its voltage is undefined | 16-06 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -771,6 +774,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-03 | register table, field, position and mask, `get_field`, `with_field`, reserved bits, reset value, `bfi`, `rw`, `r`, `w`, `rc_w1`, word (32 bits on Arm), [Deeper] `__builtin_ctz`, `FIELD_GET`, [Expert] bit-banding, SVD files |
 | 16-04 | read-modify-write hazard, critical section, `cpsid`, `cpsie`, PRIMASK, critical.h, SET and CLEAR registers, BSRR, flag, write 1 to clear, `rc_r`, hazard.h (simulated registers), `-icount`, [Deeper] `ldrex`, `strex`, [Expert] write buffer, `dsb`, BASEPRI |
 | 16-05 | register structure, reserved members, `offsetof` check, `rev`, CMSIS, `__IO`, `_Pos`, `_Msk`, HAL, LL, `NVIC_EnableIRQ` (name only), [Deeper] `volatile` at the member, [Expert] SVD |
+| 16-06 | data sheet, reference manual, errata sheet, schematic, VCC, GND, resistor, LED in two ways, active low, Ohm's law, floating input, pull-up, pull-down, push-pull, open-drain, wired AND, alternate function, pins.h, [Deeper] levels, Schmitt trigger, [Expert] sum of currents |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -964,6 +968,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-03 | empty the field, then put in; read once, write once; check whether it fits | reserved bits can be ignored | puzzle: what does 0x01382037 mean? |
 | 16-04 | delete the flag first; `=` with w1c; SET without reading | a test without an error proves that there is no race | bug: the motor that does not stop |
 | 16-05 | fill the gaps, check the last member; no bit-fields for registers | bit-fields change only one bit | question: 25 lines for five ports? |
+| 16-06 | an input must never float; hide active low in one function | an unconnected pin reads 0 | riddle: the lamp that feels your hand |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1234,7 +1239,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-03-registers-and-bit-masks | Registers and bit masks | reviewed
 - 16-04-register-hazards | Register hazards | reviewed
 - 16-05-register-structs-and-vendor-headers | Register structs and vendor headers | reviewed
-- 16-06-datasheets-and-pins | Datasheets and pins | todo
+- 16-06-datasheets-and-pins | Datasheets and pins | reviewed
 - 16-07-cross-compiling | Cross compiling | todo
 - 16-08-startup-code | Startup code | todo
 - 16-09-linker-scripts | Linker scripts | todo

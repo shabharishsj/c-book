@@ -722,11 +722,11 @@ Before finishing a chapter, check its text against its lines here and update the
 16-05 | reviewed | why bit-fields are risky here
 16-05 | reviewed | endianness on a chip
 16-05 | reviewed | CMSIS and vendor headers
-16-06 | todo | reading datasheets
-16-06 | todo | simple schematics
-16-06 | todo | pull-ups
-16-06 | todo | open-drain
-16-06 | todo | pin alternate functions
+16-06 | reviewed | reading datasheets
+16-06 | reviewed | simple schematics
+16-06 | reviewed | pull-ups
+16-06 | reviewed | open-drain
+16-06 | reviewed | pin alternate functions
 16-07 | todo | cross-compiling
 16-07 | todo | first bare-metal program in QEMU
 16-07 | todo | ELF files
