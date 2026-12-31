@@ -11,7 +11,7 @@ struct setting {
 /* *s is changed only if the function returns true. */
 static bool parse_setting(const char *text, struct setting *s)
 {
-    /* your code here */
+    /* replace this first attempt. It accepts far too much. */
     return sscanf(text, "%8[a-z]=%d", s->name, &s->value) == 2;
 }
 

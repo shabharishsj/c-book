@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Removes every ".." from the name. */
+/* Removes every "../" from the name. */
 static void clean(char *name)
 {
     char *found = strstr(name, "../");

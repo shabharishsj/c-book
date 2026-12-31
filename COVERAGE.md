@@ -876,9 +876,9 @@ Before finishing a chapter, check its text against its lines here and update the
 20-02 | reviewed | clean code
 20-02 | reviewed | clang-format
 20-02 | reviewed | documentation and Doxygen
-20-03 | todo | secure code
-20-03 | todo | CERT C
-20-03 | todo | Common Weakness Enumeration (CWE)
+20-03 | reviewed | secure code
+20-03 | reviewed | CERT C
+20-03 | reviewed | Common Weakness Enumeration (CWE)
 20-04 | todo | mocking hardware
 20-04 | todo | fakes, stubs and mocks
 20-05 | todo | hardware-in-the-loop testing

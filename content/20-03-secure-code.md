@@ -1,6 +1,6 @@
 # Secure code
 
-A small device has a login. The name can have up to 7 letters. `anna` is a normal user, and only the technician may change the settings:
+A small device has a login. The name can have up to 7 letters. Every visitor is a normal user, such as `anna`. Only a technician may change the settings, and for that, one needs a special key, which this short program leaves out:
 
 ```c file=login.c broken input="anna\naaaaaaaaX\n"
 /* BROKEN - do not copy */
@@ -43,7 +43,7 @@ name: aaaaaaaaX
 welcome, technician
 ```
 
-The second visitor typed eight times `a` and an `X`. Nobody gave them a password for the technician. They did not even have to guess one. The array `name` has room for 8 characters, and the ninth one was written directly behind it. That is where `is_technician` is.
+The second visitor typed eight times `a` and an `X`. They have no key for the technician. But `read_name` never checks how long the name is. The array has room for 8 characters, and the ninth one, the `X`, was written directly behind it. That is where `is_technician` is. And everything that is not 0 means yes.
 
 You know this mistake: it is a write behind the end of an array, and so undefined behaviour. (On your computer, something else may happen.) Until now, you have thought of it as an *accident*. Somebody has a long name, and the program crashes. In this chapter, we look at the same mistake with other eyes. Here, somebody has tried out what happens *on purpose*.
 
@@ -59,7 +59,7 @@ You know this mistake: it is a write behind the end of an array, and so undefine
 
 Normal errors are random. A user makes a typing mistake, a cable is loose. You can count on rare cases being rare.
 
-An attacker turns this round. They look for the one case that you forgot, and then produce exactly this case, as often as they want. "This hardly ever happens" is no argument any more. For the attacker, it happens every time.
+An **attacker** is somebody who wants your program to do something that you did not intend: to get data, money or control over the device. For them, the calculation is different. They look for the one case that you forgot, and then produce exactly this case, as often as they want. "This hardly ever happens" is no argument any more. For the attacker, it happens every time.
 
 So **secure code** needs a different question. Not "does it work with good input?", but "what is the *worst* that anybody can send me?"
 
@@ -70,16 +70,16 @@ A mistake that an attacker can use is called a **vulnerability**. Very many of t
 You cannot suspect every line. If each function checks everything again, nobody can read the program any more. Instead, draw a line: on one side the outside world, on the other your own code. This line is called the **trust boundary**.
 
 ```flow alt="Data from outside, such as network, files, keyboard, and cable, comes to one checking function. If it is all right, it goes on into the inner program as checked types. If not, it is refused."
-Bytes from outside -> Is everything as agreed?
-Is everything as agreed? -no-> refuse, count it [bad]
-Is everything as agreed? -yes-> Checked values in a structure -> The rest of the program [good]
+Bytes from outside -> Length, size, characters allowed?
+Length, size, characters allowed? -no-> refuse it [bad]
+Length, size, characters allowed? -yes-> Checked values in a structure -> The rest of the program [good]
 ```
 
 What comes from outside? More than one thinks:
 
 - everything from a network, a cable, a radio or a serial port
 - files, also "your own" settings file: somebody may have changed it
-- the arguments of the program, and the environment variables
+- the arguments of the program, and the environment variables (`getenv`)
 - in a device: the sensor, if somebody can replace it, and the update on the USB stick
 
 At this line, bytes are turned into *checked values*. Behind it, the program may rely on them. There, `assert` is the right tool, because a wrong value would now be a mistake of your own.
@@ -149,9 +149,9 @@ WRITE of size 8 at 0x6cae7dfe0018 thread T0
 8193 values, 8 bytes
 ```
 
-For 100 values, everything is right: 800 bytes. For 8193 values, one needs 65,544 bytes. But the largest number in a `uint16_t` is 65,535. What is left is 65,544 - 65,536 = 8. So the program gets memory for *one* value, and then writes 8193 of them into it. (The first report comes from the AddressSanitizer. The second one shows what the program itself printed.)
+For 100 values, everything is right: 800 bytes. For 8193 values, one needs 65,544 bytes. But the largest number in a `uint16_t` is 65,535. What is left is 65,544 - 65,536 = 8. So the program gets memory for *one* value, and then writes 8193 of them into it. (The first box is the report of the AddressSanitizer. The second box shows what the program itself had printed until then.)
 
-The programmer did not forget the check of `malloc`. They did not forget the length either. The *calculation* of the length was wrong. An attacker finds such numbers by trying, and a program for [fuzzing](12-06-coverage-and-fuzzing.md) does as well.
+The programmer was not careless. They looked at the result of `malloc`, and they calculated the size. But nobody asked how large `count` may be, and so the *calculation* went over the end of its type. An attacker finds such numbers by trying, and a program for [fuzzing](12-06-coverage-and-fuzzing.md) does as well.
 
 The cure is a limit from the *task*, and not from the type. How many values does this device send at most? If it is 1000, then say so:
 
@@ -191,14 +191,14 @@ int main(void)
 0: refused
 ```
 
-This one line answers questions 1, 2 and 4 at once. `calloc` multiplies by itself, and returns `NULL` if the product is too large. (For your own calculations, there are functions such as `ckd_mul`. See [C23 library](13-21-c23-library.md).)
+The `if` in `make_list` answers question 2, and with it also "how much memory?" from question 4. And `calloc` gets both numbers and does the multiplication itself. If the product does not fit into a `size_t`, it returns `NULL`. (For your own calculations, there are functions such as `ckd_mul`. See [C23 library](13-21-c23-library.md).)
 
 ### Allow, do not forbid
 
 For the third question, there are two ways. One can list what is *forbidden*, or list what is *allowed*. The second one is nearly always right:
 
 ::: mistake The list of forbidden things
-A web page of a device shows log files. The user chooses the name. "`..` is dangerous", thinks the programmer, "so I take it out":
+A web page of a device shows log files. The user chooses the name. In a path, `../` means "one folder up". So with `../passwords.txt`, one gets out of the folder `logs`. "`../` is dangerous", thinks the programmer, "so I take it out":
 
 ```c file=forbid.c broken
 /* BROKEN - do not copy */
@@ -236,7 +236,7 @@ logs/../passwords.txt
 
 **What you see:** the first attempt is stopped. The second one gets out of the folder `logs` all the same.
 
-**Why:** in `....//`, there is a `../` in the middle. If one removes it, the characters to its left and right move together, and form a new `../`. The search goes on behind it.
+**Why:** in `....//`, there is a `../` in the middle. If one removes it, the characters to its left and right move together, and form a new `../`: two dots from the left, and the last `/` from the right. The program goes on searching at the place where it has just removed something. But the new `../` begins two characters *before* this place, so it is not found.
 
 **Fixed:** do not repair anything. Say what a good name looks like, and refuse everything else:
 
@@ -282,7 +282,7 @@ int main(void)
 "": refused
 ```
 
-The program itself adds the folder in front and `.txt` behind.
+The program can then build the path by itself, with fixed parts: `logs/`, the checked name, `.txt`.
 
 **How to avoid it:** a list of forbidden things is never complete, because you would have to know every trick. A list of allowed things is short, and you know it.
 :::
@@ -304,7 +304,7 @@ If two people talk about "a buffer problem", they may mean different things. So 
 
 So a CVE is one patient, and a CWE is the illness. Heartbleed has the illness CWE-125, reading outside of the bounds.
 
-Each year, MITRE counts which illnesses were behind the published cases, and how serious they were. In the list for 2025, places 5 to 9 are all old friends of C programmers:
+Each year, MITRE publishes a list of the 25 most dangerous weaknesses, for programs in all languages. For each one, it combines how often it was behind a published case, and how serious these cases were. In the list for 2025, places 5 to 9 are all old friends of C programmers:
 
 | Place in 2025 | Number | Weakness | In this book |
 |---|---|---|---|
@@ -323,7 +323,7 @@ Each year, MITRE counts which illnesses were behind the published cases, and how
 | CWE-476 | `NULL` is followed | [Addresses and pointers](06-01-addresses-and-pointers.md) |
 | CWE-367 | between check and use, something changes | [Files and folders](15-03-files-and-folders-on-linux.md) |
 | CWE-252 | a result is not checked | [Error handling](20-01-error-handling.md) |
-| CWE-798 | a password is fixed in the program | below |
+| CWE-798 | a password is fixed in the program | the story of Mirai below |
 
 What are the numbers good for? You can look them up at `cwe.mitre.org`, with examples and cures. Tools write them into their reports. And you can search for all your mistakes of *one* kind: whoever has found one CWE-190 will look for multiplications in the whole program.
 
@@ -344,9 +344,9 @@ Each rule has a name with three parts, for example `STR31-C`: the topic (here st
 | `ENV33-C` | do not call `system` |
 | `MSC30-C` | do not use `rand` where chance matters |
 
-There are *rules*, which must be kept, and *recommendations*, which are good advice. For each rule, three questions are answered with 1 to 3 points: how **serious** is it, how **likely** can it be used for an attack, and how **cheap** is the correction? The three numbers are multiplied. A rule with 3 × 3 × 3 = 27 comes first: dangerous, likely, and quickly repaired. This is a clever way to put any list of problems into an order.
+There are *rules*, which must be kept, and *recommendations*, which are good advice. For each rule, the authors gave 1 to 3 points for three questions. How **serious** is it if one breaks the rule (3: very)? How **likely** is it that this leads to a vulnerability (3: very)? How **cheap** is the correction (3: very)? The three numbers are multiplied. Mistakes with 3 × 3 × 3 = 27 are corrected first: dangerous, likely, and quickly repaired. This is a clever way to put any list of problems into an order.
 
-clang-tidy knows some of the rules. Here is a program that wants to show a file with a certain number of lines:
+clang-tidy knows some of the rules. Here is a program that shows the first lines of a file. It uses the command `head -n 2 notes.txt`, which prints the first two lines:
 
 ```c file=show.c broken args="2 notes.txt" sanitize-off="only its messages are of interest here"
 /* BROKEN - do not copy */
@@ -390,12 +390,14 @@ first line
 and now anything else
 ```
 
-GCC says nothing at all. clang-tidy finds two places: `atoi` cannot report an error, and `system` starts a shell. The last call shows why this matters: the "file name" contains a whole second command, and the program runs it. A real attacker would not write `echo`.
+(`-checks='-*,cert-*'` means: switch all checks off, and then those for CERT C on. Behind `--` are the options for the compiler, and `2>/dev/null` throws away messages about the tool itself.)
+
+GCC says nothing at all. clang-tidy finds three places. `atoi` cannot report an error. The result of `snprintf` is ignored, so nobody would notice that the command was cut off. And `system` starts a shell. The last call shows why this third one matters: the "file name" contains a whole second command, and the program runs it. A real attacker would not write `echo`.
 
 The tool did not see the *cause*, which is that `argv[2]` comes from outside. It only knows that `system` is often dangerous. So the thinking remains your work. The right solution here is not to use a shell at all: open the file with `fopen` and print the lines yourself.
 
 ::: tip Which of the two?
-For a device that can hurt people: MISRA, because the certificate asks for it. For a program with a connection to the internet: CERT C. Many teams take a small set from both. The most important rules are the same.
+For a device that can hurt people: MISRA. Such devices need a permission before they can be sold, and the inspectors ask for coding rules. For a program with a connection to the internet: CERT C. Many teams take a small set from both. The most important rules are the same.
 :::
 
 ## When one wall falls [Core]
@@ -404,37 +406,39 @@ Even with great care, you will overlook something. So a good system has several 
 
 | Wall | How |
 |---|---|
-| 1. **Few entrances** | switch off what nobody needs: services, test commands, the debug port |
+| 1. **Few entrances** | switch off what nobody needs: a web page nobody uses, test commands, the debug port |
 | 2. **Check at the border** | the five questions |
 | 3. **Find mistakes early** | sanitizers, fuzzing, static analysis |
 | 4. **Make attacks hard** | `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3` and others from [GCC security](11-04-gcc-security-and-target-flags.md), and the MPU on a chip |
 | 5. **Few rights** | the part that reads from the network must not be allowed to change the program |
 | 6. **Be able to repair** | [signed updates](19-11-trusted-firmware.md), and a plan for who sends them |
 
-The fifth one is the principle of **least privilege**: each part gets only the rights that it needs for its task. Then an attacker who takes over the web page still cannot open the valve.
+The fifth one is the principle of **least privilege**: each part gets only the rights that it needs for its task. On a PC, these are separate processes with different users. On a chip, the MPU and the unprivileged mode do it. Suppose that somebody finds a mistake in the web page of the device, and makes it run their own code. Then this code still cannot open the valve, because the web page never had the right to do so.
 
 ::: bug-story Sixty-two passwords
 In 2016, somebody wrote a program called *Mirai*. It looked for devices on the internet: cameras, video recorders, routers. It did not use a clever mistake in their code. It simply tried to log in, with 62 pairs of names and passwords that were built into it. They were the ones with which such devices left the factory, such as `admin` and `admin`, or `root` and `12345`.
 
-This was enough for hundreds of thousands of devices. Nobody had changed the passwords. For some devices, it was not even possible, because the password was fixed in the firmware. And the owners noticed nothing, because the camera still showed its picture.
+Where it worked, Mirai ran on the device from then on, and waited for orders from its owner. This was enough for hundreds of thousands of devices. Nobody had changed the passwords. For some devices, it was not even possible, because the password was fixed in the firmware. And the owners noticed nothing, because the camera still showed its picture.
 
-Then all these devices were ordered to send data to the same address at the same time. On 21 October 2016, the target was a company named Dyn, which translates names of websites into addresses for others. For hours, many people in the USA could not reach well-known websites, although these were running perfectly.
+Whoever controlled such a crowd of devices could order all of them to send data to the same address at the same time. No computer can answer so many at once. On 21 October 2016, the target was a company named Dyn. It answers the question "at which address is this website?" for many others. Dyn was flooded, and could no longer answer the real questions. For hours, many people in the USA could not reach well-known websites, although these were running perfectly.
 
-What does it teach? A password that is the same in every device is not a password. Each device needs its own, or must demand a new one at the first start. In the EU, the Cyber Resilience Act turns such things into law.
+What does it teach? A password that is the same in every device is not a password. Each device needs its own, or must demand a new one at the first start. In the EU, the Cyber Resilience Act demands safe settings from the factory, and this is no longer only good advice.
 :::
 
 ### Handling secrets
 
-- **No secrets in the source.** A password in the program can be read by everybody who has the file: `strings program` shows all texts in it. And Git never forgets.
-- **Store no passwords**, only a *hash* that was made for this purpose and is slow on purpose, such as Argon2, with a random number added for each user. You know what a hash is from [Trusted firmware](19-11-trusted-firmware.md).
-- **Compare in constant time.** A comparison that stops at the first wrong byte tells through its duration how many were right. (See exercise 5.)
+- **No secrets in the source.** A password in the program can be read by everybody who has the file: `strings program` shows all texts in it. If you delete it later, it is still in the history of Git.
+- **Store no passwords**, only a *hash* that was made for this purpose and is slow on purpose, such as Argon2. You know what a hash is from [Trusted firmware](19-11-trusted-firmware.md). A random number is stored for each user, and goes into the calculation together with the password. So two users with the same password have different hashes, and nobody can prepare a list of hashes for frequent passwords.
+- **Compare in constant time.** A comparison that stops at the first wrong byte takes a little longer for each right one. So an attacker tries all first letters, and takes the one that takes longest. Then the second letter, and so on. (See exercise 5.)
 - **Delete afterwards**, with `explicit_bzero` or `memset_explicit`. The optimiser may [remove](09-02-what-the-optimiser-may-do.md) a normal `memset`.
 - **No secrets in the log**, and no reasons for strangers: "wrong name or password", and not "this name does not exist". Write the exact reason only into your own log.
 
-And the most important rule: **never invent your own encryption.** Use a library that experts have examined for years, such as libsodium, Mbed TLS or OpenSSL. An encryption that you cannot break yourself is not yet a good one.
+- **Chance for secrets** does not come from `rand`. It calculates its numbers from a start value. Whoever knows or guesses this value can calculate all of them in advance. Ask the system: `getrandom` on Linux, or the random number generator of the chip.
+
+And the most important rule: **never invent your own encryption** (turning data into something that nobody can read without the key). Use a library that experts have examined for years, such as libsodium, Mbed TLS or OpenSSL. You cannot break your own encryption? That does not mean that nobody can.
 
 ::: in-firmware Somebody has the device on their table
-A server stands behind a locked door. Your device lies on the attacker's table. They can open it, connect a debug probe, read the flash chip, and watch every wire. So before delivery, close the debug port with the option for it in the chip, switch off the test commands on the serial port, and never put one and the same key into all devices. If one is opened, only this one should be lost.
+A server stands behind a locked door. Your device lies on the attacker's table. They can open it, connect a debug probe, read the flash chip, and watch every wire. So before delivery, close the debug port with the option for it in the chip, switch off the test commands on the serial port, and never put one and the same secret key into all devices. If one is opened, only this one should be lost.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -487,7 +491,16 @@ ping............tulip...........
 
 **Why:** the request *claims* to be 32 characters long, but is only 4. The program checks that there is a number. It never compares it with what has really arrived. This is Heartbleed in small. No sanitizer reports it here, because all 32 bytes belong to the same structure.
 
-**Fixed:** `if (length < 0 || (size_t)length != strlen(text + 1)) return;`, and the same for the size of the array.
+**Fixed:** two comparisons, directly after reading the length. The first one is with what has arrived, and the second one with the room in `message`:
+
+```c
+    if (length < 0 || (size_t)length != strlen(text + 1)) {
+        return;
+    }
+    if ((size_t)length >= sizeof d->message) {
+        return;
+    }
+```
 
 **How to avoid it:** a length from outside is a claim. Compare it with what you *have received*, and with what you *have room for*.
 :::
@@ -495,7 +508,7 @@ ping............tulip...........
 Some shorter ones:
 
 - **The check is on the wrong side.** The app on the telephone only allows 0 to 30 degrees. But an attacker does not use your app. They send bytes directly. The *device* must check.
-- **"Nobody will find it."** A secret test command, an unusual port number. Such things are found within days, by programs that try everything.
+- **"Nobody will find it."** A secret test command, a web page with an unusual address. Such things are found within days, by programs that try everything.
 - **Check here, use there.** Between `access` and `open`, the file can be exchanged (CWE-367). Open it first, then ask the open file.
 - **Old libraries.** Most programs contain more code of others than of their own. Keep a list of them with their versions, and look regularly for new CVEs.
 - **An error opens the door.** `if (check_password() != WRONG)` also lets people in if the check could not be carried out. Turn it round: only an explicit yes counts.
@@ -517,13 +530,13 @@ All the places at which somebody can send you something form the **attack surfac
 | serial port | who stands in the cellar | set the target to 90 | limits in `set`, no test commands |
 | settings in the EEPROM | who opens the device | nonsense values after the start | CRC, limits when loading |
 | update | who has the file | a foreign program | signature |
-| thermometer on the I2C bus | who opens the device | "it is cold" for ever | limit for the time of heating |
+| thermometer on a cable | whoever reaches the cable | put it into ice water: "it is cold" for ever | limit for the time of heating |
 
-Such a table takes an hour, and is called a **threat model**. It nearly always brings a surprise. In this one, it is the last row: a cut wire is enough to let the heating run without end. The limit that helps against an attacker also helps against a broken sensor.
+Such a table takes an hour, and is called a **threat model**. It nearly always brings a surprise. In this one, it is the last row: a glass of ice water is enough to let the heating run without end. The limit that helps against an attacker also helps if the thermometer has simply fallen off the wall and lies on the cold floor.
 
 ## What the rules cannot decide [Expert]
 
-Unsigned overflow is a good example of how rules need judgement. In C, it is *defined*: the number starts again at 0. So UBSan reports nothing, and in a CRC or a ring buffer, it is wanted. In a size for `malloc`, it is a catastrophe. `INT30-C` therefore does not forbid it everywhere, but only where the result is used as a size, an index or a limit. A tool can hardly tell the two apart. GCC and Clang mark memory sizes in a different way: `__attribute__((alloc_size(1)))` lets the compiler see how large a block is, and `-D_FORTIFY_SOURCE=3` makes use of it at run time.
+Unsigned overflow is a good example of how rules need judgement. In C, it is *defined*: the number starts again at 0. So UBSan reports nothing, and in a CRC or a ring buffer, it is wanted. In a size for `malloc`, it is a catastrophe. `INT30-C` therefore does not forbid it everywhere, but only where the result is used as a size, an index or a limit. A tool can hardly tell the two apart. So for each such rule, it must either report too much, or miss something. Clang has a switch for the first way: `-fsanitize=unsigned-integer-overflow` reports *every* unsigned overflow, also the wanted ones. GCC does not have it.
 
 ## Exercises [Core]
 
@@ -575,7 +588,7 @@ Save it as `ex1.c`. Nobody may take fewer than 1 or more than 10 tickets at once
 -500: refused, 100 left
 ```
 
-Then change the wishes to `{10, 0, 7}`, and check with your eyes that 83 are left at the end. (For `try.py`, use the first three numbers.)
+Then change the wishes to `{10, 0, 7}`, and check with your eyes that 83 are left at the end. (Before you check it with `try.py`, put the three old numbers back.)
 
 ::: hint
 Question 2: how large can the number be, and can it be negative?
@@ -645,7 +658,7 @@ struct setting {
 /* *s is changed only if the function returns true. */
 static bool parse_setting(const char *text, struct setting *s)
 {
-    /* your code here */
+    /* replace this first attempt. It accepts far too much. */
     return sscanf(text, "%8[a-z]=%d", s->name, &s->value) == 2;
 }
 
@@ -992,7 +1005,7 @@ This format exists: it is called *netstring*, and was described by Daniel Bernst
 Write `ex5.c` with two functions, and test them in `main`:
 
 1. `static bool same_secret(const char *a, const char *b, size_t size)` compares `size` bytes. It always looks at *all* of them, so that its duration does not tell how many were right. (Idea: collect all differences with `^` and `|`, and look at the result only at the end.)
-2. `static bool door_try(struct door *d, const char *code, int now)` checks a code with 4 characters. After 3 wrong codes in a row, the door does not even look at codes for 60 seconds. If it is wrong again after that, it is closed for 120 seconds at once, then for 240, and so on, up to at most 3600. A right code sets everything back. `now` is the time in seconds.
+2. `static bool door_try(struct door *d, const char *code, int now)` checks a code with 4 characters, prints one of the lines below, and returns true if the door opens. After 3 wrong codes in a row, the door does not even look at codes for 60 seconds. If it is wrong again after that, it is closed for 120 seconds at once, then for 240, and so on, up to at most 3600. A right code sets everything back. `now` is the time in seconds.
 
 The right code is `7319`. `main` tries these pairs of time and code: `0 1111`, `1 2222`, `2 3333`, `3 7319`, `62 4444`, `100 7319`, `182 7319`, `183 0000`. A code whose length is not 4 is wrong. The output:
 
@@ -1130,7 +1143,7 @@ why: In `show.c`, the tool saw `system`, but not that the name came from outside
 
 Q: Why must one not use `rand` for a secret code?
 - [ ] It is too slow :: It is very fast.
-- [x] Its numbers can be calculated in advance :: Yes. Whoever knows the start knows all that follow.
+- [x] Its numbers can be calculated in advance :: Yes. Whoever knows the start value knows all that follow.
 - [ ] It returns only even numbers :: This is not true.
 why: Take the random numbers of the system for this, such as `getrandom`.
 
@@ -1156,11 +1169,11 @@ why: You will overlook something. So plan for it.
 | You see | Think of |
 |---|---|
 | `count * size` in `malloc` | `calloc`, or a limit first |
-| `system`, `popen` with input | no shell, or only fixed texts |
+| `system` with input | no shell, or only fixed texts |
 | a file name from outside | a list of allowed characters |
 | `printf(text)` | `printf("%s", text)` |
-| `==` for a secret | compare all bytes in constant time |
+| `strcmp` or `memcmp` for a secret | compare all bytes in constant time |
 | `clang-tidy -checks='cert-*'` | CERT rules that a tool can check |
 :::
 
-You can now protect a program against bad input. But how do you test what it does when the *hardware* behaves badly: a sensor that lies, or a bus that hangs? You cannot break a real one ten times a day. The next chapter shows how to play it.
+You can now protect a program against bad input. But how do you test what it does when the *hardware* behaves badly: a sensor that lies, or a bus that hangs? You cannot break a real one ten times a day. The next chapter shows how a program can take its place.
