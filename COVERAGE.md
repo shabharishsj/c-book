@@ -811,8 +811,8 @@ Before finishing a chapter, check its text against its lines here and update the
 18-05 | reviewed | SysTick as a time base
 18-06 | reviewed | state machines
 18-06 | reviewed | table-driven state machines
-18-07 | todo | driver layers and HAL
-18-07 | todo | swapping real and fake hardware
+18-07 | reviewed | driver layers and HAL
+18-07 | reviewed | swapping real and fake hardware
 18-08 | todo | SVC
 18-08 | todo | PendSV
 18-08 | todo | privilege levels
