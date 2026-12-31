@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixed point - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-10" data-slug="18-10-fixed-point">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Fixed point</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-10</p>
+<h1>Fixed point</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>A small riddle. A chip has no idea of numbers with a decimal point. In its memory, there are these three whole numbers:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>Value in memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>length</td>
+  <td>384</td>
+</tr>
+<tr>
+  <td>width</td>
+  <td>576</td>
+</tr>
+<tr>
+  <td>area</td>
+  <td>864</td>
+</tr>
+</tbody>
+</table>
+<p>And yet, it has just calculated correctly that a table of 1.5 by 2.25 metres has an area of 3.375 square metres. How do these numbers fit together? Divide each of them by 256, and look at what comes out.</p>
+<p>384 / 256 is 1.5, 576 / 256 is 2.25, and 864 / 256 is 3.375. So the chip does not store the number itself, but how many 256ths it contains. For the chip, they are perfectly normal whole numbers. Only you know that they mean fractions.</p>
+<p>You know the idea from the thermostat, which has calculated in tenths of a degree from the beginning. This is called <strong>fixed point</strong>: the point is always at the same place, and nobody stores where it is. This chapter turns the trick into a method.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Convert numbers into fixed point and back</li>
+<li>Multiply and divide without losing the point or the upper bits</li>
+<li>Read names such as Q16.16 and Q15, and choose a format</li>
+<li>Say what happens at the edge of the range, and use saturation</li>
+<li>Avoid the filter that never arrives</li>
+</ul>
+</section>
+
+<h2 id="a-number-and-a-secret">A number and a secret</h2>
+<p>Every number in fixed point consists of two parts: an integer in memory, the <strong>raw value</strong>, and a <strong>scale</strong> that is only in your head (and in the comment):</p>
+<p><code>real value = raw value / scale</code></p>
+<p>The thermostat has the scale 10. For calculating, a power of two is more convenient, such as 256 or 65,536, because then the processor can shift instead of dividing. Here are the four basic operations with the scale 256:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">four.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ONE = <span class="t-num">256</span> };                             <span class="t-com">/* the raw value of 1.0 */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, int32_t raw)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-9s raw %5d means %.4f\n&quot;</span>, name, (<span class="t-key">int</span>)raw, (<span class="t-key">double</span>)raw / ONE);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> int32_t a = <span class="t-num">384</span>;                      <span class="t-com">/* 1.5 */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> int32_t b = <span class="t-num">576</span>;                      <span class="t-com">/* 2.25 */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">show</span>(<span class="t-str">&quot;a&quot;</span>, a);
+</span><span class="ln" data-n="17">    <span class="t-fn">show</span>(<span class="t-str">&quot;b&quot;</span>, b);
+</span><span class="ln" data-n="18">    <span class="t-fn">show</span>(<span class="t-str">&quot;a + b&quot;</span>, a + b);
+</span><span class="ln" data-n="19">    <span class="t-fn">show</span>(<span class="t-str">&quot;a * b ?&quot;</span>, a * b);                     <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="20">    <span class="t-fn">show</span>(<span class="t-str">&quot;a * b&quot;</span>, a * b / ONE);
+</span><span class="ln" data-n="21">    <span class="t-fn">show</span>(<span class="t-str">&quot;a / b ?&quot;</span>, a / b);                     <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="22">    <span class="t-fn">show</span>(<span class="t-str">&quot;a / b&quot;</span>, a * ONE / b);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic four.c -o four</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic four.c -o four">Copy</button></div><div class="cmd"><code>./four</code><button type="button" class="copy" data-copy="./four">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a         raw   384 means 1.5000
+b         raw   576 means 2.2500
+a + b     raw   960 means 3.7500
+a * b ?   raw 221184 means 864.0000
+a * b     raw   864 means 3.3750
+a / b ?   raw     0 means 0.0000
+a / b     raw   170 means 0.6641</samp></pre></figure></details></section></div></div></div>
+<ul>
+<li><strong>Adding and subtracting</strong> work without any change. 384 parts and 576 parts are 960 parts. Comparing works, too.</li>
+<li><strong>Multiplying</strong> needs a correction. Each factor carries the scale in it, so the result contains it twice: 256 x 256. One of them has to go. So divide by 256 <em>afterwards</em>.</li>
+<li><strong>Dividing</strong> needs the opposite. The two scales cancel each other out, and the result is a normal integer: 0. So multiply by 256 <em>beforehand</em>.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Paying in cents</span></p><p>A shop calculates in cents. 150 cents plus 225 cents are 375 cents, and nobody has to think of a decimal point. But what is 150 cents <em>times</em> 225 cents? 33,750 &quot;square cents&quot;, and one euro has 10,000 of them. Whoever forgets this writes 337.50 on the bill instead of 3.375.</p>
+<p>The unit &quot;cent&quot; is not on the coin tray. Everybody in the shop has to know it. If a new colleague thinks that it contains euros, the total is wrong by a factor of 100, and no machine notices it.</p>
+<p><strong>Where this breaks down:</strong> a shop rounds a few times per day. A control loop rounds a thousand times per second, and always in the same direction. So here, you have to think about rounding.</p>
+</section>
+<p>So the unit is a secret between you and your code. Do not keep it to yourself. Write it into the name of the type or the variable. A structure with only one member is even better, because then the compiler refuses to mix the two kinds of numbers. You have seen this in <a href="09-06-inline-functions.html">Inline functions</a>.</p>
+
+<h2 id="the-names-of-the-formats">The names of the formats</h2>
+<p>The usual scales have names. <strong>Q16.16</strong> means: 16 bits in front of the point, 16 bits behind it. The number behind the point says how fine the steps are, and the one in front of it how large the values may become:</p>
+<table>
+<thead>
+<tr>
+  <th>Format</th>
+  <th>Type</th>
+  <th>Scale</th>
+  <th>Range</th>
+  <th>Smallest step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Q8.8</td>
+  <td><code class="whole">int16_t</code></td>
+  <td>256</td>
+  <td>-128 to about 127.996</td>
+  <td>0.0039</td>
+</tr>
+<tr>
+  <td>Q16.16</td>
+  <td><code class="whole">int32_t</code></td>
+  <td>65,536</td>
+  <td>-32768 to about 32767.99998</td>
+  <td>0.000015</td>
+</tr>
+<tr>
+  <td>Q24.8</td>
+  <td><code class="whole">int32_t</code></td>
+  <td>256</td>
+  <td>about -8.4 to 8.4 million</td>
+  <td>0.0039</td>
+</tr>
+<tr>
+  <td>Q15</td>
+  <td><code class="whole">int16_t</code></td>
+  <td>32,768</td>
+  <td>-1 to about 0.99997</td>
+  <td>0.00003</td>
+</tr>
+<tr>
+  <td>Q31</td>
+  <td><code class="whole">int32_t</code></td>
+  <td>2,147,483,648</td>
+  <td>-1 to just below 1</td>
+  <td>0.0000000005</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Q15</strong> and <strong>Q31</strong> have no digits in front of the point at all (apart from the sign). They are the formats for sound and other signals: &quot;1&quot; is the full volume, and nothing is louder.</p>
+
+<figure class="diagram layers" role="img" aria-label="The 32 bits of a Q16.16 number: 16 bits for the whole part, with the sign, and 16 bits for the fraction. 2.25 is 0002 4000 in hexadecimal."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>Q16.16</strong></b><span>sign and whole part, 16 bits</span><span>fraction, 16 bits</span></div><div class="layer"><b><strong>2.25</strong></b><span><code class="whole">0002</code></span><span><code class="whole">4000</code> (a quarter of <code class="whole">10000</code>)</span></div></div></div></figure>
+<p>(Careful: not all books count the sign in the same way. Some call the same format Q15.16, because one of the 16 bits in front is the sign. If you read a manual, look at the range that is given, and not at the name.)</p>
+<p>How do you choose? In this order: first the <em>largest</em> value that can ever occur, also in the middle of a calculation. This gives the bits in front of the point. Everything that is left goes behind it.</p>
+
+<h2 id="a-small-library">A small library</h2>
+<p>This is Q16.16 in the form in which you can use it. Look at the types in the multiplication:</p>
+
+<figure class="code"><figcaption><span class="file">q16.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> Q16_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> Q16_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Q16.16: the raw value is the number times 65536. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">typedef</span> int32_t q16;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { Q16_ONE = <span class="t-num">65536</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* For constants: Q16(1.5). The compiler calculates it, not the chip. */</span>
+</span><span class="ln" data-n="12"><span class="t-pre">#define</span> <span class="t-fn">Q16</span>(x) ((q16)((x) * <span class="t-num">65536.0</span> + ((x) &gt;= <span class="t-num">0</span> ? <span class="t-num">0.5</span> : -<span class="t-num">0.5</span>)))
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">inline</span> q16 <span class="t-fn">q16_from_int</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> (q16)(n * Q16_ONE);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Rounded to the nearest whole number. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">q16_to_int</span>(q16 a)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> (<span class="t-key">int</span>)(((int64_t)a + (a &gt;= <span class="t-num">0</span> ? Q16_ONE / <span class="t-num">2</span> : -Q16_ONE / <span class="t-num">2</span>)) / Q16_ONE);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* The result must fit into the range. Nobody checks this here. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">inline</span> q16 <span class="t-fn">q16_mul</span>(q16 a, q16 b)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    int64_t product = (int64_t)a * b;           <span class="t-com">/* up to 64 bits */</span>
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> (q16)((product + (product &gt;= <span class="t-num">0</span> ? Q16_ONE / <span class="t-num">2</span> : -Q16_ONE / <span class="t-num">2</span>)) / Q16_ONE);
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-com">/* b must not be 0. */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">inline</span> q16 <span class="t-fn">q16_div</span>(q16 a, q16 b)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> (q16)((int64_t)a * Q16_ONE / b);
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><strong>The product needs 64 bits.</strong> 2.0 times 3.0 is 131,072 x 196,608 as raw values, so 25,769,803,776. This does not fit into 32 bits, although the result, 6.0, fits easily. So first convert to <code class="whole">int64_t</code>, <em>then</em> multiply. <code class="whole">(int64_t)(a * b)</code> would be too late. On a Cortex-M3, this is cheap: there is one instruction, <code class="whole">smull</code>, which multiplies two 32-bit numbers and delivers 64 bits.</p>
+<p><strong>Rounding.</strong> Without the additional half, the division would always cut off towards zero. With a single number, this does not matter. If you add up a thousand products, all these small losses add up as well.</p>
+<p><strong>The macro <code class="whole">Q16</code></strong> contains a floating-point number, but only for the compiler. It calculates the constant when it builds the program. In the machine code, there is only the finished integer.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;q16.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Prints with three digits, without any floating point. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, q16 a)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    int64_t thousandths = ((int64_t)a * <span class="t-num">1000</span> + (a &gt;= <span class="t-num">0</span> ? <span class="t-num">32768</span> : -<span class="t-num">32768</span>)) / Q16_ONE;
+</span><span class="ln" data-n="8">    int64_t positive = thousandths &lt; <span class="t-num">0</span> ? -thousandths : thousandths;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %s%d.%03d\n&quot;</span>, name, thousandths &lt; <span class="t-num">0</span> ? <span class="t-str">&quot;-&quot;</span> : <span class="t-str">&quot;&quot;</span>, (<span class="t-key">int</span>)(positive / <span class="t-num">1000</span>),
+</span><span class="ln" data-n="11">           (<span class="t-key">int</span>)(positive % <span class="t-num">1000</span>));
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> q16 celsius = <span class="t-fn">Q16</span>(-<span class="t-num">12.4</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> q16 fahrenheit = <span class="t-fn">q16_mul</span>(celsius, <span class="t-fn">Q16</span>(<span class="t-num">1.8</span>)) + <span class="t-fn">q16_from_int</span>(<span class="t-num">32</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">show</span>(<span class="t-str">&quot;fahrenheit:&quot;</span>, fahrenheit);
+</span><span class="ln" data-n="20">    <span class="t-fn">show</span>(<span class="t-str">&quot;a third:   &quot;</span>, <span class="t-fn">q16_div</span>(<span class="t-fn">q16_from_int</span>(<span class="t-num">1</span>), <span class="t-fn">q16_from_int</span>(<span class="t-num">3</span>)));
+</span><span class="ln" data-n="21">    <span class="t-fn">show</span>(<span class="t-str">&quot;very small:&quot;</span>, <span class="t-fn">q16_mul</span>(<span class="t-fn">Q16</span>(<span class="t-num">0.01</span>), <span class="t-fn">Q16</span>(<span class="t-num">0.01</span>)));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;rounded: %d and %d\n&quot;</span>, <span class="t-fn">q16_to_int</span>(<span class="t-fn">Q16</span>(<span class="t-num">2.5</span>)), <span class="t-fn">q16_to_int</span>(<span class="t-fn">Q16</span>(-<span class="t-num">2.5</span>)));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic use.c -o use</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic use.c -o use">Copy</button></div><div class="cmd"><code>./use</code><button type="button" class="copy" data-copy="./use">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>fahrenheit: 9.680
+a third:    0.333
+very small: 0.000
+rounded: 3 and -3</samp></pre></figure></div></div></div>
+<p>-12.4 times 1.8 plus 32 is 9.68. Right. But 0.01 times 0.01 is 0.0001, and this is shown as 0.000. In the raw value, there are still 7 steps left. The smaller the numbers, the fewer digits they have. A <code class="whole">float</code> would move its point here, and keep all its digits. This is the price: <strong>in fixed point, you have to think about the size of your numbers yourself.</strong></p>
+
+<h3 id="is-it-worth-it">Is it worth it?</h3>
+<p>A Cortex-M3 has no circuit for <code class="whole">float</code>. Each addition is a call of a function from the library, with dozens of instructions. We count roughly how much longer this takes. The timer runs with the simulated instructions here:</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">speed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;q16.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> TIMER0_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000000</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> TIMER0_VALUE   (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000004</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> TIMER0_RELOAD  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000008</span>)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { ROUNDS = <span class="t-num">10000</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">volatile</span> <span class="t-key">float</span> f = <span class="t-num">1.0f</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">volatile</span> q16 q = Q16_ONE;
+</span><span class="ln" data-n="14">    uint32_t start = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    uint32_t with_float = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    uint32_t with_fixed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    TIMER0_RELOAD = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="19">    TIMER0_VALUE = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="20">    TIMER0_CONTROL = <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    start = TIMER0_VALUE;
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ROUNDS; i++) {
+</span><span class="ln" data-n="23">        f = f * <span class="t-num">0.75f</span> + <span class="t-num">0.5f</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    with_float = start - TIMER0_VALUE;
+</span><span class="ln" data-n="26">    start = TIMER0_VALUE;
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ROUNDS; i++) {
+</span><span class="ln" data-n="28">        q = <span class="t-fn">q16_mul</span>(q, <span class="t-fn">Q16</span>(<span class="t-num">0.75</span>)) + <span class="t-fn">Q16</span>(<span class="t-num">0.5</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    with_fixed = start - TIMER0_VALUE;
+</span><span class="ln" data-n="31">    <span class="t-fn">say</span>(with_float &gt; <span class="t-num">3</span> * with_fixed ? <span class="t-str">&quot;float takes more than 3 times as long\n&quot;</span>
+</span><span class="ln" data-n="32">                                    : <span class="t-str">&quot;no large difference\n&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;the last value:&quot;</span>, (uint32_t)q);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build speed.c -o speed.elf</kbd>
+<kbd>$ board -kernel speed.elf</kbd>
+float takes more than 3 times as long
+the last value: 0x0001ffff</samp></pre></figure>
+<p>(QEMU counts instructions, not cycles. So on a real chip, the factor will be a different one, but in the same direction. The last value should be 2.0, because 2 x 0.75 + 0.5 is 2 again. This would be <code class="whole">0x20000</code>. One single step is missing. You will soon see where it has gone.)</p>
+<p>In addition, the functions for <code class="whole">float</code> need about one to two kilobytes of flash, and those for <code class="whole">double</code> even more. And there is one more advantage: fixed point gives exactly the same result on every chip and on the PC, bit by bit. This makes testing easy.</p>
+<p>If your chip <em>has</em> a floating-point unit (many with a Cortex-M4F or M7 do), take <code class="whole">float</code>, and be glad. Then fixed point is needed only for special cases, such as money or exact repeatability.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Monsters without a decimal point</span></p><p>In December 1993, the game Doom was released. It showed rooms, stairs and monsters that seemed to have depth, up to 35 pictures per second, on normal PCs. Many of these had a processor 386 or 486SX, and those had no unit for floating-point numbers.</p>
+<p>So the developers did without them. In the source code, which was published in 1997, there is a small file with the name <code class="whole">m_fixed.c</code>. In it stands <code class="whole">typedef int fixed_t;</code> with 16 bits behind the point, and a function <code class="whole">FixedMul</code>, which multiplies two numbers and then shifts by 16. Every position, every wall and every flying ball of fire is calculated with it. It is the same Q16.16 as in our <code class="whole">q16.h</code>.</p>
+<p>What it teaches: the format was sufficient because the developers knew their numbers. No level is larger than 32,768 units, and a difference of 1/65536 of a unit cannot be seen by anybody.</p>
+</section>
+
+<h2 id="when-it-becomes-too-large-saturation">When it becomes too large: saturation</h2>
+<p>Two sounds are mixed by adding their samples. Both are quite loud, 20,000 each, in a range up to 32,767:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">mix.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> int16_t <span class="t-fn">mix_wrapping</span>(int16_t a, int16_t b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (int16_t)(a + b);                    <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* What does not fit becomes the nearest value that does. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> int16_t <span class="t-fn">mix_saturating</span>(int16_t a, int16_t b)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    int32_t sum = (int32_t)a + b;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> (int16_t)(sum &gt; INT16_MAX ? INT16_MAX : sum &lt; INT16_MIN ? INT16_MIN : sum);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> int16_t pairs[][<span class="t-num">2</span>] = {{<span class="t-num">1000</span>, <span class="t-num">2000</span>}, {<span class="t-num">20000</span>, <span class="t-num">20000</span>}, {-<span class="t-num">30000</span>, -<span class="t-num">5000</span>}};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%6d and %6d: %6d, or %6d\n&quot;</span>, pairs[i][<span class="t-num">0</span>], pairs[i][<span class="t-num">1</span>],
+</span><span class="ln" data-n="23">               <span class="t-fn">mix_wrapping</span>(pairs[i][<span class="t-num">0</span>], pairs[i][<span class="t-num">1</span>]), <span class="t-fn">mix_saturating</span>(pairs[i][<span class="t-num">0</span>], pairs[i][<span class="t-num">1</span>]));
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic mix.c -o mix</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic mix.c -o mix">Copy</button></div><div class="cmd"><code>./mix</code><button type="button" class="copy" data-copy="./mix">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>  1000 and   2000:   3000, or   3000
+ 20000 and  20000: -25536, or  32767
+-30000 and  -5000:  30536, or -32768</samp></pre></figure></div></div></div>
+<p>In the left column, two loud positive values become a <em>negative</em> one. In a loudspeaker, this is an ugly crack. With a motor control, it is worse: &quot;a little too much power forwards&quot; becomes &quot;full power backwards&quot;.</p>
+<p>In the right column, the value stays at the edge. This is called <strong>saturation</strong>. It is still wrong, but only a little, and in the right direction. For everything that goes to an output, this is nearly always what you want.</p>
+<p>(The conversion of 40,000 into an <code class="whole">int16_t</code> is implementation-defined in C17. GCC takes the lower 16 bits. With <code class="whole">int32_t</code>, an overflow of an addition would even be undefined behaviour.)</p>
+<p>The Cortex-M3 has an instruction of its own for this: <code class="whole">ssat</code> cuts a number to so many bits, with saturation. The compiler often finds it by itself. With inline assembly, it looks like this:</p>
+
+<figure class="code"><figcaption><span class="file">ssat.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* Cuts to 16 bits with sign: -32768 to 32767. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> int32_t <span class="t-fn">saturate16</span>(int32_t value)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    int32_t result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    __asm__ (<span class="t-str">&quot;ssat %0, #16, %1&quot;</span> : <span class="t-str">&quot;=r&quot;</span> (result) : <span class="t-str">&quot;r&quot;</span> (value) : <span class="t-str">&quot;cc&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;40000 becomes&quot;</span>, (uint32_t)<span class="t-fn">saturate16</span>(<span class="t-num">40000</span>));
+</span><span class="ln" data-n="15">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;1234 becomes&quot;</span>, (uint32_t)<span class="t-fn">saturate16</span>(<span class="t-num">1234</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;-99999 becomes minus&quot;</span>, (uint32_t)-<span class="t-fn">saturate16</span>(-<span class="t-num">99999</span>));
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build ssat.c -o ssat.elf</kbd>
+<kbd>$ board -kernel ssat.elf</kbd>
+40000 becomes 32767
+1234 becomes 1234
+-99999 becomes minus 32768</samp></pre></figure>
+<p>With CMSIS, it is <code class="whole">__SSAT(value, 16)</code>. The Cortex-M4 also has additions that saturate by themselves (<code class="whole">qadd</code>, <code class="whole">qadd16</code>).</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The one case that does not fit</span></p><p><strong>What you see:</strong> a multiplication in Q15 works for all test values. Once in a million times, a loud crack comes out of the loudspeaker.</p>
+<p><strong>Why:</strong> two numbers below 1 always give a number below 1. So the result always fits? Not quite. The range begins at -1 <em>exactly</em>. And (-1) x (-1) is +1, which does not exist in Q15. As raw values: -32768 x -32768 / 32768 = 32768, and this is one too many.</p>
+<p><strong>How to avoid it:</strong> saturate the result. Or keep -32768 out of the data from the beginning. In your tests, always include the smallest number of the type.</p>
+</section>
+
+<h2 id="the-filter-that-never-arrives">The filter that never arrives</h2>
+<p>This smoothing filter is in countless devices. The new value moves by a sixteenth of the distance towards the measured one, each time: <code class="whole">y += (x - y) / 16</code>. The measured value is 100 all the time. After 1000 steps, <code class="whole">y</code> should be at 100:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">stuck.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    int32_t coarse = <span class="t-num">0</span>;                         <span class="t-com">/* whole numbers: BROKEN */</span>
+</span><span class="ln" data-n="7">    int32_t fine = <span class="t-num">0</span>;                           <span class="t-com">/* the same in Q24.8 */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000</span>; i++) {
+</span><span class="ln" data-n="10">        coarse += (<span class="t-num">100</span> - coarse) / <span class="t-num">16</span>;
+</span><span class="ln" data-n="11">        fine += (<span class="t-num">100</span> * <span class="t-num">256</span> - fine) / <span class="t-num">16</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;whole numbers: %d\n&quot;</span>, (<span class="t-key">int</span>)coarse);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;with 8 bits behind the point: %.2f\n&quot;</span>, fine / <span class="t-num">256.0</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic stuck.c -o stuck</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic stuck.c -o stuck">Copy</button></div><div class="cmd"><code>./stuck</code><button type="button" class="copy" data-copy="./stuck">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>whole numbers: 85
+with 8 bits behind the point: 99.94</samp></pre></figure></div></div></div>
+<p>The first one is stuck at 85. The distance is 15 there, and 15 / 16 is 0. So nothing moves any more, no matter how long you wait. A heating control with this filter would always read 15 degrees too little.</p>
+<p>The second one calculates with 8 more bits. It gets stuck as well, but only just before the end, at a distance of about 0.06. (This is also how the single step in <code class="whole">speed.c</code> got lost.)</p>
+<p>The rule: <strong>inside a loop that adds up small steps, you need more bits behind the point than at the output.</strong> For a filter with 1/16, at least 4 more. Only at the very end, you round to the format that is needed.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Test with the PC as the ruler</span></p><p>Write the same calculation a second time with <code class="whole">double</code>, on the PC. Let both run with thousands of values, and look at the largest difference. If it is larger than you expect, somewhere an intermediate result has too few bits, or it overflows. This test takes ten minutes, and it finds nearly every mistake of this chapter.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Shifting negative numbers</span></p><p><strong>What you see:</strong> a value around zero drifts slowly downwards.</p>
+<p><strong>Why:</strong> for speed, somebody has replaced <code class="whole">/ 256</code> with <code class="whole">&gt;&gt; 8</code>. For positive numbers, this is the same. But <code class="whole">-1 / 256</code> is 0, and <code class="whole">-1 &gt;&gt; 8</code> is -1. The shift always rounds down, and the division towards zero. If many small negative numbers are added up, each one gives away a whole step.</p>
+<p>In addition, the result of <code class="whole">&gt;&gt;</code> with a negative number is implementation-defined in C17. GCC does what one expects here, and fills up with the sign.</p>
+<p><strong>How to avoid it:</strong> write the division. The compiler knows the fast instructions for it anyway. If you shift on purpose, first add a half: <code class="whole">(x + 128) &gt;&gt; 8</code>. This rounds to the nearest number, for negative ones as well.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where the scale often comes from</span></p><p>Often you do not choose the scale. It comes from the hardware: an ADC with 12 bits and a reference of 3.3 volts counts in 3300/4096 millivolts. The thermometer TMP105 counts in sixteenths of a degree, so it delivers Q4 directly. Leave the values in <em>their</em> scale for as long as possible, and convert only once, at the end. Each conversion in between costs time and accuracy.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why not simply take tenths or hundredths?</strong> For values that a person types in or reads, this is even better: 0.1 is exact there, and in binary fixed point it is not. For filters and controls that multiply a lot, a power of two is faster.</p>
+<p><strong>Is fixed point less exact than <code class="whole">float</code>?</strong> Not in general. A <code class="whole">float</code> has 24 bits for the digits, Q16.16 has 32. For numbers of about the same size, fixed point is even more exact. <code class="whole">float</code> wins if very large and very small numbers appear together.</p>
+<p><strong>Is there a type for it in C?</strong> There is an extension of the standard (ISO/IEC TR 18037) with types such as <code class="whole">_Fract</code> and <code class="whole">_Accum</code>. GCC knows them for some chips. They are rarely used. Nearly everybody writes a small header, as above.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-sine-without-a-library">A sine without a library</h2><span class="tag">Deeper</span></summary><p>For the sine, one often takes a table, and draws a straight line between the entries. With 16 steps for a quarter of the circle, this is exact enough for sound signals and motors. The angle is also a fixed-point number: a full circle is 65,536, so an <code class="whole">uint16_t</code> overflows just when the circle is complete. This is no mistake here, but just what one wants:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">sine.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* sin(i * 90 / 16 degrees) in Q15 */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> int16_t table[<span class="t-num">17</span>] = {
+</span><span class="ln" data-n="7">    <span class="t-num">0</span>, <span class="t-num">3212</span>, <span class="t-num">6393</span>, <span class="t-num">9512</span>, <span class="t-num">12539</span>, <span class="t-num">15446</span>, <span class="t-num">18204</span>, <span class="t-num">20787</span>, <span class="t-num">23170</span>,
+</span><span class="ln" data-n="8">    <span class="t-num">25329</span>, <span class="t-num">27245</span>, <span class="t-num">28898</span>, <span class="t-num">30273</span>, <span class="t-num">31356</span>, <span class="t-num">32137</span>, <span class="t-num">32609</span>, <span class="t-num">32767</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* angle: 65536 is a full circle. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> int32_t <span class="t-fn">sine</span>(uint16_t angle)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">unsigned</span> <span class="t-key">int</span> quarter = angle &gt;&gt; <span class="t-num">14</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">unsigned</span> <span class="t-key">int</span> rest = angle &amp; <span class="t-num">0x3FFF</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    int32_t between = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    int32_t value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (quarter &amp; <span class="t-num">1u</span>) {
+</span><span class="ln" data-n="21">        rest = <span class="t-num">0x4000</span> - rest;                   <span class="t-com">/* the second one is a mirror image */</span>
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    i = rest &gt;&gt; <span class="t-num">10</span>;
+</span><span class="ln" data-n="24">    between = (int32_t)(rest &amp; <span class="t-num">0x3FF</span>);          <span class="t-com">/* 0 to 1023 */</span>
+</span><span class="ln" data-n="25">    value = i == <span class="t-num">16</span> ? table[<span class="t-num">16</span>]
+</span><span class="ln" data-n="26">                    : table[i] + (table[i + <span class="t-num">1</span>] - table[i]) * between / <span class="t-num">1024</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> quarter &gt;= <span class="t-num">2</span> ? -value : value;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">double</span> worst = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> angle = <span class="t-num">0</span>; angle &lt; <span class="t-num">65536</span>; angle++) {
+</span><span class="ln" data-n="35">        <span class="t-key">double</span> right = <span class="t-fn">sin</span>(angle * <span class="t-num">2</span> * <span class="t-fn">acos</span>(-<span class="t-num">1.0</span>) / <span class="t-num">65536</span>);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        worst = <span class="t-fn">fmax</span>(worst, <span class="t-fn">fabs</span>(<span class="t-fn">sine</span>((uint16_t)angle) / <span class="t-num">32768.0</span> - right));
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;30 degrees: %d of 32768\n&quot;</span>, (<span class="t-key">int</span>)<span class="t-fn">sine</span>(<span class="t-num">65536</span> / <span class="t-num">12</span>));
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest error: %.4f\n&quot;</span>, worst);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic sine.c -o sine -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic sine.c -o sine -lm">Copy</button></div><div class="cmd"><code>./sine</code><button type="button" class="copy" data-copy="./sine">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>30 degrees: 16364 of 32768
+largest error: 0.0013</samp></pre></figure></div></div></div>
+<p>17 numbers with 2 bytes each, and the largest error is about a thousandth. With 64 steps, it would be about 16 times smaller, because the error of a straight line falls with the square of the distance.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-10/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Raw and real</span></h3><p>These numbers are in Q8.8. What does the program print? Calculate it by hand.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> int32_t a = <span class="t-num">640</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> int32_t b = -<span class="t-num">128</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.2f %.2f\n&quot;</span>, a / <span class="t-num">256.0</span>, b / <span class="t-num">256.0</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.2f\n&quot;</span>, (a + b) / <span class="t-num">256.0</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.2f\n&quot;</span>, a * b / <span class="t-num">256</span> / <span class="t-num">256.0</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)(a * <span class="t-num">256</span> / b));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then: what is the raw value of 0.1 in Q8.8, and how large is the error?</p>
+
+<details class="hint"><summary>Hint</summary><p>640 = 2 x 256 + 128.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2.50 -0.50
+2.00
+-1.25
+-1280</samp></pre></figure>
+<p>2.5 and -0.5. The last line shows the raw value of 2.5 / -0.5 = -5, so -1280. And 0.1 x 256 is 25.6, rounded 26. This means 0.1016. The error is 1.6 percent, and this is a lot. In Q16.16, the raw value is 6554, and the error is only 0.006 percent.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Multiply and divide in Q8.8</span></h3><p>Complete both functions. The parameters and the result are Q8.8 in an <code class="whole">int16_t</code>. The result is rounded to the nearest step (half a step away from zero), and saturated. A division by 0 gives the largest number, or the smallest if <code class="whole">a</code> is negative.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">typedef</span> int16_t q8;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> q8 <span class="t-fn">q8_mul</span>(q8 a, q8 b)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> (q8)(a * b);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> q8 <span class="t-fn">q8_div</span>(q8 a, q8 b)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> b == <span class="t-num">0</span> ? <span class="t-num">0</span> : (q8)(a / b);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">q8_mul</span>(<span class="t-num">384</span>, <span class="t-num">576</span>), <span class="t-fn">q8_mul</span>(-<span class="t-num">384</span>, <span class="t-num">1</span>), <span class="t-fn">q8_mul</span>(<span class="t-num">25600</span>, <span class="t-num">512</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">q8_div</span>(<span class="t-num">256</span>, <span class="t-num">768</span>), <span class="t-fn">q8_div</span>(-<span class="t-num">25600</span>, <span class="t-num">64</span>), <span class="t-fn">q8_div</span>(-<span class="t-num">1</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write a helper function <code class="whole">saturate(int32_t)</code>, and one that divides with rounding. Rounded division for positive numbers: <code class="whole">(n + d / 2) / d</code>. For negative ones, calculate with the positive number, and put the sign in front at the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">typedef</span> int16_t q8;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> q8 <span class="t-fn">saturate</span>(int32_t n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> (q8)(n &gt; INT16_MAX ? INT16_MAX : n &lt; INT16_MIN ? INT16_MIN : n);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Rounded to the nearest number, a half away from zero. d is not 0. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> int32_t <span class="t-fn">divide</span>(int32_t n, int32_t d)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    int32_t positive_n = n &lt; <span class="t-num">0</span> ? -n : n;
+</span><span class="ln" data-n="15">    int32_t positive_d = d &lt; <span class="t-num">0</span> ? -d : d;
+</span><span class="ln" data-n="16">    int32_t result = (positive_n + positive_d / <span class="t-num">2</span>) / positive_d;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> (n &lt; <span class="t-num">0</span>) != (d &lt; <span class="t-num">0</span>) ? -result : result;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> q8 <span class="t-fn">q8_mul</span>(q8 a, q8 b)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-fn">saturate</span>(<span class="t-fn">divide</span>((int32_t)a * b, <span class="t-num">256</span>));
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> q8 <span class="t-fn">q8_div</span>(q8 a, q8 b)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (b == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> a &lt; <span class="t-num">0</span> ? INT16_MIN : INT16_MAX;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-fn">saturate</span>(<span class="t-fn">divide</span>((int32_t)a * <span class="t-num">256</span>, b));
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">q8_mul</span>(<span class="t-num">384</span>, <span class="t-num">576</span>), <span class="t-fn">q8_mul</span>(-<span class="t-num">384</span>, <span class="t-num">1</span>), <span class="t-fn">q8_mul</span>(<span class="t-num">25600</span>, <span class="t-num">512</span>));
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">q8_div</span>(<span class="t-num">256</span>, <span class="t-num">768</span>), <span class="t-fn">q8_div</span>(-<span class="t-num">25600</span>, <span class="t-num">64</span>), <span class="t-fn">q8_div</span>(-<span class="t-num">1</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>864 -2 32767
+85 -32768 -32768</samp></pre></figure></div></div></div>
+<p>100 x 2 is 200, and Q8.8 ends at 127.996. So the third result is the edge, 32767. In 32 bits, nothing can overflow here on the way: the largest product is 32768 x 32768.</p>
+</details><p>Save your program as <code>my-work/18-10/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-10 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-10 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-10#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The filter that hangs</span></h3><p>The filter should reach 1000 exactly, but it stops earlier. Repair it. The parameter <code class="whole">x</code> and the return value remain whole numbers. Only the memory <code class="whole">state</code> may have another scale.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> int32_t state;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Moves by 1/32 of the distance at each call. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> int32_t <span class="t-fn">filter</span>(int32_t x)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    state += (x - state) / <span class="t-num">32</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> state;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    int32_t y = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">500</span>; i++) {
+</span><span class="ln" data-n="18">        y = <span class="t-fn">filter</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)y);
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">500</span>; i++) {
+</span><span class="ln" data-n="22">        y = <span class="t-fn">filter</span>(-<span class="t-num">20</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)y);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Keep <code class="whole">state</code> in 256ths. Then it stops at a distance of less than 32 steps, so 1/8. And round when returning it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> int32_t state;                           <span class="t-com">/* in 256ths */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Moves by 1/32 of the distance at each call. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> int32_t <span class="t-fn">filter</span>(int32_t x)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    state += (x * <span class="t-num">256</span> - state) / <span class="t-num">32</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> (state + (state &gt;= <span class="t-num">0</span> ? <span class="t-num">128</span> : -<span class="t-num">128</span>)) / <span class="t-num">256</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    int32_t y = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">500</span>; i++) {
+</span><span class="ln" data-n="18">        y = <span class="t-fn">filter</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)y);
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">500</span>; i++) {
+</span><span class="ln" data-n="22">        y = <span class="t-fn">filter</span>(-<span class="t-num">20</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)y);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000
+-20</samp></pre></figure></div></div></div>
+<p>The state still does not arrive completely, but the rest is smaller than half a step. So rounding hides it. Without rounding, it would print 999.</p>
+</details><p>Save your program as <code>my-work/18-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Which format fits?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 BITS</code> reads one number per line from standard input (such as <code class="whole">-3.14</code>), and converts all of them into 16 bits with BITS bits behind the point (0 to 15). For each number, it prints the raw value, what it means, and how large the error is:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1.5: raw 384, 1.5000, error 0.0000
+</span><span class="ln" data-n="2">0.1: raw 26, 0.1016, error 0.0016
+</span><span class="ln" data-n="3">200: raw 32767, 127.9961, error 72.0039 SATURATED
+</span><span class="ln" data-n="4">largest error 72.0039
+</span></code></pre></figure>
+<p>This is the output for <code class="whole">./ex4 8</code>. In front of the colon, repeat the number as it was typed in. The raw value is rounded with <code class="whole">lround</code>, and saturated. The error is printed without its sign. Without any line, print only <code class="whole">largest error 0.0000</code>. The exit status is 1 if something was saturated, otherwise 0.</p>
+<p>The numbers are from -1,000,000 to 1,000,000, with at most 15 characters. Wrong use: <code class="whole">Usage: ex4 BITS</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>The scale is <code class="whole">1 &lt;&lt; BITS</code>. Here on the PC, <code class="whole">double</code> is allowed: the program is a tool for you, and does not run on the chip.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> bits = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">double</span> worst = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> saturated = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || bits &lt; <span class="t-num">0</span> || bits &gt; <span class="t-num">15</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 BITS\n&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">double</span> scale = <span class="t-num">1</span> &lt;&lt; bits;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="23">        <span class="t-key">char</span> word[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="24">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="25">        <span class="t-key">double</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        number++;
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%15s %1s&quot;</span>, word, rest) != <span class="t-num">1</span> || (value = <span class="t-fn">strtod</span>(word, &amp;end), end == word)
+</span><span class="ln" data-n="29">            || *end != <span class="t-str">&#x27;\0&#x27;</span> || !(value &gt;= -<span class="t-num">1e6</span> &amp;&amp; value &lt;= <span class="t-num">1e6</span>)) {
+</span><span class="ln" data-n="30">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="31">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-com">/* lround returns a long, and it has at least 32 bits */</span>
+</span><span class="ln" data-n="35">        <span class="t-key">long</span> wanted = <span class="t-fn">lround</span>(value * scale &gt; <span class="t-num">1e9</span> ? <span class="t-num">1e9</span> : value * scale &lt; -<span class="t-num">1e9</span> ? -<span class="t-num">1e9</span>
+</span><span class="ln" data-n="36">                                                                              : value * scale);
+</span><span class="ln" data-n="37">        <span class="t-key">long</span> raw = wanted &gt; INT16_MAX ? INT16_MAX : wanted &lt; INT16_MIN ? INT16_MIN : wanted;
+</span><span class="ln" data-n="38">        <span class="t-key">double</span> error = <span class="t-fn">fabs</span>((<span class="t-key">double</span>)raw / scale - value);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: raw %ld, %.4f, error %.4f%s\n&quot;</span>, word, raw, (<span class="t-key">double</span>)raw / scale, error,
+</span><span class="ln" data-n="41">               raw != wanted ? <span class="t-str">&quot; SATURATED&quot;</span> : <span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="42">        worst = <span class="t-fn">fmax</span>(worst, error);
+</span><span class="ln" data-n="43">        saturated += raw != wanted;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest error %.4f\n&quot;</span>, worst);
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> saturated &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm">Copy</button></div><div class="cmd"><code>./ex4 8</code><button type="button" class="copy" data-copy="./ex4 8">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8; exit status 1)</span></figcaption><pre tabindex="0"><samp>1.5: raw 384, 1.5000, error 0.0000
+0.1: raw 26, 0.1016, error 0.0016
+200: raw 32767, 127.9961, error 72.0039 SATURATED
+-128: raw -32768, -128.0000, error 0.0000
+largest error 72.0039</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 15)</span></figcaption><pre tabindex="0"><samp>0.5: raw 16384, 0.5000, error 0.0000
+-1: raw -32768, -1.0000, error 0.0000
+largest error 0.0000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 BITS</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8; exit status 2)</span></figcaption><pre tabindex="0"><samp>1.5x
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Feed it with the largest and smallest values of your own project, and try out several BITS. The best format is the one with the most bits behind the point in which nothing is saturated.</p>
+</details><p>Save your program as <code>my-work/18-10/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-10 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-10 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-10#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Sine and cosine by turning</span></h3><p>In 1959, Jack Volder described a method for the navigation computer of an aircraft that calculates sine and cosine with nothing but additions, shifts and a tiny table. It is called CORDIC, and it is still built into many chips today.</p>
+<p>The idea: begin with an arrow of length 1 that points to the right. Turn it by 45 degrees, then by 26.565, then by 14.036 and so on, each time to the left or to the right, until all turns together give the wished angle. The angles are chosen so that <code>tan(angle) = 1, 1/2, 1/4, 1/8 ...</code>. Then each turn needs only shifts:</p>
+<p><code class="whole">x_new = x - y / 2^i</code> and <code class="whole">y_new = y + x / 2^i</code> for a turn to the left. For a turn to the right, plus and minus are exchanged.</p>
+<p>Each turn makes the arrow a little longer, in total always by the same factor. So one begins with 0.6072529 in place of 1. At the end, <code class="whole">x</code> is the cosine, and <code class="whole">y</code> the sine.</p>
+<p>Write <code class="whole">ex5.c</code>. It reads one angle per line, whole degrees from -90 to 90, and prints <code class="whole">30: sin 0.500 cos 0.866</code>, three digits behind the point. The calculation itself may contain no floating point. (For the table and the starting value, take constants. Printing with <code class="whole">double</code> is allowed.) A value that is rounded to 0 is printed without a minus sign. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Take 32 bits with 16 behind the point for the angles, and 28 or 30 for x and y. The table in degrees: 45, 26.56505, 14.03624, 7.12502, 3.57633, 1.78991, 0.89517, 0.44761, 0.22381, 0.11191, 0.05595, 0.02798, 0.01399, 0.00699, 0.00350, 0.00175.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Keep the angle that is still missing. If it is 0 or positive, turn to the left and subtract the angle of the table. Otherwise turn to the right and add it. For 90 degrees, all turns go to the left at first, and the sum of the table is about 99.9, so it is just enough.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { STEPS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> <span class="t-fn">ANGLE</span>(d) ((int32_t)((d) * <span class="t-num">65536.0</span> + <span class="t-num">0.5</span>))               <span class="t-com">/* Q16.16 */</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> <span class="t-fn">Q28</span>(x) ((int32_t)((x) * <span class="t-num">268435456.0</span> + <span class="t-num">0.5</span>))
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">const</span> int32_t turns[STEPS] = {
+</span><span class="ln" data-n="10">    <span class="t-fn">ANGLE</span>(<span class="t-num">45</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">26.56505</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">14.03624</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">7.12502</span>),
+</span><span class="ln" data-n="11">    <span class="t-fn">ANGLE</span>(<span class="t-num">3.57633</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">1.78991</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.89517</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.44761</span>),
+</span><span class="ln" data-n="12">    <span class="t-fn">ANGLE</span>(<span class="t-num">0.22381</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.11191</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.05595</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.02798</span>),
+</span><span class="ln" data-n="13">    <span class="t-fn">ANGLE</span>(<span class="t-num">0.01399</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.00699</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.00350</span>), <span class="t-fn">ANGLE</span>(<span class="t-num">0.00175</span>)
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sine_cosine</span>(int32_t angle, int32_t *sine, int32_t *cosine)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    int32_t x = <span class="t-fn">Q28</span>(<span class="t-num">0.6072529</span>);
+</span><span class="ln" data-n="19">    int32_t y = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; STEPS; i++) {
+</span><span class="ln" data-n="22">        int32_t dx = y / (<span class="t-num">1</span> &lt;&lt; i);
+</span><span class="ln" data-n="23">        int32_t dy = x / (<span class="t-num">1</span> &lt;&lt; i);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (angle &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">            x -= dx;
+</span><span class="ln" data-n="27">            y += dy;
+</span><span class="ln" data-n="28">            angle -= turns[i];
+</span><span class="ln" data-n="29">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="30">            x += dx;
+</span><span class="ln" data-n="31">            y -= dy;
+</span><span class="ln" data-n="32">            angle += turns[i];
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    *sine = y;
+</span><span class="ln" data-n="36">    *cosine = x;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-com">/* Thousandths, rounded. As an integer, there is no &quot;-0&quot;. */</span>
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">rounded</span>(int32_t q28)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    int32_t half = q28 &gt;= <span class="t-num">0</span> ? <span class="t-num">134217</span> : -<span class="t-num">134217</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> (q28 + half) / <span class="t-num">268435</span> / <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="50">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="53">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="54">        <span class="t-key">int</span> degrees = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">        int32_t s = <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">        int32_t c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">        number++;
+</span><span class="ln" data-n="59">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%d %1s&quot;</span>, &amp;degrees, rest) != <span class="t-num">1</span> || degrees &lt; -<span class="t-num">90</span> || degrees &gt; <span class="t-num">90</span>) {
+</span><span class="ln" data-n="60">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="61">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="62">        }
+</span><span class="ln" data-n="63">        <span class="t-fn">sine_cosine</span>(degrees * <span class="t-num">65536</span>, &amp;s, &amp;c);
+</span><span class="ln" data-n="64">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: sin %.3f cos %.3f\n&quot;</span>, degrees, <span class="t-fn">rounded</span>(s), <span class="t-fn">rounded</span>(c));
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0: sin 0.000 cos 1.000
+30: sin 0.500 cos 0.866
+45: sin 0.707 cos 0.707
+-60: sin -0.866 cos 0.500
+90: sin 1.000 cos 0.000
+-1: sin -0.017 cos 1.000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>91
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Each step brings about one more bit. With 16 steps, the error is about 0.00003. There is no multiplication at all in it, and this was the whole point in 1959: a circuit for multiplying was large and expensive.</p>
+</details><p>Save your program as <code>my-work/18-10/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-10 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-10 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-10#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In Q8.8, a variable contains the raw value 320. What does it mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>320</span><span class="fb" hidden>This is the raw value, without the scale.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>1.25</span><span class="fb" hidden>Yes. 320 / 256.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>3.2</span><span class="fb" hidden>This would be with a scale of 100.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Real value = raw value / scale.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You multiply two numbers in Q16.16 with <code class="whole">(int64_t)(a * b) / 65536</code>. What is wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>One must divide by 65536 twice</span><span class="fb" hidden>One of the two scales remains in the result.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>nothing</span><span class="fb" hidden>Then 2.0 times 3.0 would also have to be right.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">a * b</code> overflows before it is converted</span><span class="fb" hidden>Yes. <code class="whole">(int64_t)a * b</code> is right.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Convert first, then multiply.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is saturation better than wrapping around for a motor?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is faster</span><span class="fb" hidden>Usually, it costs an instruction more.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The result is then exactly right</span><span class="fb" hidden>It is still wrong, but only a little.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The value stays at the edge, instead of jumping to the opposite side</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;Too much forwards&quot; must never become &quot;backwards&quot;.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">y += (x - y) / 64;</code> with whole numbers stops before it reaches <code class="whole">x</code>. Why?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>When the distance is smaller than 64, the step is 0</span><span class="fb" hidden>Yes. More bits behind the point help.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">y</code> overflows</span><span class="fb" hidden>The numbers become smaller, not larger.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The compiler removes the loop</span><span class="fb" hidden>It must not do that if <code class="whole">y</code> is used.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Small steps need small units.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The largest value in your calculation is 300, and the type is <code class="whole">int32_t</code>. Which format is the most exact one that is possible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Q8.24</span><span class="fb" hidden>It only reaches up to about 128.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Q10.22</span><span class="fb" hidden>Yes. It reaches up to about 512.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Q16.16</span><span class="fb" hidden>It works, but gives away 6 bits.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the range, then all the rest behind the point.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Fixed point: an integer in memory, and a scale that is only in the name and the comment.</li>
+<li>Adding and comparing: as usual. Multiplying: divide by the scale afterwards. Dividing: multiply by it beforehand.</li>
+<li>Qm.n: m bits in front of the point (with the sign), n behind it. Choose the range first.</li>
+<li>The product needs double the bits: <code class="whole">(int64_t)a * b</code>.</li>
+<li>Saturation keeps the value at the edge. Always use it for outputs.</li>
+<li>In filters, calculate with more bits than at the output. Round at the end.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Mistake</th>
+  <th>Sign of it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>scale forgotten when multiplying</td>
+  <td>result far too large</td>
+</tr>
+<tr>
+  <td>32 bits for the product</td>
+  <td>right for small numbers only</td>
+</tr>
+<tr>
+  <td>too few bits in the filter</td>
+  <td>stops before the goal</td>
+</tr>
+<tr>
+  <td><code class="whole">&gt;&gt;</code> in place of <code class="whole">/</code></td>
+  <td>drifts downwards slowly</td>
+</tr>
+<tr>
+  <td>-1 x -1 in Q15</td>
+  <td>one crack in a million values</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Every bit counts in such a number. What if one of them falls over on the way through a cable? The receiver gets a number that looks perfectly normal. So one sends something along with which it can check the whole message. The best known check for this comes from dividing, too, but in a very strange way: <span class="soon" title="This chapter is not written yet">CRC</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-10-fixed-point"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-09-memory-without-malloc.html"><small>Previous</small>Memory without malloc</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

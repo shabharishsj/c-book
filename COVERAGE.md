@@ -817,8 +817,8 @@ Before finishing a chapter, check its text against its lines here and update the
 18-08 | reviewed | PendSV
 18-08 | reviewed | privilege levels
 18-08 | reviewed | MSP and PSP
-18-09 | todo | static allocation
-18-09 | todo | stack usage
+18-09 | reviewed | static allocation
+18-09 | reviewed | stack usage
 18-10 | todo | fixed-point and Q formats
 18-10 | todo | saturation
 18-11 | todo | CRC
