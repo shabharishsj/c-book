@@ -857,9 +857,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-08 | reviewed | sizing task stacks
 19-09 | reviewed | bootloader
 19-09 | reviewed | jumping to an application
-19-10 | todo | firmware update
-19-10 | todo | A/B images
-19-10 | todo | rollback
+19-10 | reviewed | firmware update
+19-10 | reviewed | A/B images
+19-10 | reviewed | rollback
 19-11 | todo | image signing
 19-11 | todo | secure boot overview
 19-12 | todo | JTAG/SWD

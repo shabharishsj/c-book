@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firmware update - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-10" data-slug="19-10-firmware-update">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Firmware update</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-10</p>
+<h1>Firmware update</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>In August 2017, about 500 front doors in the United States could no longer be opened with their code.</p>
+<p>The doors had electronic locks from the company LockState. The owner sets a code over the internet, and guests type it in. Many people who rented out a flat used such a lock, because they did not have to hand over a key. The locks were connected to the network, and the company could send them a new firmware without anybody noticing.</p>
+<p>One day, it sent a new version to the wrong devices. The firmware was made for the model 7000i, but it went to locks of the older model 6000i. The locks accepted it and installed it. The new program did not fit the hardware. Not only did the keypad stop working. The locks could no longer reach the network either, and so it was impossible to send them a corrected version. The owners had to take their locks off the door and send them in, or wait for a new one. (There was also a normal key, for those who had it with them.)</p>
+<p>Let us look at what was missing:</p>
+<table>
+<thead>
+<tr>
+  <th>Question that nobody asked</th>
+  <th>Who could have asked it?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Is this firmware for me?</td>
+  <td>the lock, before installing</td>
+</tr>
+<tr>
+  <td>Does the new program work at all?</td>
+  <td>the lock, after the first start</td>
+</tr>
+<tr>
+  <td>If not: is the old one still there?</td>
+  <td>the lock</td>
+</tr>
+<tr>
+  <td>Do we really send it to all devices at once?</td>
+  <td>the company</td>
+</tr>
+</tbody>
+</table>
+<p>In this chapter, you build a device that asks the first three questions. It has room for two programs, tries out a new one, and goes back to the old one by itself if the new one fails.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain why an update must never overwrite the running program</li>
+<li>Test an update against a power failure at every moment</li>
+<li>Build a bootloader for two places, A and B</li>
+<li>Let a new program prove itself, and go back by itself if it fails</li>
+<li>Transfer a program in pieces, and notice which ones are missing</li>
+</ul>
+</section>
+
+<h2 id="the-most-dangerous-minute">The most dangerous minute</h2>
+<p>An update writes some 100 kilobytes into the flash. This takes seconds, perhaps minutes. During this time, anything can happen: somebody pulls the plug, the battery is empty, the network goes down.</p>
+<p>How dangerous is this? It can be tried out. This program for the PC plays an update that needs 35 writes. It switches the power off after 0 writes, then after 1, after 2, and so on. After each one, it looks whether there is still a program that can be started. It does this once for a device with a single place for the program, which is overwritten, and once for a device with two places:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">cut.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* On the PC: switches the power off at every possible moment of an update.</span>
+</span><span class="ln" data-n="2"><span class="t-com">   (To keep it short, bytes can be written here without erasing.) */</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { SIZE = <span class="t-num">32</span> };                             <span class="t-com">/* bytes of a program */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> place {
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">char</span> program[SIZE];
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">char</span> sum;                          <span class="t-com">/* plays the CRC */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">unsigned</span> <span class="t-key">char</span> valid;                        <span class="t-com">/* plays the magic number: 1 */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> power;                               <span class="t-com">/* so many writes are still possible */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_byte</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> *place, <span class="t-key">unsigned</span> <span class="t-key">char</span> value)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (power &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        *place = value;
+</span><span class="ln" data-n="20">        power--;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> <span class="t-fn">sum_of</span>(<span class="t-key">const</span> <span class="t-key">struct</span> place *p)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">unsigned</span> <span class="t-key">char</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="29">        sum = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)(sum + p-&gt;program[i]);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_good</span>(<span class="t-key">const</span> <span class="t-key">struct</span> place *p)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> p-&gt;valid == <span class="t-num">1</span> &amp;&amp; p-&gt;sum == <span class="t-fn">sum_of</span>(p);
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">update</span>(<span class="t-key">struct</span> place *to, <span class="t-key">const</span> <span class="t-key">struct</span> place *new_one)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-fn">write_byte</span>(&amp;to-&gt;valid, <span class="t-num">0xFF</span>);               <span class="t-com">/* first: no longer valid */</span>
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">write_byte</span>(&amp;to-&gt;program[i], new_one-&gt;program[i]);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">write_byte</span>(&amp;to-&gt;sum, new_one-&gt;sum);
+</span><span class="ln" data-n="46">    <span class="t-fn">write_byte</span>(&amp;to-&gt;valid, <span class="t-num">1</span>);                  <span class="t-com">/* last of all: valid */</span>
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-com">/* Tries all moments. Returns how many times the device was left without a program. */</span>
+</span><span class="ln" data-n="50"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">broken_devices</span>(<span class="t-key">int</span> places)
+</span><span class="ln" data-n="51">{
+</span><span class="ln" data-n="52">    <span class="t-key">int</span> broken = <span class="t-num">0</span>;
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">    <span class="t-key">for</span> (<span class="t-key">int</span> moment = <span class="t-num">0</span>; moment &lt;= SIZE + <span class="t-num">3</span>; moment++) {
+</span><span class="ln" data-n="55">        <span class="t-key">struct</span> place old = {.program = <span class="t-str">&quot;the old program, it works&quot;</span>, .valid = <span class="t-num">1</span>};
+</span><span class="ln" data-n="56">        <span class="t-key">struct</span> place new_one = {.program = <span class="t-str">&quot;the new program, much better&quot;</span>, .valid = <span class="t-num">1</span>};
+</span><span class="ln" data-n="57">        <span class="t-key">struct</span> place flash[<span class="t-num">2</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">        old.sum = <span class="t-fn">sum_of</span>(&amp;old);
+</span><span class="ln" data-n="60">        new_one.sum = <span class="t-fn">sum_of</span>(&amp;new_one);
+</span><span class="ln" data-n="61">        flash[<span class="t-num">0</span>] = old;
+</span><span class="ln" data-n="62">        power = moment;
+</span><span class="ln" data-n="63">        <span class="t-fn">update</span>(&amp;flash[places - <span class="t-num">1</span>], &amp;new_one);   <span class="t-com">/* with one place: over itself */</span>
+</span><span class="ln" data-n="64">        broken += !<span class="t-fn">is_good</span>(&amp;flash[<span class="t-num">0</span>]) &amp;&amp; !<span class="t-fn">is_good</span>(&amp;flash[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">return</span> broken;
+</span><span class="ln" data-n="67">}
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    <span class="t-fn">printf</span>(<span class="t-str">&quot;one place:  %d of %d devices are broken\n&quot;</span>, <span class="t-fn">broken_devices</span>(<span class="t-num">1</span>), SIZE + <span class="t-num">4</span>);
+</span><span class="ln" data-n="72">    <span class="t-fn">printf</span>(<span class="t-str">&quot;two places: %d of %d devices are broken\n&quot;</span>, <span class="t-fn">broken_devices</span>(<span class="t-num">2</span>), SIZE + <span class="t-num">4</span>);
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="74">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic cut.c -o cut</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic cut.c -o cut">Copy</button></div><div class="cmd"><code>./cut</code><button type="button" class="copy" data-copy="./cut">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>one place:  34 of 36 devices are broken
+two places: 0 of 36 devices are broken</samp></pre></figure></div></div></div>
+<p><code class="whole">power</code> counts how many more writes are possible. When it is 0, <code class="whole">write_byte</code> does nothing any more, as in a device without power.</p>
+<p>With <em>one</em> place, nearly every moment is deadly. Only two are not: the one before the first write, and the one after the last. With <em>two</em> places, there is no dangerous moment at all, because the old program is never touched.</p>
+<p>This is the first law of updates: <strong>never write over what is still needed.</strong></p>
+<p>Look also at the order in <code class="whole">update</code>. First, the place is marked as invalid, then the program is written, and the mark &quot;valid&quot; comes last. So a half-written program can never look like a complete one. The checksum would notice it as well, but two safety nets are better than one.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The bridge beside the bridge</span></p><p>A town has only one bridge over the river, and it is old. Nobody would tear it down first and then begin to build a new one. One builds the new bridge beside the old one. When it is finished, the first lorries drive over it, slowly, and somebody watches. Only when it has proved itself does the traffic change over. If it shakes, everybody drives over the old one again.</p>
+<p><strong>Where this breaks down:</strong> one tears down the old bridge in the end. In a device, it stays, and becomes the building site for the <em>next</em> update.</p>
+</section>
+
+<h2 id="two-places-a-and-b">Two places: A and B</h2>
+<p>So the flash is divided like this:</p>
+
+<figure class="diagram layers" role="img" aria-label="The flash: bootloader from 0 on, place A from 0x4000 on with 48 KB, place B from 0x10000 on with 48 KB, and two sectors for notes from 0x1C000 on."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>0x00000</b><span>bootloader</span><span>16 KB</span></div><div class="layer"><b>0x04000</b><span>place A</span><span>header + program, 48 KB</span></div><div class="layer"><b>0x10000</b><span>place B</span><span>header + program, 48 KB</span></div><div class="layer"><b>0x1C000</b><span>notes for A</span><span>has this program proved itself?</span></div><div class="layer"><b>0x1D000</b><span>notes for B</span><span>the same, in a sector of its own</span></div></div></div></figure>
+<p>If the program in A is running, an update is written to B, and the other way round. While it is being written, the device goes on working, perhaps with short pauses. Only at the end does it restart.</p>
+<p>The <em>running application</em> does this work, because it knows the network. It goes through these steps:</p>
+<ol>
+<li>Erase the notes of the free place.</li>
+<li>Erase the free place itself.</li>
+<li>Receive the image piece by piece, and write it. But leave out the first word of the header, the magic number.</li>
+<li>Check the CRC over everything that is now in the flash.</li>
+<li>Only if it is right: write the magic number. This is the mark &quot;valid&quot;. It comes last.</li>
+<li>Restart.</li>
+</ol>
+<p>If the power fails before step 5, the bootloader finds no magic number there, and starts the old program. (We do not write this receiver here. In our experiments, the emulator puts the finished image into the free place.)</p>
+<p>There are other ways, and each one has its price:</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Flash needed</th>
+  <th>Advantage</th>
+  <th>Disadvantage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>one place, the bootloader receives</td>
+  <td>1 ×</td>
+  <td>little flash</td>
+  <td>the device stands still, and without a complete update, it has nothing</td>
+</tr>
+<tr>
+  <td>A and B</td>
+  <td>2 ×</td>
+  <td>simple, quick, and the old version stays</td>
+  <td>each program must be built <em>twice</em>, for both addresses</td>
+</tr>
+<tr>
+  <td>always run from A, B is only a store. The bootloader exchanges them</td>
+  <td>2 × and a little more</td>
+  <td>built once</td>
+  <td>exchanging takes long, and must itself survive a power failure</td>
+</tr>
+<tr>
+  <td>store on an external flash chip</td>
+  <td>1 ×, plus a chip</td>
+  <td>cheap memory</td>
+  <td>one more part</td>
+</tr>
+</tbody>
+</table>
+<p>Why must it be built twice? In a program, there are many fixed addresses, for example those of the functions in the vector table. A program that was linked for 0x4100 does not run at 0x10100. This is the reason for the way in the third row, &quot;always run from A&quot;, which MCUboot uses normally. We take A and B, because it is the easiest to understand.</p>
+
+<h3 id="the-header-knows-the-device">The header knows the device</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">image.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> IMAGE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> IMAGE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> {
+</span><span class="ln" data-n="9">    PLACES = <span class="t-num">2</span>,                                 <span class="t-com">/* A and B */</span>
+</span><span class="ln" data-n="10">    PLACE_SIZE = <span class="t-num">0xC000</span>,                        <span class="t-com">/* 48 KB each, with the header */</span>
+</span><span class="ln" data-n="11">    HEADER_SIZE = <span class="t-num">0x100</span>,
+</span><span class="ln" data-n="12">    PRODUCT = <span class="t-num">6000</span>                              <span class="t-com">/* our device. Other devices, other number */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-pre">#define</span> IMAGE_MAGIC <span class="t-num">0x31474D49u</span>                 <span class="t-com">/* &quot;IMG1&quot; */</span>
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">struct</span> header {
+</span><span class="ln" data-n="18">    uint32_t magic;
+</span><span class="ln" data-n="19">    uint32_t product;                           <span class="t-com">/* for which device is it? */</span>
+</span><span class="ln" data-n="20">    uint32_t version;
+</span><span class="ln" data-n="21">    uint32_t size;                              <span class="t-com">/* of the program, without header */</span>
+</span><span class="ln" data-n="22">    uint32_t crc;                               <span class="t-com">/* CRC-32 of the program */</span>
+</span><span class="ln" data-n="23">};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size);
+</span><span class="ln" data-n="26"><span class="t-key">bool</span> <span class="t-fn">image_is_good</span>(<span class="t-key">const</span> <span class="t-key">void</span> *image);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>Compared with the <a href="19-09-bootloader.html">last chapter</a>, there is one new member: <code class="whole">product</code>. This is the number of the model. And <code class="whole">image_is_good</code> checks it, together with everything else:</p>
+
+<figure class="code"><figcaption><span class="file">image.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p = data;
+</span><span class="ln" data-n="6">    uint32_t crc = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="9">        crc ^= p[i];
+</span><span class="ln" data-n="10">        <span class="t-key">for</span> (<span class="t-key">int</span> bit = <span class="t-num">0</span>; bit &lt; <span class="t-num">8</span>; bit++) {
+</span><span class="ln" data-n="11">            crc = crc &gt;&gt; <span class="t-num">1</span> ^ (crc &amp; <span class="t-num">1</span> ? <span class="t-num">0xEDB88320</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> ~crc;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">bool</span> <span class="t-fn">image_is_good</span>(<span class="t-key">const</span> <span class="t-key">void</span> *image)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">struct</span> header *h = image;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> h-&gt;magic == IMAGE_MAGIC &amp;&amp; h-&gt;product == PRODUCT &amp;&amp; h-&gt;size &gt;= <span class="t-num">8</span>
+</span><span class="ln" data-n="22">           &amp;&amp; h-&gt;size &lt;= PLACE_SIZE - HEADER_SIZE
+</span><span class="ln" data-n="23">           &amp;&amp; <span class="t-fn">crc32</span>((<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *)image + HEADER_SIZE, h-&gt;size) == h-&gt;crc;
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+<p>This one comparison, <code class="whole">h-&gt;product == PRODUCT</code>, would have saved the 500 locks.</p>
+
+<h3 id="which-one-is-started">Which one is started?</h3>
+<p>This is the most important decision, so it gets a file of its own, without any access to the hardware. It can be tested on the PC:</p>
+
+<figure class="code"><figcaption><span class="file">choose.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CHOOSE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CHOOSE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { MOST_TRIES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* What the bootloader knows about one place. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> candidate {
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> good;                                  <span class="t-com">/* header and CRC are right */</span>
+</span><span class="ln" data-n="14">    uint32_t version;
+</span><span class="ln" data-n="15">    uint32_t tries;                             <span class="t-com">/* started so many times without success */</span>
+</span><span class="ln" data-n="16">    <span class="t-key">bool</span> confirmed;                             <span class="t-com">/* the program has said: I work */</span>
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* The place that should be started, or -1 if there is none. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> candidate c[PLACES]);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">choose.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;choose.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> candidate c[PLACES])
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> best = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">bool</span> possible = c[i].good &amp;&amp; (c[i].confirmed || c[i].tries &lt; MOST_TRIES);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (possible &amp;&amp; (best &lt; <span class="t-num">0</span> || c[i].version &gt; c[best].version)) {
+</span><span class="ln" data-n="11">            best = i;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+<p>In words: among all programs that are complete, take the newest one. But if it was already started three times and has never reported success, leave it out.</p>
+<p>This one rule contains the whole way back, the <strong>rollback</strong>. There is no code that says &quot;now go back to the old version&quot;. The new one simply drops out, and the next best is the old one.</p>
+
+<h3 id="notes-that-need-no-erasing">Notes that need no erasing</h3>
+<p>The bootloader must remember how many times it has tried a program. It cannot keep this in the RAM, because after a power failure, it would be gone. So it goes into the flash. But flash can only be erased in whole sectors, and what if the power fails between erasing and writing?</p>
+<p>There is a nice trick. Erased flash contains only ones, and one can change single bits from 1 to 0 without erasing. So the sector is erased only once, when a <em>new</em> image comes into this place. (This is step 1 above. And this is why each place has its own sector: the notes for the other program must not be lost.) After that, each try deletes one bit:</p>
+<table>
+<thead>
+<tr>
+  <th><code class="whole">tries</code></th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">...11111111</code></td>
+  <td>never tried</td>
+</tr>
+<tr>
+  <td><code class="whole">...11111110</code></td>
+  <td>tried once</td>
+</tr>
+<tr>
+  <td><code class="whole">...11111100</code></td>
+  <td>tried twice</td>
+</tr>
+<tr>
+  <td><code class="whole">...11111000</code></td>
+  <td>three times: enough</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="code"><figcaption><span class="file">notes.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> NOTES_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> NOTES_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Each place has a sector of its own for notes. Without erasing, a bit can only</span>
+</span><span class="ln" data-n="9"><span class="t-com">   change from 1 to 0. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> notes {
+</span><span class="ln" data-n="11">    uint32_t magic;
+</span><span class="ln" data-n="12">    uint32_t tries;                             <span class="t-com">/* each try deletes one bit */</span>
+</span><span class="ln" data-n="13">    uint32_t confirmed;                         <span class="t-com">/* 0: yes. Erased: no */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* 0x1C000 for A, 0x1D000 for B */</span>
+</span><span class="ln" data-n="17"><span class="t-pre">#define</span> <span class="t-fn">NOTES</span>(place) ((<span class="t-key">volatile</span> <span class="t-key">struct</span> notes *)(<span class="t-num">0x1C000</span> + <span class="t-num">0x1000</span> * (uint32_t)(place)))
+</span><span class="ln" data-n="18"><span class="t-pre">#define</span> NOTES_MAGIC <span class="t-num">0x45544F4Eu</span>
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* On a real chip, this goes over the flash controller. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">flash_write</span>(<span class="t-key">volatile</span> uint32_t *place, uint32_t value)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    *place &amp;= value;                            <span class="t-com">/* only from 1 to 0 */</span>
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">tries_of</span>(<span class="t-key">int</span> place)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    uint32_t n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> (n &lt; <span class="t-num">32</span> &amp;&amp; (<span class="t-fn">NOTES</span>(place)-&gt;tries &gt;&gt; n &amp; <span class="t-num">1</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        n++;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>(On some chips, each word can be written only once after erasing, because the flash keeps a checksum for it. Then one uses a word of its own for each try.)</p>
+<p>A power failure in the middle does no great harm. Either the bit is already 0, or it is still 1. Then one try has perhaps not been counted. (It is not quite so simple in reality. More about this at the end of the chapter.)</p>
+
+<h2 id="the-bootloader-for-two">The bootloader for two</h2>
+
+<figure class="code"><figcaption><span class="file">boot.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;choose.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;notes.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> VTOR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED08</span>)
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> uint32_t places[PLACES] = {<span class="t-num">0x4000</span>, <span class="t-num">0x10000</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-fn">__attribute__</span>((noreturn)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">start</span>(<span class="t-key">const</span> uint32_t *table)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    VTOR = (uint32_t)table;
+</span><span class="ln" data-n="12">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb\n\t&quot;</span>
+</span><span class="ln" data-n="13">                      <span class="t-str">&quot;isb\n\t&quot;</span>
+</span><span class="ln" data-n="14">                      <span class="t-str">&quot;msr msp, %0\n\t&quot;</span>
+</span><span class="ln" data-n="15">                      <span class="t-str">&quot;bx %1&quot;</span>
+</span><span class="ln" data-n="16">                      : : <span class="t-str">&quot;r&quot;</span> (table[<span class="t-num">0</span>]), <span class="t-str">&quot;r&quot;</span> (table[<span class="t-num">1</span>]));
+</span><span class="ln" data-n="17">    <span class="t-fn">__builtin_unreachable</span>();
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* If there are no notes yet: erase the sector, and write the magic number. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">prepare_notes</span>(<span class="t-key">int</span> place)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">volatile</span> uint32_t *word = &amp;<span class="t-fn">NOTES</span>(place)-&gt;magic;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (<span class="t-fn">NOTES</span>(place)-&gt;magic != NOTES_MAGIC) {
+</span><span class="ln" data-n="26">        <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">0x1000</span> / <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="27">            word[i] = <span class="t-num">0xFFFFFFFF</span>;               <span class="t-com">/* plays the erasing */</span>
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-fn">flash_write</span>(&amp;<span class="t-fn">NOTES</span>(place)-&gt;magic, NOTES_MAGIC);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> candidate c[PLACES];
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">const</span> <span class="t-key">struct</span> header *h = (<span class="t-key">const</span> <span class="t-key">struct</span> header *)places[i];
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-fn">prepare_notes</span>(i);
+</span><span class="ln" data-n="42">        c[i].good = <span class="t-fn">image_is_good</span>(h);
+</span><span class="ln" data-n="43">        c[i].version = h-&gt;version;
+</span><span class="ln" data-n="44">        c[i].tries = <span class="t-fn">tries_of</span>(i);
+</span><span class="ln" data-n="45">        c[i].confirmed = <span class="t-fn">NOTES</span>(i)-&gt;confirmed == <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    place = <span class="t-fn">choose</span>(c);
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (place &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">        <span class="t-fn">say</span>(<span class="t-str">&quot;boot: nothing to start\n&quot;</span>);
+</span><span class="ln" data-n="50">        <span class="t-fn">stop</span>();                                 <span class="t-com">/* here, one would wait for an update */</span>
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (!c[place].confirmed) {
+</span><span class="ln" data-n="53">        <span class="t-fn">flash_write</span>(&amp;<span class="t-fn">NOTES</span>(place)-&gt;tries, <span class="t-num">0xFFFFFFFE</span> &lt;&lt; c[place].tries);
+</span><span class="ln" data-n="54">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;boot: a try, number&quot;</span>, c[place].tries + <span class="t-num">1</span>);
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-fn">say</span>(place == <span class="t-num">0</span> ? <span class="t-str">&quot;boot: A&quot;</span> : <span class="t-str">&quot;boot: B&quot;</span>);
+</span><span class="ln" data-n="57">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;, version&quot;</span>, c[place].version);
+</span><span class="ln" data-n="58">    <span class="t-fn">start</span>((<span class="t-key">const</span> uint32_t *)(places[place] + HEADER_SIZE));
+</span><span class="ln" data-n="59">}
+</span></code></pre></figure>
+<p><code class="whole">0xFFFFFFFE &lt;&lt; tries</code> gives a number in which the next bit is 0 as well. After two tries, for example, it is <code class="whole">...11111000</code>, and with <code class="whole">&amp;=</code>, the third bit is deleted.</p>
+<p>The order is important here, too. The try is noted <em>before</em> the program starts. If it crashes, nobody could note it afterwards.</p>
+<p>And this is the application. We build it several times from the same source, with different values for <code class="whole">PLACE</code>, <code class="whole">VERSION</code> and <code class="whole">WORKS</code>:</p>
+
+<figure class="code"><figcaption><span class="file">app.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;notes.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;restart.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* PLACE, VERSION and WORKS come from the command line. */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;  app: I am version&quot;</span>, VERSION);
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">NOTES</span>(PLACE)-&gt;confirmed == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">say</span>(<span class="t-str">&quot;  app: running as always\n&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (!WORKS) {
+</span><span class="ln" data-n="15">        <span class="t-fn">say</span>(<span class="t-str">&quot;  app: I hang, and the watchdog restarts\n&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">restart</span>();                              <span class="t-com">/* plays the watchdog */</span>
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">say</span>(<span class="t-str">&quot;  app: sensor, network and memory work, confirmed\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">flash_write</span>(&amp;<span class="t-fn">NOTES</span>(PLACE)-&gt;confirmed, <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">restart</span>();                                  <span class="t-com">/* only to show the next start */</span>
+</span><span class="ln" data-n="21">}
+</span></code></pre></figure>
+<p>A new program must prove itself. Only when it is sure that everything important works does it write its <strong>confirmation</strong>. What does &quot;important&quot; mean? Above all: <em>it must be able to receive the next update</em>. This is exactly what the locks could no longer do. So a good program confirms itself only when it has reached the network and has spoken with the server.</p>
+<p>If it does not come to this, somebody must restart the device, and this is the <a href="18-12-staying-alive.html">watchdog</a>. It is part of every safe update. The best is if the bootloader switches it on before the jump. To keep our program short, we have left this out, and the application restarts itself to play the watchdog.</p>
+<p><code class="whole">pack.c</code> is nearly the same as in the last chapter. In addition, it writes the number of the product:</p>
+
+
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -Wpedantic pack.c image.c -o pack</kbd>
+<kbd>$ arm -T boot.ld boot.c choose.c image.c -o boot.elf</kbd>
+<kbd>$ arm -T a.ld app.c -DPLACE=0 -DVERSION=3 -DWORKS=1 -o old.elf</kbd>
+<kbd>$ arm -T b.ld app.c -DPLACE=1 -DVERSION=4 -DWORKS=1 -o new.elf</kbd>
+<kbd>$ arm -T b.ld app.c -DPLACE=1 -DVERSION=4 -DWORKS=0 -o bad.elf</kbd>
+<kbd>$ for i in old new bad; do arm-none-eabi-objcopy -O binary $i.elf $i.bin; done</kbd>
+<kbd>$ ./pack old.bin old.img 3</kbd>
+old.img: version 3, 740 bytes
+<kbd>$ ./pack new.bin new.img 4</kbd>
+new.img: version 4, 740 bytes
+<kbd>$ ./pack bad.bin bad.img 4</kbd>
+bad.img: version 4, 724 bytes</samp></pre></figure>
+<p>(The loop with <code class="whole">for</code> in the shell makes a BIN file from each of the three ELF files. <code class="whole">in_a</code> and <code class="whole">in_b</code> stand for the option of the emulator that puts an image into place A or B.)</p>
+<p>Each time the emulator is started, its memory is empty except for the files that we give it. So each of the following experiments begins with a new device, without any notes. During the <em>restarts</em> in an experiment, the notes stay.</p>
+<p>First, a device with only the old version, as it comes from the factory:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel boot.elf $(in_a old.img)</kbd>
+boot: a try, number 1
+boot: A, version 3
+  app: I am version 3
+  app: sensor, network and memory work, confirmed
+boot: A, version 3
+  app: I am version 3
+  app: running as always</samp></pre></figure>
+<p>The first start is a try. The program confirms itself, and from then on, it is started without a count. Now the update. Version 4 lies in place B:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel boot.elf $(in_a old.img) $(in_b new.img)</kbd>
+boot: a try, number 1
+boot: B, version 4
+  app: I am version 4
+  app: sensor, network and memory work, confirmed
+boot: B, version 4
+  app: I am version 4
+  app: running as always</samp></pre></figure>
+<p>And now the same with a version 4 that hangs:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel boot.elf $(in_a old.img) $(in_b bad.img)</kbd>
+boot: a try, number 1
+boot: B, version 4
+  app: I am version 4
+  app: I hang, and the watchdog restarts
+boot: a try, number 2
+boot: B, version 4
+  app: I am version 4
+  app: I hang, and the watchdog restarts
+boot: a try, number 3
+boot: B, version 4
+  app: I am version 4
+  app: I hang, and the watchdog restarts
+boot: a try, number 1
+boot: A, version 3
+  app: I am version 3
+  app: sensor, network and memory work, confirmed
+boot: A, version 3
+  app: I am version 3
+  app: running as always</samp></pre></figure>
+<p>Three tries, and then the old version is back. (It has to prove itself here as well, only because this device is new. In a real one, it would have been confirmed long ago.) Nobody has pressed a button, and no server had to help. The device goes on working with version 3, and it could report to its maker: &quot;version 4 has failed&quot;.</p>
+
+<figure class="diagram flow" role="img" aria-label="The life of an update: receive into the free place, check, restart, try. Does it confirm itself? If yes, it stays. If not after three tries, the old program is started again."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Receive into the free place</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is the image good?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>Forget it, nothing has happened</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Restart, count the try</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Does it confirm itself?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node good"><span>It stays</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>After 3 tries: the old one</span></span></div></div></div></figure>
+
+<h2 id="how-do-the-bytes-get-into-the-device">How do the bytes get into the device?</h2>
+<p>The way depends on the device: serial port, USB, Bluetooth, mobile network. But the pattern is nearly always the same. The program is divided into <strong>pieces</strong> (<em>chunks</em>), for example with 256 bytes each. Each piece contains three things in addition to the data:</p>
+<ul>
+<li>its <strong>place</strong> in the image (the <em>offset</em>). So a piece that arrives twice does no harm, and one can go on after an interruption.</li>
+<li>its <strong>length</strong></li>
+<li>a <strong>checksum</strong>. If it is wrong, the piece is requested again.</li>
+</ul>
+<p>The device answers each piece: &quot;received up to 5120, please go on&quot;. So after a lost connection, one does not have to begin again from 0. With a mobile connection and 200 kilobytes, this is worth a lot.</p>
+<p>At the end, the CRC over the <em>whole</em> image is checked. The small checksums find errors on the way. The large one finds everything else: a forgotten piece, a mistake while writing to the flash, a wrong file.</p>
+<p>A device should also be able to refuse. A good moment for an update of a heating is not the coldest night, and a lock should not restart when somebody is standing at the door. So the <em>application</em> decides when it restarts, not the server.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Not all at once</span></p><p>A company that has 10,000 devices does not send an update to 10,000 devices. First, it sends it to ten of its own. After a day, to one percent of the customers, then to ten. If the number of devices that report themselves becomes smaller, it stops. This costs a few days. But if one percent of the 500 locks had got the firmware first, only five would have been out of order.</p>
+</section>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Confirmed too early</span></p><p><strong>What you see:</strong> a new version is installed on all devices. An hour later, all of them are silent.</p>
+<p><strong>Why:</strong> the application has written its confirmation in the first line of <code class="whole">main</code>: &quot;I am running, so I work&quot;. In fact, it came to <code class="whole">main</code>. But the network driver crashed after a minute, the watchdog restarted, and the bootloader said: &quot;confirmed, so start it&quot;. Again and again.</p>
+<p><strong>How to avoid it:</strong> confirm only when the device has done its real work once, <em>and</em> has reached the server from which updates come. This may take minutes. And if the network happens to be down? Then the program simply goes on trying. It must not restart because of this alone, or it would use up its tries although nothing is wrong with it.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The new version changes the settings</span></p><p><strong>What you see:</strong> the way back works, version 3 is running again. But it has forgotten its target temperature, or crashes when it reads the settings.</p>
+<p><strong>Why:</strong> version 4 has stored the settings in a new format. Version 3 does not know it.</p>
+<p><strong>How to avoid it:</strong> write the version of the <em>format</em> into the settings, as in <a href="09-19-saving-data-that-travels.html">Saving data that travels</a>. New versions may read old formats. But they store in the new format only after they are confirmed, or in a different place.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>The version is compared as a text. Then &quot;10&quot; comes before &quot;9&quot;.</li>
+<li>An image for place A is written to place B. Its addresses are wrong, but its CRC is right. Write the place into the header, too, or check the address of <code class="whole">reset</code>, as in exercise 5 of the last chapter.</li>
+<li>The watchdog is not running while the new program starts. If it hangs before it has switched the watchdog on, the device hangs forever.</li>
+<li>Nobody has thought of the pauses. While a sector is being erased, many chips cannot read any code from the same flash, and everything stands still for some milliseconds, also interrupts. See <a href="17-14-flash-and-eeprom.html">Flash and EEPROM</a>.</li>
+<li>The old version has a known security hole, and somebody installs it on purpose. This is the subject of the next chapter.</li>
+</ul>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">What if there is only room for one?</span></p><p>On a chip with 64 KB of flash and a program of 40, two places are impossible. Then the usual solution is a very small second program for emergencies, a <em>recovery</em> image of 10 to 20 KB. It can do only one thing: receive an update. The device runs without its normal functions during this time, but it can always be saved. Many phones and routers work in this way.</p>
+<p>Another way is a <strong>delta update</strong>: only the differences to the old version are transferred. This saves time on slow networks. But it needs the old version for putting the new one together, and so it needs even more care.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why exactly three tries, and not one?</strong> A start can also fail because of something else: the user has pulled the plug, or the network was down just then. With one try, a good version would be thrown away because of this. With ten, a device with a bad version would be out of order for a long time.</p>
+<p><strong>What if both programs are bad?</strong> Then the bootloader says &quot;nothing to start&quot;, and waits for an update over the simplest way that it knows, such as a serial port. This is why it needs its own small receiver.</p>
+<p><strong>May the bootloader itself be updated?</strong> It is technically possible, and it is the one step without a net: if the power fails at this moment, only a debug probe helps. If it is really necessary, some systems have a tiny first loader that can never be changed, and which chooses between two bootloaders.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="writing-in-the-order-of-importance">Writing in the order of importance</h2><span class="tag">Deeper</span></summary><p><code class="whole">cut.c</code> has tested <em>all</em> moments. This is a method that can be used for everything that must survive a power failure: settings, journals, databases. You need a simulated memory that counts the writes, and a check that is always true (&quot;there is a program that can be started&quot;).</p>
+<p>But the simulation is kinder than reality in one point. In it, a write has either happened or not. Above, we said that a bit is either 0 or 1. But in a real flash, the power may fail <em>during</em> a write. Then a cell is neither clearly 1 nor clearly 0. It may read as 0 today and as 1 tomorrow, when it is warmer. So serious bootloaders do not trust a mark that they have found after a restart. If there is a doubt, they write it once more, or use two marks that must fit together. And for the same reason, one checks the CRC at <em>every</em> start, and not only once after the update.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-10/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Which one starts?</span></h3><p>This program contains <code class="whole">choose</code> from this chapter. What does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { PLACES = <span class="t-num">2</span>, MOST_TRIES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> candidate {
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> good;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> version;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> tries;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> confirmed;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> candidate c[PLACES])
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> best = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">bool</span> possible = c[i].good &amp;&amp; (c[i].confirmed || c[i].tries &lt; MOST_TRIES);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (possible &amp;&amp; (best &lt; <span class="t-num">0</span> || c[i].version &gt; c[best].version)) {
+</span><span class="ln" data-n="21">            best = i;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">struct</span> candidate cases[][PLACES] = {
+</span><span class="ln" data-n="30">        {{<span class="t-key">true</span>, <span class="t-num">3</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">0</span>, <span class="t-key">false</span>}},
+</span><span class="ln" data-n="31">        {{<span class="t-key">true</span>, <span class="t-num">3</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">3</span>, <span class="t-key">false</span>}},
+</span><span class="ln" data-n="32">        {{<span class="t-key">true</span>, <span class="t-num">3</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">3</span>, <span class="t-key">true</span>}},
+</span><span class="ln" data-n="33">        {{<span class="t-key">true</span>, <span class="t-num">5</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}},
+</span><span class="ln" data-n="34">        {{<span class="t-key">false</span>, <span class="t-num">5</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}},
+</span><span class="ln" data-n="35">        {{<span class="t-key">false</span>, <span class="t-num">5</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-key">true</span>, <span class="t-num">4</span>, <span class="t-num">3</span>, <span class="t-key">false</span>}}
+</span><span class="ln" data-n="36">    };
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> k = <span class="t-fn">choose</span>(cases[i]);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, k &lt; <span class="t-num">0</span> ? <span class="t-str">&quot;none&quot;</span> : k == <span class="t-num">0</span> ? <span class="t-str">&quot;A&quot;</span> : <span class="t-str">&quot;B&quot;</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Go through both places for each line: is it good? Then: is it confirmed, or are there fewer than 3 tries?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>B
+A
+B
+A
+B
+none</samp></pre></figure>
+<p>In the third case, three tries were needed, but the last one was successful. A confirmed program is not counted any more. In the last case, A is damaged, and B has used up its tries. Now somebody must help.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Counting without erasing</span></h3><p>Complete <code class="whole">tries_of</code> and <code class="whole">note_try</code>. In <code class="whole">tries</code>, each try deletes one bit, beginning with the lowest. <code class="whole">note_try</code> may only change bits from 1 to 0, so it must use <code class="whole">&amp;=</code>. After 32 tries, nothing more changes.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">tries_of</span>(uint32_t tries)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)tries;
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">note_try</span>(uint32_t *tries)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)tries;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    uint32_t tries = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x: %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)tries, <span class="t-fn">tries_of</span>(tries));
+</span><span class="ln" data-n="23">        <span class="t-fn">note_try</span>(&amp;tries);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">40</span>; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">note_try</span>(&amp;tries);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x: %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)tries, <span class="t-fn">tries_of</span>(tries));
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Moving to the left puts a 0 at the lowest place: <code class="whole">tries &lt;&lt; 1</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">tries_of</span>(uint32_t tries)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">while</span> (n &lt; <span class="t-num">32</span> &amp;&amp; (tries &gt;&gt; n &amp; <span class="t-num">1</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        n++;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">note_try</span>(uint32_t *tries)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    *tries &amp;= *tries &lt;&lt; <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint32_t tries = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x: %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)tries, <span class="t-fn">tries_of</span>(tries));
+</span><span class="ln" data-n="25">        <span class="t-fn">note_try</span>(&amp;tries);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">40</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">note_try</span>(&amp;tries);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x: %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)tries, <span class="t-fn">tries_of</span>(tries));
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ffffffff: 0
+fffffffe: 1
+fffffffc: 2
+fffffff8: 3
+00000000: 32</samp></pre></figure></div></div></div>
+<p>Why is <code class="whole">n &lt; 32</code> checked first? Moving a 32-bit number by 32 places is undefined behaviour.</p>
+</details><p>Save your program as <code>my-work/19-10/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-10 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-10 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-10#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The version that is no number</span></h3><p>This program looks for the newest version among several. The versions consist of three numbers, such as <code class="whole">1.10.0</code>. It should print <code class="whole">newest: 1.10.0</code>, but it prints <code class="whole">1.9.3</code>. Correct <code class="whole">is_newer</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Is version a newer than version b? */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_newer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(a, b) &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> versions[] = {<span class="t-str">&quot;1.2.11&quot;</span>, <span class="t-str">&quot;1.9.3&quot;</span>, <span class="t-str">&quot;1.10.0&quot;</span>, <span class="t-str">&quot;0.99.99&quot;</span>, <span class="t-str">&quot;1.9.12&quot;</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">char</span> *newest = versions[<span class="t-num">0</span>];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (<span class="t-fn">is_newer</span>(versions[i], newest)) {
+</span><span class="ln" data-n="18">            newest = versions[i];
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;newest: %s\n&quot;</span>, newest);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Read the three numbers with <code>sscanf(a, &quot;%d.%d.%d&quot;, ...)</code>. Compare the first ones. Only if they are equal does the second one count.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Is version a newer than version b? */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_newer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> x[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> y[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(a, <span class="t-str">&quot;%d.%d.%d&quot;</span>, &amp;x[<span class="t-num">0</span>], &amp;x[<span class="t-num">1</span>], &amp;x[<span class="t-num">2</span>]) != <span class="t-num">3</span>
+</span><span class="ln" data-n="11">        || <span class="t-fn">sscanf</span>(b, <span class="t-str">&quot;%d.%d.%d&quot;</span>, &amp;y[<span class="t-num">0</span>], &amp;y[<span class="t-num">1</span>], &amp;y[<span class="t-num">2</span>]) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;                           <span class="t-com">/* not a version: never install it */</span>
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (x[i] != y[i]) {
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> x[i] &gt; y[i];
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">false</span>;                               <span class="t-com">/* equal */</span>
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> versions[] = {<span class="t-str">&quot;1.2.11&quot;</span>, <span class="t-str">&quot;1.9.3&quot;</span>, <span class="t-str">&quot;1.10.0&quot;</span>, <span class="t-str">&quot;0.99.99&quot;</span>, <span class="t-str">&quot;1.9.12&quot;</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">char</span> *newest = versions[<span class="t-num">0</span>];
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (<span class="t-fn">is_newer</span>(versions[i], newest)) {
+</span><span class="ln" data-n="29">            newest = versions[i];
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;newest: %s\n&quot;</span>, newest);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>newest: 1.10.0</samp></pre></figure></div></div></div>
+<p>In a header, one stores the version as a number from the beginning, for example <code>major * 0x1000000 + minor * 0x10000 + patch</code>. Then a simple <code class="whole">&gt;</code> is right.</p>
+</details><p>Save your program as <code>my-work/19-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Which pieces are missing?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 SIZE</code> receives the pieces of an image of SIZE bytes. Each line from standard input contains <code class="whole">OFFSET LENGTH</code>. The pieces may come in any order, twice, or overlap. At the end, the program prints which ranges are missing, and how many bytes were sent too much. For <code class="whole">./ex4 1000</code> and</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0 256
+</span><span class="ln" data-n="2">512 256
+</span><span class="ln" data-n="3">256 128
+</span><span class="ln" data-n="4">512 256
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">missing 384 to 511
+</span><span class="ln" data-n="2">missing 768 to 999
+</span><span class="ln" data-n="3">received 640 of 1000 bytes, 256 too many
+</span></code></pre></figure>
+<p>&quot;Received&quot; counts each byte only once. &quot;Too many&quot; is the sum of all lengths minus this. If nothing is missing, there is only the last line. The exit status is 0 if the image is complete, otherwise 1. SIZE is from 1 to 1,000,000. A piece must have at least 1 byte, and must lie completely in the image. Otherwise: <code class="whole">line N: wrong</code> on stderr and exit status 2. A wrong SIZE: <code class="whole">Usage: ex4 SIZE</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>An array with one <code class="whole">bool</code> per byte is enough for this size.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Check <code class="whole">offset &lt; size</code> first, and then <code class="whole">length &lt;= size - offset</code>. With <code class="whole">offset + length &lt;= size</code>, a very large number could overflow.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> received[MOST];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> size = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">long</span> <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">long</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || size &lt; <span class="t-num">1</span> || size &gt; MOST) {
+</span><span class="ln" data-n="18">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 SIZE\n&quot;</span>);
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="22">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23">        <span class="t-key">long</span> offset = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">        <span class="t-key">long</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %ld %1s&quot;</span>, &amp;offset, &amp;length, rest) != <span class="t-num">2</span> || offset &lt; <span class="t-num">0</span> || offset &gt;= size
+</span><span class="ln" data-n="27">            || length &lt; <span class="t-num">1</span> || length &gt; size - offset) {
+</span><span class="ln" data-n="28">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="29">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">        sum += length;
+</span><span class="ln" data-n="32">        <span class="t-key">for</span> (<span class="t-key">long</span> i = offset; i &lt; offset + length; i++) {
+</span><span class="ln" data-n="33">            count += !received[i];
+</span><span class="ln" data-n="34">            received[i] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="38">        <span class="t-key">long</span> begin = i;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">while</span> (i &lt; size &amp;&amp; !received[i]) {
+</span><span class="ln" data-n="41">            i++;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (i &gt; begin) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;missing %ld to %ld\n&quot;</span>, begin, i - <span class="t-num">1</span>);
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;received %ld of %ld bytes, %lld too many\n&quot;</span>, count, size, sum - count);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> count == size ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 1000</code><button type="button" class="copy" data-copy="./ex4 1000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1000; exit status 1)</span></figcaption><pre tabindex="0"><samp>missing 384 to 511
+missing 768 to 999
+received 640 of 1000 bytes, 256 too many</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10)</span></figcaption><pre tabindex="0"><samp>received 10 of 10 bytes, 1 too many</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10; exit status 1)</span></figcaption><pre tabindex="0"><samp>missing 0 to 9
+received 0 of 10 bytes, 0 too many</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10; exit status 2)</span></figcaption><pre tabindex="0"><samp>5 6
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SIZE</samp></pre></figure></div></div></div>
+<p>On a chip, nobody has a megabyte of RAM for this. There, one uses one <em>bit</em> per piece: 200 KB in pieces of 256 bytes are 800 pieces, so 100 bytes.</p>
+</details><p>Save your program as <code>my-work/19-10/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-10 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-10 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-10#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The life of a device</span></h3><p>Write <code class="whole">ex5.c</code>. It plays a device with two places, A and B, and the rules of this chapter. In the factory, version 1 was put into A, and it is confirmed. B is empty. Commands from standard input, one per line:</p>
+<ul>
+<li><code class="whole">update VERSION good</code>, <code class="whole">update VERSION bad</code> or <code class="whole">update VERSION damaged</code>: the running program receives an image and writes it to the <em>other</em> place. If the image is <code class="whole">damaged</code>, print <code class="whole">damaged</code>, and the other place is empty afterwards. Otherwise, the new program is there, not confirmed, with 0 tries. In both cases, the device then restarts.</li>
+<li><code class="whole">restart</code>: somebody switches the device off and on.</li>
+</ul>
+<p>But first, the version is checked. If it is not larger than that of the running program, print <code class="whole">refused</code>. Then nothing is touched, and the device does not restart.</p>
+<p>At each restart, the bootloader chooses as in this chapter. A <code class="whole">bad</code> program hangs and is restarted by the watchdog, until it has used up its 3 tries. A <code class="whole">good</code> one confirms itself in the first try. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">update 2 good
+</span><span class="ln" data-n="2">update 3 bad
+</span><span class="ln" data-n="3">restart
+</span><span class="ln" data-n="4">update 3 damaged
+</span><span class="ln" data-n="5">update 2 good
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">A: version 1
+</span><span class="ln" data-n="2">B: version 2, confirmed
+</span><span class="ln" data-n="3">A: version 3, failed 3 times
+</span><span class="ln" data-n="4">B: version 2
+</span><span class="ln" data-n="5">B: version 2
+</span><span class="ln" data-n="6">damaged
+</span><span class="ln" data-n="7">B: version 2
+</span><span class="ln" data-n="8">refused
+</span></code></pre></figure>
+<p>For each restart, there is one line for the program that stays running at the end, and before it one line for a program that has used up its tries: <code class="whole">PLACE: version N</code>, behind it <code class="whole">, confirmed</code> if it has just confirmed itself, or <code class="whole">, failed 3 times</code> if it was bad. The first line is the start in the factory. VERSION is from 1 to 1,000,000. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2. Otherwise, the exit status is 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>One structure per place: is there a program, its version, does it work, is it confirmed, how many tries. A function <code class="whole">start()</code> runs in a loop until a program keeps running.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Note in a variable which place is running. An update goes to <code class="whole">1 - running</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PLACES = <span class="t-num">2</span>, MOST_TRIES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> place {
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> present;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> version;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> works;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> confirmed;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> tries;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> place places[PLACES] = {{.present = <span class="t-key">true</span>, .version = <span class="t-num">1</span>, .works = <span class="t-key">true</span>, .confirmed = <span class="t-key">true</span>}};
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> running;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> best = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">const</span> <span class="t-key">struct</span> place *p = &amp;places[i];
+</span><span class="ln" data-n="24">        <span class="t-key">bool</span> possible = p-&gt;present &amp;&amp; (p-&gt;confirmed || p-&gt;tries &lt; MOST_TRIES);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (possible &amp;&amp; (best &lt; <span class="t-num">0</span> || p-&gt;version &gt; places[best].version)) {
+</span><span class="ln" data-n="27">            best = i;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-com">/* The device starts, perhaps several times, until a program keeps running. */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="37">        <span class="t-key">struct</span> place *p = NULL;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        running = <span class="t-fn">choose</span>();                     <span class="t-com">/* one confirmed program is always there */</span>
+</span><span class="ln" data-n="40">        p = &amp;places[running];
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (p-&gt;confirmed) {
+</span><span class="ln" data-n="42">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: version %d\n&quot;</span>, <span class="t-str">&#x27;A&#x27;</span> + running, p-&gt;version);
+</span><span class="ln" data-n="43">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        p-&gt;tries++;
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (p-&gt;works) {
+</span><span class="ln" data-n="47">            p-&gt;confirmed = <span class="t-key">true</span>;
+</span><span class="ln" data-n="48">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: version %d, confirmed\n&quot;</span>, <span class="t-str">&#x27;A&#x27;</span> + running, p-&gt;version);
+</span><span class="ln" data-n="49">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        <span class="t-key">if</span> (p-&gt;tries == MOST_TRIES) {
+</span><span class="ln" data-n="52">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: version %d, failed %d times\n&quot;</span>, <span class="t-str">&#x27;A&#x27;</span> + running, p-&gt;version, MOST_TRIES);
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">update</span>(<span class="t-key">int</span> version, <span class="t-key">const</span> <span class="t-key">char</span> *kind)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">struct</span> place *other = &amp;places[<span class="t-num">1</span> - running];
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (version &lt;= places[running].version) {
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused\n&quot;</span>);
+</span><span class="ln" data-n="63">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    *other = (<span class="t-key">struct</span> place){<span class="t-num">0</span>};
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;damaged&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="67">        <span class="t-fn">printf</span>(<span class="t-str">&quot;damaged\n&quot;</span>);
+</span><span class="ln" data-n="68">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="69">        other-&gt;present = <span class="t-key">true</span>;
+</span><span class="ln" data-n="70">        other-&gt;version = version;
+</span><span class="ln" data-n="71">        other-&gt;works = <span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;good&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-fn">start</span>();
+</span><span class="ln" data-n="74">}
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-fn">start</span>();
+</span><span class="ln" data-n="81">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="82">        <span class="t-key">char</span> kind[<span class="t-num">9</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="83">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="84">        <span class="t-key">int</span> version = <span class="t-num">0</span>;
+</span><span class="ln" data-n="85"> 
+</span><span class="ln" data-n="86">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;update %d %8s %1s&quot;</span>, &amp;version, kind, rest) == <span class="t-num">2</span> &amp;&amp; version &gt;= <span class="t-num">1</span>
+</span><span class="ln" data-n="87">            &amp;&amp; version &lt;= <span class="t-num">1000000</span>
+</span><span class="ln" data-n="88">            &amp;&amp; (<span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;good&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;bad&quot;</span>) == <span class="t-num">0</span>
+</span><span class="ln" data-n="89">                || <span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;damaged&quot;</span>) == <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="90">            <span class="t-fn">update</span>(version, kind);
+</span><span class="ln" data-n="91">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;restart\n&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;restart&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="92">            <span class="t-fn">start</span>();
+</span><span class="ln" data-n="93">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="94">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="95">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="96">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">    }
+</span><span class="ln" data-n="99">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="100">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A: version 1
+B: version 2, confirmed
+A: version 3, failed 3 times
+B: version 2
+B: version 2
+damaged
+B: version 2
+refused</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A: version 1
+refused
+damaged
+A: version 1
+B: version 5, confirmed
+A: version 6, confirmed
+A: version 6</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A: version 1</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>line 1: wrong</samp></pre></figure></div></div></div>
+<p>Try to break it. Is there any order of commands after which no program can be started? The running program is always confirmed, and an update always goes to the other place. So the answer is no, and this is the proof.</p>
+</details><p>Save your program as <code>my-work/19-10/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-10 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-10 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-10#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does an update go to the second place, and not over the running program?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>because it is faster</span><span class="fb" hidden>It takes the same time.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>because then the device can be started at every moment, also if the power fails</span><span class="fb" hidden>Yes. The old program is not touched.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>because flash cannot be written while a program is running</span><span class="fb" hidden>With some care, this is possible.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Never write over what is still needed.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When should a new program write its confirmation?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the first line of <code class="whole">main</code></span><span class="fb" hidden>Then it only proves that it has come to <code class="whole">main</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>as soon as the CRC is right</span><span class="fb" hidden>This says that it has arrived, not that it works.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>when it has done its work once, and has reached the source of updates</span><span class="fb" hidden>Yes. So one can always correct it later.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A device that can no longer be updated is lost.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens if a new program hangs directly after the start?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The watchdog restarts, and after three tries, the bootloader takes the old one.</span><span class="fb" hidden>Yes, if the watchdog is already running.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The bootloader notices this and stops it.</span><span class="fb" hidden>The bootloader is no longer running at this time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The device stays silent until a technician comes.</span><span class="fb" hidden>This is what the two places are to prevent.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Watchdog, counter and confirmation belong together.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The locks got a correct program for a different model. Which check would have helped?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the CRC</span><span class="fb" hidden>It was right, the program had arrived without a mistake.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the version</span><span class="fb" hidden>It was probably newer.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>the number of the product in the header</span><span class="fb" hidden>Yes. &quot;Is this for me?&quot; is a question of its own.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Right bytes at the wrong place are still wrong.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does each try delete one bit in the flash, in place of storing a number?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>because numbers need more room</span><span class="fb" hidden>Both need one word.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>because bits can be changed from 1 to 0 without erasing the sector</span><span class="fb" hidden>Yes. So there is no moment at which the count is lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>because the bootloader cannot count</span><span class="fb" hidden>It counts the bits.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Erasing and writing again has a dangerous gap in between.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Never write over what is still needed. Two places, and the old program stays.</li>
+<li>Order: invalid, write, check, valid. The most important mark comes last.</li>
+<li>Header: magic number, product, version, size, CRC.</li>
+<li>Try, confirm, or go back: the newest good program that is confirmed or has tries left.</li>
+<li>Confirm only when the device can receive the next update.</li>
+<li>Pieces with offset, length and checksum. At the end, the CRC over everything.</li>
+<li>Send an update to a few devices first.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>dead after a power failure</td>
+  <td>the only program was overwritten</td>
+</tr>
+<tr>
+  <td>starts the bad version again and again</td>
+  <td>confirmed too early</td>
+</tr>
+<tr>
+  <td>goes back, but the settings are lost</td>
+  <td>the format was changed before the confirmation</td>
+</tr>
+<tr>
+  <td>right CRC, but crashes at once</td>
+  <td>linked for the other place, or made for another device</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The device now refuses damaged programs and programs for other models. But it would accept anything that has the right header. Everybody who has read this chapter can write such a header, with their own program behind it. How does a device know that an update really comes from its maker? For this, one needs a kind of checksum that only one person in the world can calculate.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-10-firmware-update"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-09-bootloader.html"><small>Previous</small>Bootloader</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

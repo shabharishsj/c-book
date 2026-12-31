@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 19-10 (Firmware update)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 19-11 (Trusted firmware)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -128,6 +128,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 19-10, LockState, 7 or 8 August 2017, firmware of the 7000i sent to about 500 locks 6000i (seen in a search): theregister.com/2017/08/11/lockstate_bricks_smart_locks_with_dumb_firmware_upgrade, threatpost.com, bitdefender.com/blog/hotforsecurity/smart-locks-receive-bad-update-hundreds-taken-offline.
 - 19-09, bootstrap, switches at the front of the PDP-8: general knowledge.
 - 19-08, canaries in mines, John Scott Haldane, 1890s, used in Britain until 1986; StackGuard, Crispin Cowan, 1998: general knowledge.
 - 19-07, Los Angeles, 14 September 2004, about 800 aircraft, forgotten restart, later a software change that resets the counter (seen in a search): spectrum.ieee.org/lost-radio-contact-leaves-pilots-on-their-own, npr.org/2004/09/16/3920635. Counting down from 2 to the power of 32 milliseconds (49.7 days) and the mobile phones: general knowledge.
@@ -394,6 +395,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-10: the receiver of an update is only described; the emulator puts the image into the free place. Flash is played by plain memory.
 - 19-09: locking of sectors, tidying up peripherals and the restart before the jump are only described.
 - 19-08: the wall with the MPU between tasks, `PSPLIM` and `uxTaskGetSystemState` are only described.
 - 19-07: stream buffers from a handler and `xTimerPendFunctionCallFromISR` are only described.
@@ -718,6 +720,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | handler and task | Ben washes the dishes and leaves a note on Anna's door; the kitchen has room for one | in a family, two people can work at the same time | 19-07 |
 | neighbouring task stacks | coat racks without walls between them | an attendant would see that the rack is full | 19-08 |
 | bootloader | the night porter who hands the hotel over to the day team | a porter can come back at any time, a bootloader only after a restart | 19-09 |
+| update | the new bridge beside the old one | the old bridge is torn down in the end, the old program stays | 19-10 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -963,6 +966,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-07 | ISR, `xSemaphoreGiveFromISR`, `xQueueSendFromISR`, `portYIELD_FROM_ISR`, `configMAX_SYSCALL_INTERRUPT_PRIORITY`, event group (`xEventGroupCreate`, `xEventGroupSetBits`, `xEventGroupWaitBits`), software timer (`xTimerCreate`, `xTimerStart`, `xTimerStop`, `xTimerReset`), timer task, task notification (`vTaskNotifyGiveFromISR`, `ulTaskNotifyTake`), choosing the right tool, [Deeper] `xTimerPendFunctionCallFromISR` |
 | 19-08 | `configCHECK_FOR_STACK_OVERFLOW`, `vApplicationStackOverflowHook`, canary, `uxTaskGetStackHighWaterMark`, chain of frames with `-fstack-usage`, size = most used + 16 words + reserve, `-Wframe-larger-than`, `uxTaskGetSystemState` (name), [Deeper] wall with the MPU, `PSPLIM` (name) |
 | 19-09 | bootloader and application, flash layout, boot.ld and app.ld, image with a header (`struct header`, `image_check`), pack.c (tool on the PC), the jump (`VTOR`, `msp`, `bx`), `noreturn`, what must be tidied up, restart.h (`NOTE`, `restart`), `AIRCR`, `-device loader` of QEMU, MCUboot, [Deeper] chain of loaders |
+| 19-10 | A/B places, number of the product in the header, choose.h (`choose`), tries as bits in the flash, notes.h (one sector per place), confirmation, rollback, steps of a receiver, pieces with offset, recovery image, delta update, sending to few devices first, testing a power failure at every moment (cut.c), [Deeper] half-written cells |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1205,6 +1209,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-07 | only interrupts with a number of 64 or more may call FreeRTOS, and 0 is the value after a reset; all timers share one task | the ending FromISR alone makes a call safe | table: the events of one second |
 | 19-08 | a stack that is too small damages the neighbour; a mark shows only what has happened, so add 16 words | the task with the small stack is the one that crashes | riddle: 215 becomes 589505315 |
 | 19-09 | check magic, size, CRC in this order; VTOR, stack, jump; a note in the RAM over a restart | jumping to the application is enough | finished demo: two programs in one flash |
+| 19-10 | never write over what is still needed; the most important mark comes last; confirm only when the next update can be received | a right CRC means that the firmware fits | true story: the locks of LockState |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1534,7 +1539,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 19-07-events-timers-and-isr-safe-calls | Events, timers and ISR-safe calls | reviewed
 - 19-08-watching-task-stacks | Watching task stacks | reviewed
 - 19-09-bootloader | Bootloader | reviewed
-- 19-10-firmware-update | Firmware update | todo
+- 19-10-firmware-update | Firmware update | reviewed
 - 19-11-trusted-firmware | Trusted firmware | todo
 - 19-12-hardware-debugging | Hardware debugging | todo
 - 19-13-misra-c | MISRA C | todo
