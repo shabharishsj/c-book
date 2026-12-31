@@ -701,7 +701,7 @@ Before finishing a chapter, check its text against its lines here and update the
 15-14 | reviewed | overview of kernel modules
 15-14 | reviewed | drivers
 15-14 | reviewed | device tree
-15-99 | todo | part project and mixed revision quiz
+15-99 | reviewed | part project and mixed revision quiz
 
 ## Part 16: Embedded foundations
 16-01 | todo | what firmware is

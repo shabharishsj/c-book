@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-99 (Part 15 wrap-up)**: thermostat v10 as a network service (poll, signalfd, timerfd). The code is ready and tested in tools/tmp/a19/t10/.
+**Write 16-01 (Blink a simulated LED)**, the first chapter of Part 16. Part 15 is complete. The QEMU probe is in tools/tmp/a20/probe/.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-99, the heating in Lappeenranta, October and November 2016: theregister.co.uk/2016/11/09/finns_chilling_as_ddos_knocks_out_building_control_system, privacyinternational.org/examples/858, seclists.org/dataloss/2016/q4/140 (search results; the reports differ about how long it lasted, so the chapter does not say)
 - 15-14, ARM and Linus Torvalds, spring 2011: "ARM wrestling", Jonathan Corbet, LWN, 6 April 2011 (read): lwn.net/Articles/437162/. The rest: kernel documentation and general knowledge.
 - 15-13, Counter-Strike, Minh Le and Jess Cliffe, 1999 (read): en.wikipedia.org/wiki/Counter-Strike_(video_game). That the rules of Half-Life were in a library of their own: general knowledge (its published SDK).
 - 15-12, line discipline, termios, timers: man pages and tried out with pseudo-terminals.
@@ -560,6 +561,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | regular work | the bus at 8:00 and the walk 24 hours after coming back | if the work is too long, the bus has left | 15-12 |
 | plugin interface | the power socket | a wrong plugin fits perfectly and destroys something afterwards | 15-13 |
 | copy_from_user | the customs officer and the table | an officer sees suspicious people, a driver does not | 15-14 |
+| event loop of the service | visitors are guests, the room must stay warm | (a rule, not an analogy) | 15-99 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -750,6 +752,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-12 | `CLOCK_BOOTTIME`, `CLOCK_PROCESS_CPUTIME_ID`, `nanosleep`, `clock_nanosleep` with `TIMER_ABSTIME`, serial port, baud rate, start and stop bit, 8N1, parity, line discipline, raw and cooked mode, `termios`, `cfmakeraw`, serial.h and serial.c, `openpty`, [Deeper] `timerfd`, `ICANON`, `ECHO`, [Expert] `VMIN`, `VTIME`, RS-485 |
 | 15-13 | `dlopen`, `dlsym`, `dlerror`, `dlclose`, `RTLD_NOW`, plugin.h with version and table of functions, `ioctl`, `TIOCGWINSZ`, `FIONREAD`, `SIOCGIFADDR`, `SIGWINCH`, [Deeper] `_IOR`, `LD_PRELOAD`, `RTLD_NEXT`, [Expert] `-rdynamic`, constructor in libraries |
 | 15-14 | driver, kernel module, `struct file_operations`, `copy_from_user`, `copy_to_user`, `__user`, box.h, character and block devices, major and minor, `/sys`, device tree, `compatible`, `probe`, interrupt (first explanation), [Deeper] wait queue, spinlock, top and bottom half, [Expert] oops, KASAN, eBPF |
+| 15-99 | thermostat 10: module `server`, `timerfd` and `signalfd` in one loop, test from outside, process group with `setpgid`, firewall |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -937,6 +940,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-12 | sleep until, not for; raw mode for devices; 10 bits per byte | a serial port passes on every byte unchanged | riddle: five of seven bytes are missing |
 | 15-13 | nobody checks types; one name, one structure, one version | a plugin crashes only itself | true story: Counter-Strike |
 | 15-14 | nothing from the program is used unchecked; as little as possible in the kernel | every device needs a driver of one's own | idea: the coffee pot as a file |
+| 15-99 | what must run must not depend on what would be nice to have | restarting always helps | true story: the cold flats of Lappeenranta |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1197,7 +1201,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 15-12-clocks-and-serial-ports | Clocks and serial ports | reviewed
 - 15-13-ioctl-and-plugins | ioctl and plugins | reviewed
 - 15-14-inside-the-kernel | Inside the kernel | reviewed
-- 15-99 Part 15 wrap-up - todo
+- 15-99 Part 15 wrap-up - reviewed
   - Project: thermostat v10: read over a socket
 
 ### Part 16: Embedded foundations
