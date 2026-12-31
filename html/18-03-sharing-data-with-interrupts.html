@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharing data with interrupts - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-03" data-slug="18-03-sharing-data-with-interrupts">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Sharing data with interrupts</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-03</p>
+<h1>Sharing data with interrupts</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>On the afternoon of 14 August 2003, the operators of a power company in the American state of Ohio were sitting in front of quiet screens. No alarm was ringing. So they believed that all was well.</p>
+<p>But outside, one power line after another was failing. The alarm program was not reporting anything any more, because it had been hanging for more than an hour. When the operators noticed it, it was too late. The failure spread from one network to the next, and about 50 million people in the USA and Canada had no electricity.</p>
+<p>Why did the alarm program hang? The maker looked for the reason for weeks, in about a million lines of code. It was this:</p>
+<ol>
+<li>Two parts of the program worked with the same data in memory.</li>
+<li>Because of a mistake, both could write there at the same time. This was possible only during a tiny gap, a matter of milliseconds.</li>
+<li>On this afternoon, so many alarms came that it happened. The data were half from the one part and half from the other, so they made no sense.</li>
+<li>The alarm program worked with these data, and never came out of a loop again.</li>
+</ol>
+<p>Before that, the program had run at many customers for years without this mistake ever showing itself. It was a <strong>race condition</strong>: the result depends on who is faster by chance.</p>
+<p>An interrupt can come between <em>any</em> two instructions of your program. So every microcontroller has such gaps, thousands of them. In this chapter, you learn how to recognise them, how to close them, and how to test them without waiting for years.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say when data are in danger, and when they are not</li>
+<li>Explain why <code class="whole">volatile</code> does not help against it</li>
+<li>Choose between five ways of sharing data safely</li>
+<li>Keep locks short, and put one inside another without an accident</li>
+<li>Test a race on the PC, at every possible place</li>
+</ul>
+</section>
+
+<h2 id="volatile-is-not-atomic">Volatile is not atomic</h2>
+<p>Here, <code class="whole">main</code> and a handler count in the same variable. It is <code class="whole">volatile</code>, as it should be. <code class="whole">main</code> counts 200,000 times, and the handler counts how many times it was called, once in this variable and once in one of its own:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">race.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t both;                  <span class="t-com">/* main and the handler */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t only_handler;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    both++;
+</span><span class="ln" data-n="11">    only_handler++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint32_t rounds = <span class="t-num">200000</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">systick_start</span>(<span class="t-num">25000</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; rounds; i++) {
+</span><span class="ln" data-n="20">        both++;                                 <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    SYSTICK_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    <span class="t-fn">say</span>(both == rounds + only_handler ? <span class="t-str">&quot;nothing is missing\n&quot;</span> : <span class="t-str">&quot;something is missing\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;handler calls:&quot;</span>, only_handler);
+</span><span class="ln" data-n="25">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;missing:&quot;</span>, rounds + only_handler - both);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build race.c -o race.elf</kbd>
+<kbd>$ board -kernel race.elf</kbd>
+something is missing
+handler calls: 805
+missing: 483</samp></pre></figure>
+<p>A large part of what the handler has counted has disappeared. The compiler shows why:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build race.c -o race.elf</kbd>
+<kbd>$ arm-none-eabi-objdump -d race.elf | grep -A 12 &#x27;&lt;systick&gt;:&#x27; | head -n 5</kbd>
+00000204 &lt;systick&gt;:
+ 204:	4b03      	ldr	r3, [pc, #12]	@ (214 &lt;systick+0x10&gt;)
+ 206:	681a      	ldr	r2, [r3, #0]
+ 208:	3201      	adds	r2, #1
+ 20a:	601a      	str	r2, [r3, #0]</samp></pre></figure>
+<p>The first <code class="whole">ldr</code> only fetches the address of <code class="whole">both</code>. The next three lines are what matters. <code class="whole">both++</code> consists of three instructions: load the number into a register (<code class="whole">ldr</code>), add 1 there (<code class="whole">adds</code>), and store it back (<code class="whole">str</code>). (These lines are from the handler. In <code class="whole">main</code>, it is the same.) If the handler comes between loading and storing, this happens:</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Who</th>
+  <th><code class="whole">both</code> in memory</th>
+  <th>Register of <code class="whole">main</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td><code class="whole">main</code> loads</td>
+  <td>100</td>
+  <td>100</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>interrupt: the handler loads 100, and stores 101</td>
+  <td><strong>101</strong></td>
+  <td>100</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code class="whole">main</code> adds 1</td>
+  <td>101</td>
+  <td>101</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code class="whole">main</code> stores</td>
+  <td>101</td>
+  <td>101</td>
+</tr>
+</tbody>
+</table>
+<p>Two have counted, but it has become only one more. The handler's work was overwritten with an old number.</p>
+<p>And <code class="whole">volatile</code>? It did exactly what it promises: each access to the variable really takes place, in the order of the program. It has never promised that nothing comes in between. An operation that nobody can interrupt is called <strong>atomic</strong> (&quot;that cannot be divided&quot;). You know the word from <a href="13-13-atomics.html">Atomics</a>.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th><code class="whole">volatile</code></th>
+  <th>atomic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>The compiler does not leave out any access</td>
+  <td>yes</td>
+  <td>yes, in practice</td>
+</tr>
+<tr>
+  <td>Nobody comes in between loading and storing</td>
+  <td><strong>no</strong></td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td>Two variables fit together</td>
+  <td><strong>no</strong></td>
+  <td><strong>no</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The last line is important, too. Even atomic variables do not help if two values belong together, such as seconds and tenths in <a href="16-13-interrupt-basics.html">Interrupt basics</a>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The shopping list on the fridge</span></p><p>Two people share a list on the fridge. One of them takes a <em>photo</em> of it, goes into another room, writes a clean copy with one more line, and hangs it up in place of the old one. If the other one has written &quot;milk&quot; on it in the meantime, the milk is gone.</p>
+<p><code class="whole">volatile</code> means: always look at the fridge itself, never at a photo from yesterday. That is good, but it does not help here. What helps is a rule: whoever wants to change the list takes it down from the fridge, and hangs it up again when finished. So long, nobody else can write.</p>
+<p><strong>Where this breaks down:</strong> two people can wait for each other. A handler cannot wait for <code class="whole">main</code>, because <code class="whole">main</code> stands still while the handler is running. So only <code class="whole">main</code> can make sure that the handler does not come at all. That is what locking interrupts means.</p>
+</section>
+
+<h2 id="when-is-there-a-danger-at-all">When is there a danger at all?</h2>
+<p>Not every shared variable is a problem. Ask these questions, one after the other:</p>
+
+<figure class="diagram flow" role="img" aria-label="Do main and a handler both use the variable? If no: no danger. Does anybody change it? If no: no danger. Does more than one side change it? If yes: protect it. Is it larger than one word, or does it belong to another variable? If yes: protect it. Otherwise volatile is enough."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Do both sides use it?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>no danger</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>no</b></div><div class="down" style="grid-area:2/1/3/2"><b>yes</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Does anybody change it?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>no danger here</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Do both sides change it?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>protect it</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Read in one step?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span>protect it, too</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>no</b></div><div class="down" style="grid-area:8/1/9/2"><b>yes</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span><code class="whole">volatile</code> is enough</span></span></div></div></div></figure>
+<p>&quot;In one step&quot; means: a single variable with at most 32 bits, at an address that fits (as always, unless you have used <code class="whole">packed</code>). The Cortex-M3 loads and stores this with one instruction. This is not guaranteed by the C standard, but by the core together with the compiler. The following are <em>not</em> in one step:</p>
+<ul>
+<li><code class="whole">uint64_t</code>, <code class="whole">double</code>, and every structure;</li>
+<li>two variables that belong together;</li>
+<li>a bit in a variable: <code class="whole">flags |= 4</code> is loading, changing, storing;</li>
+<li>&quot;first look, then act&quot;: <code>if (count &gt; 0) { count--; }</code>.</li>
+</ul>
+<p>&quot;Both sides&quot; can also be two handlers with different priorities. If they have the same priority, they never interrupt each other, and there is no danger between them.</p>
+
+<h2 id="five-safe-ways">Five safe ways</h2>
+
+<h3 id="1-one-writer-for-each-variable"><ol>
+<li>One writer for each variable</li>
+</ol></h3>
+<p>The best lock is the one that you do not need. If only the handler writes <code class="whole">happened</code>, and only <code class="whole">main</code> writes <code class="whole">done</code>, no change can be lost. <code class="whole">main</code> calculates the difference. The ring buffer also works in this way: only one side changes <code class="whole">in</code>, and only the other side changes <code class="whole">out</code>. See <a href="16-13-interrupt-basics.html">Interrupt basics</a> and <a href="17-09-uart-with-interrupts.html">UART with interrupts</a>.</p>
+<p>So before you lock anything, ask whether the data can be divided up differently.</p>
+
+<h3 id="2-a-critical-section"><ol start="2">
+<li>A critical section</li>
+</ol></h3>
+<p>You know it from <a href="16-04-register-hazards.html">Register hazards</a>: lock, do it, restore. The functions are in <code class="whole">critical.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">locked.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;critical.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t both;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t only_handler;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    both++;                                     <span class="t-com">/* main cannot interrupt us */</span>
+</span><span class="ln" data-n="12">    only_handler++;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint32_t rounds = <span class="t-num">200000</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">systick_start</span>(<span class="t-num">25000</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; rounds; i++) {
+</span><span class="ln" data-n="21">        uint32_t before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        both++;
+</span><span class="ln" data-n="24">        <span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    SYSTICK_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;missing:&quot;</span>, rounds + only_handler - both);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build locked.c -o locked.elf</kbd>
+<kbd>$ board -kernel locked.elf</kbd>
+missing: 0</samp></pre></figure>
+<p>The handler needs no lock here. <code class="whole">main</code> can never interrupt it. (If there is a more important handler that also uses <code class="whole">both</code>, it needs one as well.)</p>
+<p>Why does <code class="whole">critical_begin</code> return something? Because critical sections may be inside each other. Look at this:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">log_event</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsid i&quot;</span>);
+</span><span class="ln" data-n="4">    <span class="t-com">/* ... write into the ring ... */</span>
+</span><span class="ln" data-n="5">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsie i&quot;</span>);       <span class="t-com">/* BROKEN: unlocks in any case */</span>
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">change_settings</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsid i&quot;</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">first_half</span>();
+</span><span class="ln" data-n="12">    <span class="t-fn">log_event</span>(<span class="t-num">7</span>);                       <span class="t-com">/* from here on, nothing is locked */</span>
+</span><span class="ln" data-n="13">    <span class="t-fn">second_half</span>();
+</span><span class="ln" data-n="14">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsie i&quot;</span>);
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+<p><code class="whole">log_event</code> unlocks, although its caller still wants the lock. So <code class="whole">second_half</code> runs without any protection, and nobody sees it in the text of <code class="whole">change_settings</code>. With <code class="whole">critical_end(before)</code>, the inner section restores the state that it has found: locked. Only the outer one unlocks.</p>
+
+<h3 id="3-an-atomic-operation"><ol start="3">
+<li>An atomic operation</li>
+</ol></h3>
+<p>For <em>one</em> variable, C11 has the right tool, in <code class="whole">&lt;stdatomic.h&gt;</code>. On a Cortex-M3, it needs no lock at all, and so nobody has to wait:</p>
+
+<figure class="code"><figcaption><span class="file">atomic.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">_Atomic</span> uint32_t both;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t only_handler;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">_Atomic</span> uint32_t flags;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">atomic_fetch_add</span>(&amp;both, <span class="t-num">1</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">atomic_fetch_or</span>(&amp;flags, <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>);           <span class="t-com">/* bit 0: a tick has come */</span>
+</span><span class="ln" data-n="14">    only_handler++;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> uint32_t rounds = <span class="t-num">200000</span>;
+</span><span class="ln" data-n="20">    uint32_t seen = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">systick_start</span>(<span class="t-num">25000</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; rounds; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">atomic_fetch_add</span>(&amp;both, <span class="t-num">1</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">atomic_exchange</span>(&amp;flags, <span class="t-num">0</span>) &amp; <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>) {     <span class="t-com">/* fetch all, delete all */</span>
+</span><span class="ln" data-n="26">            seen++;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    SYSTICK_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;missing:&quot;</span>, rounds + only_handler - both);
+</span><span class="ln" data-n="31">    <span class="t-fn">say</span>(seen &gt; <span class="t-num">0</span> &amp;&amp; seen &lt;= only_handler ? <span class="t-str">&quot;ticks were seen\n&quot;</span> : <span class="t-str">&quot;strange\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build atomic.c -o atomic.elf</kbd>
+<kbd>$ board -kernel atomic.elf</kbd>
+missing: 0
+ticks were seen</samp></pre></figure>
+<p><code>atomic_exchange(&amp;flags, 0)</code> is a very useful line. In a single step, <code class="whole">main</code> gets all bits that the handlers have set, and deletes them. With <code class="whole">f = flags; flags = 0;</code>, a bit that is set in between would be lost.</p>
+<p>How does it work without a lock? You have seen the instructions <code class="whole">ldrex</code> and <code class="whole">strex</code> in <a href="16-04-register-hazards.html">Register hazards</a>, in the section for later. The core notices that an interrupt has come in between. Then <code class="whole">strex</code> does not store, and the program tries it again. (The small Cortex-M0 does not have these instructions. There, the compiler calls a function that is usually missing, and the linker complains. Then take a critical section.)</p>
+
+<h3 id="4-read-again-until-it-fits"><ol start="4">
+<li>Read again until it fits</li>
+</ol></h3>
+<p>Sometimes only the handler writes, but the value is larger than one word. An example is a time with 64 bits, which never overflows. Here, <code class="whole">main</code> can do without a lock:</p>
+
+<figure class="code"><figcaption><span class="file">time64.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t high;                  <span class="t-com">/* together, a number with 64 bits */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t low = <span class="t-num">0u</span> - <span class="t-num">2000</span>;       <span class="t-com">/* overflows soon, for the test */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    low++;
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (low == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">        high++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> uint64_t <span class="t-fn">now</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    uint32_t h = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    uint32_t l = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="22">        h = high;
+</span><span class="ln" data-n="23">        l = low;
+</span><span class="ln" data-n="24">    } <span class="t-key">while</span> (h != high);                        <span class="t-com">/* it has changed: once more */</span>
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> (uint64_t)h &lt;&lt; <span class="t-num">32</span> | l;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    uint64_t before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">    uint32_t backwards = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">systick_start</span>(<span class="t-num">100000</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">while</span> (<span class="t-fn">now</span>() &lt; (<span class="t-num">1ull</span> &lt;&lt; <span class="t-num">32</span>) + <span class="t-num">2000</span>) {
+</span><span class="ln" data-n="35">        uint64_t t = <span class="t-fn">now</span>();
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        backwards += t &lt; before;
+</span><span class="ln" data-n="38">        before = t;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    SYSTICK_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;time went backwards:&quot;</span>, backwards);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build time64.c -o time64.elf</kbd>
+<kbd>$ board -kernel time64.elf</kbd>
+time went backwards: 0</samp></pre></figure>
+<p>If <code class="whole">high</code> is the same before and after, no overflow has come in between, so <code class="whole">low</code> belongs to it. You know the idea from the <a href="17-06-real-time-clock.html">real-time clock</a>, which one also reads twice.</p>
+
+<h3 id="5-lock-only-what-matters"><ol start="5">
+<li>Lock only what matters</li>
+</ol></h3>
+<p>If only the serial port uses the data, you can forbid only <em>its</em> interrupt for a moment, with <code class="whole">nvic_disable</code> and <code class="whole">nvic_enable</code>. Or you lock from a certain priority on, with <code class="whole">BASEPRI</code>. Both are in <a href="18-01-the-interrupt-controller.html">The interrupt controller</a>. The emergency stop is then not affected.</p>
+<p>Careful with <code class="whole">nvic_disable</code>: if the function is called while the interrupt is forbidden anyway, <code class="whole">nvic_enable</code> at the end permits it by mistake. It is the same trap as with <code class="whole">cpsie i</code>.</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Good for</th>
+  <th>The price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>one writer each</td>
+  <td>counters, rings</td>
+  <td>you have to think about it early</td>
+</tr>
+<tr>
+  <td>critical section</td>
+  <td>several values, any structure</td>
+  <td>makes all interrupts late</td>
+</tr>
+<tr>
+  <td>atomic operation</td>
+  <td>one number, flag bits</td>
+  <td>only one variable</td>
+</tr>
+<tr>
+  <td>read again</td>
+  <td>one writer, several readers</td>
+  <td>the reader may have to repeat</td>
+</tr>
+<tr>
+  <td>lock only some</td>
+  <td>long sections, urgent others</td>
+  <td>easy to forget somebody</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="keep-it-short">Keep it short</h2>
+<p>While interrupts are locked, everybody else waits. You know this from the <a href="18-02-fast-and-safe-handlers.html">previous chapter</a>: the longest lock is part of the latency of <em>all</em> interrupts. So only the copying belongs into the critical section, and not the work:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* bad: calculates and prints while everything is locked */</span>
+</span><span class="ln" data-n="2">uint32_t before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="3"><span class="t-fn">print_report</span>(&amp;measurements);
+</span><span class="ln" data-n="4"><span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* good: copy quickly, then take your time */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> measurements copy;
+</span><span class="ln" data-n="8">uint32_t state = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="9">copy = measurements;
+</span><span class="ln" data-n="10"><span class="t-fn">critical_end</span>(state);
+</span><span class="ln" data-n="11"><span class="t-fn">print_report</span>(&amp;copy);
+</span></code></pre></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">One sentence for every shared variable</span></p><p>Write behind each shared variable who writes it, who reads it, and what protects it:</p>
+<p><code>static uint32_t in;    /* written by uart0_receive, read by main: one writer */</code></p>
+<p>If you cannot complete this sentence, you have found a race. And if the variable is hidden in one file (<code class="whole">static</code>), with two functions for access, you only have to get the protection right in one place.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Adding volatile until it works</span></p><p><strong>What you see:</strong> a counter is wrong now and then. Somebody adds <code class="whole">volatile</code>, tries it for an hour, and it seems to be right. Two weeks later, the message comes back from the customer.</p>
+<p><strong>Why:</strong> <code class="whole">volatile</code> changes the machine code a little, and so the gap has moved. It has become rarer, but it is still there. With races, &quot;I tried it, and it worked&quot; proves nothing.</p>
+<p><strong>How to avoid it:</strong> do not try things out. Find the three steps, draw the table with <code class="whole">main</code> and the handler, and look for the row in which it goes wrong. Only then repair it. And test it as in the next section.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">First look, then act</span></p><p><strong>What you see:</strong> a shop machine has one last bar of chocolate. Two are paid for, and the count of bars is suddenly 4,294,967,295.</p>
+<p><strong>Why:</strong> in <code class="whole">main</code>, it says <code>if (count &gt; 0) { count--; }</code>. Between looking and taking away, a handler (the second button) took the last one. Each of the two lines is right on its own. But the answer to the question was already old when <code class="whole">main</code> acted on it.</p>
+<p><strong>How to avoid it:</strong> the question <em>and</em> the action belong into the same critical section.</p>
+</section>
+
+<h2 id="testing-at-every-place">Testing at every place</h2>
+<p>In the real device, the interrupt has to hit a gap of a few nanoseconds. You could wait for months. On the PC, you can do better: you let the interrupt come at <em>every</em> possible place, one after the other. For this, the function under test gets a small hook between its steps:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">everywhere.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> seconds;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> tenths;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> place;                       <span class="t-com">/* the step that we are at */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> interrupt_at;                <span class="t-com">/* here, the interrupt comes */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> pending;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    tenths++;
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (tenths == <span class="t-num">10</span>) {
+</span><span class="ln" data-n="16">        tenths = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">        seconds++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* Between two steps. On the chip, this would be an empty macro. */</span>
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (place == interrupt_at) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (locked) {
+</span><span class="ln" data-n="26">            pending = <span class="t-key">true</span>;             <span class="t-com">/* it waits until we unlock */</span>
+</span><span class="ln" data-n="27">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="28">            <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    place++;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">unlock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (pending) {
+</span><span class="ln" data-n="43">        pending = <span class="t-key">false</span>;
+</span><span class="ln" data-n="44">        <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">time_open</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> s = seconds;
+</span><span class="ln" data-n="52">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="53">    <span class="t-key">int</span> t = tenths;
+</span><span class="ln" data-n="54">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> s * <span class="t-num">10</span> + t;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">time_locked</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="61">    <span class="t-fn">lock</span>();
+</span><span class="ln" data-n="62">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> s = seconds;
+</span><span class="ln" data-n="64">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> t = tenths;
+</span><span class="ln" data-n="66">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="67">    <span class="t-fn">unlock</span>();
+</span><span class="ln" data-n="68">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> s * <span class="t-num">10</span> + t;
+</span><span class="ln" data-n="70">}
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">examine</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> (*function)(<span class="t-key">void</span>), <span class="t-key">int</span> steps)
+</span><span class="ln" data-n="73">{
+</span><span class="ln" data-n="74">    <span class="t-key">int</span> bad = <span class="t-num">0</span>;
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76">    <span class="t-key">for</span> (interrupt_at = <span class="t-num">0</span>; interrupt_at &lt; steps; interrupt_at++) {
+</span><span class="ln" data-n="77">        <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79">        place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">        seconds = <span class="t-num">7</span>;
+</span><span class="ln" data-n="81">        tenths = <span class="t-num">9</span>;                     <span class="t-com">/* the most dangerous moment */</span>
+</span><span class="ln" data-n="82">        result = <span class="t-fn">function</span>();
+</span><span class="ln" data-n="83">        <span class="t-key">if</span> (result != <span class="t-num">79</span> &amp;&amp; result != <span class="t-num">80</span>) {
+</span><span class="ln" data-n="84">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: interrupt at %d gives %d\n&quot;</span>, name, interrupt_at, result);
+</span><span class="ln" data-n="85">            bad++;
+</span><span class="ln" data-n="86">        }
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d of %d places are bad\n&quot;</span>, name, bad, steps);
+</span><span class="ln" data-n="89">}
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="92">{
+</span><span class="ln" data-n="93">    <span class="t-fn">examine</span>(<span class="t-str">&quot;open&quot;</span>, time_open, <span class="t-num">3</span>);
+</span><span class="ln" data-n="94">    <span class="t-fn">examine</span>(<span class="t-str">&quot;locked&quot;</span>, time_locked, <span class="t-num">5</span>);
+</span><span class="ln" data-n="95">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="96">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic everywhere.c -o everywhere</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic everywhere.c -o everywhere">Copy</button></div><div class="cmd"><code>./everywhere</code><button type="button" class="copy" data-copy="./everywhere">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>open: interrupt at 1 gives 70
+open: 1 of 3 places are bad
+locked: 0 of 5 places are bad</samp></pre></figure></details></section></div></div></div>
+<p>Before the interrupt, it is 7.9, and after it 8.0. So 79 and 80 are both right: the function may say what was true before or after. But 70 was <em>never</em> true. That is the measure for every such function: <strong>the result must be one that would be possible without any interruption in the middle.</strong></p>
+<p>This program runs in a millisecond, and finds what in the field happens once a year. Two things are important here. Choose the starting values so that the interrupt changes as much as possible (7.9, and not 7.3). And put a hook between <em>all</em> steps, also inside <code class="whole">s++</code>, which are three steps.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Which variables does the handler touch?</span></p><p>In a finished project, make a list: for each handler, all variables that it uses, also in the functions that it calls. For each one, look for all other places where it is used. In most projects, there are fewer than thirty. This takes an afternoon, and it is one of the best afternoons that you can spend on a device. Many teams do it before every release.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Must a variable inside a critical section still be <code class="whole">volatile</code>?</strong> Usually not. <code class="whole">critical_begin</code> contains <code class="whole">&quot;memory&quot;</code> in its assembly line. So the compiler may not keep any values in registers across it. But if you also read the variable outside of it, for example in a waiting loop, it needs <code class="whole">volatile</code>.</p>
+<p><strong>Why did the program with the mistake work for years?</strong> Because the gap was tiny, and the load was never large enough. The probability of a race grows with the number of events. So it appears on the worst day of all, when the most is happening.</p>
+<p><strong>Can I use a mutex from Part 13?</strong> Not between <code class="whole">main</code> and a handler. The handler would wait for something that only <code class="whole">main</code> can give back, and <code class="whole">main</code> does not run. Between <em>tasks</em> of an RTOS, it is possible (Part 19).</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="what-an-interrupt-does-to-ldrex">What an interrupt does to ldrex</h2><span class="tag">Deeper</span></summary><p><code class="whole">ldrex</code> loads a value, and the core notes: &quot;this program has reserved something&quot;. <code class="whole">strex</code> stores only if the reservation is still there, and says whether it has worked. Each beginning and each end of a handler deletes the reservation. So if a handler came in between, <code class="whole">strex</code> fails, no matter whether the handler has touched this variable. The loop repeats, now with the new value:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t <span class="t-fn">add_one</span>(<span class="t-key">volatile</span> uint32_t *p)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    uint32_t value;
+</span><span class="ln" data-n="4">    uint32_t failed;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="7">        __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;ldrex %0, %1&quot;</span> : <span class="t-str">&quot;=r&quot;</span> (value) : <span class="t-str">&quot;Q&quot;</span> (*p));
+</span><span class="ln" data-n="8">        value++;
+</span><span class="ln" data-n="9">        __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;strex %0, %2, %1&quot;</span> : <span class="t-str">&quot;=&amp;r&quot;</span> (failed), <span class="t-str">&quot;=Q&quot;</span> (*p) : <span class="t-str">&quot;r&quot;</span> (value));
+</span><span class="ln" data-n="10">    } <span class="t-key">while</span> (failed);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+<p>This is, apart from details, what the compiler makes of <code class="whole">atomic_fetch_add</code>. Can the loop run forever? Only if a handler comes in <em>every</em> round, so every few cycles. Then nothing else would work in this device, either.</p>
+<p>The price of a critical section with PRIMASK is small as well: about five instructions. So use atomics because they express clearly what is meant, and because nobody has to wait. The speed is hardly a reason.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-03/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who counts?</span></h3><p>In the text, <code class="whole">L</code>, <code class="whole">A</code> and <code class="whole">S</code> are the three steps of <code class="whole">main</code> for <code class="whole">n++</code>: load, add, store. <code class="whole">I</code> is an interrupt, whose handler does <code class="whole">n++</code> completely. What does the program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">const</span> <span class="t-key">char</span> *story)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> copy = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (; *story != <span class="t-str">&#x27;\0&#x27;</span>; story++) {
+</span><span class="ln" data-n="9">        <span class="t-key">switch</span> (*story) {
+</span><span class="ln" data-n="10">        <span class="t-key">case</span> <span class="t-str">&#x27;L&#x27;</span>:
+</span><span class="ln" data-n="11">            copy = n;
+</span><span class="ln" data-n="12">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="13">        <span class="t-key">case</span> <span class="t-str">&#x27;A&#x27;</span>:
+</span><span class="ln" data-n="14">            copy++;
+</span><span class="ln" data-n="15">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="16">        <span class="t-key">case</span> <span class="t-str">&#x27;S&#x27;</span>:
+</span><span class="ln" data-n="17">            n = copy;
+</span><span class="ln" data-n="18">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="19">        <span class="t-key">case</span> <span class="t-str">&#x27;I&#x27;</span>:
+</span><span class="ln" data-n="20">            n++;
+</span><span class="ln" data-n="21">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, <span class="t-fn">run</span>(<span class="t-str">&quot;ILAS&quot;</span>), <span class="t-fn">run</span>(<span class="t-str">&quot;LIAS&quot;</span>), <span class="t-fn">run</span>(<span class="t-str">&quot;LASILAS&quot;</span>), <span class="t-fn">run</span>(<span class="t-str">&quot;LIIIAS&quot;</span>));
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then invent a story with exactly three interrupts and two rounds of <code class="whole">main</code> that ends with 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Everything that comes between <code class="whole">L</code> and <code class="whole">S</code> is overwritten.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 1 3 1</samp></pre></figure>
+<p>In the last case, <em>three</em> events have disappeared at once. For the second task: at least one round must swallow all three interrupts, for example <code class="whole">LASLIIIAS</code>: 1 after the first round, then the copy is 1, and the end is 2. <code class="whole">LIIIASLAS</code> is also right.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">One lock inside another</span></h3><p>Here, <code class="whole">locked</code> plays the register PRIMASK. Complete <code class="whole">critical_begin</code> and <code class="whole">critical_end</code> so that sections may be inside each other. The program should print <code class="whole">1 1 1 0</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> locked;                     <span class="t-com">/* 1: no interrupt comes */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">critical_begin</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    locked = <span class="t-num">1</span>;                                 <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">critical_end</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> before)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)before;                               <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    locked = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">inner</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">unsigned</span> <span class="t-key">int</span> before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="22">    <span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">unsigned</span> <span class="t-key">int</span> before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="30">    <span class="t-fn">inner</span>();
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="32">    <span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, locked);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What must <code class="whole">critical_begin</code> remember before it changes <code class="whole">locked</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> locked;                     <span class="t-com">/* 1: no interrupt comes */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">critical_begin</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> before = locked;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    locked = <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> before;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">critical_end</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> before)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    locked = before;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">inner</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">unsigned</span> <span class="t-key">int</span> before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="23">    <span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">unsigned</span> <span class="t-key">int</span> before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="31">    <span class="t-fn">inner</span>();
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, locked);
+</span><span class="ln" data-n="33">    <span class="t-fn">critical_end</span>(before);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, locked);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 1 1 0</samp></pre></figure></div></div></div>
+<p>The third number is the important one. In the starter, it is 0: the outer section believes that it is protected, and is not.</p>
+</details><p>Save your program as <code>my-work/18-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The last bar of chocolate</span></h3><p>The program tests <code class="whole">sell</code> with an interrupt at each of its places. The handler sells a bar as well. It must never happen that more bars are sold than there are. Repair <code class="whole">sell</code> with <code class="whole">lock</code> and <code class="whole">unlock</code>. Keep the calls of <code class="whole">step</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> bars;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> sold;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> place;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> interrupt_at;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> pending;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (bars &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        bars--;
+</span><span class="ln" data-n="15">        sold++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (place == interrupt_at) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (locked) {
+</span><span class="ln" data-n="23">            pending = <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    place++;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">unlock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (pending) {
+</span><span class="ln" data-n="40">        pending = <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">        <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sell</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (bars &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">        <span class="t-fn">step</span>();
+</span><span class="ln" data-n="50">        bars--;
+</span><span class="ln" data-n="51">        <span class="t-fn">step</span>();
+</span><span class="ln" data-n="52">        sold++;
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> bad = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-fn">lock</span>();
+</span><span class="ln" data-n="62">    <span class="t-fn">unlock</span>();
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (interrupt_at = <span class="t-num">0</span>; interrupt_at &lt; <span class="t-num">4</span>; interrupt_at++) {
+</span><span class="ln" data-n="64">        place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">        bars = <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">        sold = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">        <span class="t-fn">sell</span>();
+</span><span class="ln" data-n="68">        <span class="t-fn">printf</span>(<span class="t-str">&quot;interrupt at %d: %d left, %d sold\n&quot;</span>, interrupt_at, bars, sold);
+</span><span class="ln" data-n="69">        bad += bars != <span class="t-num">0</span> || sold != <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bad\n&quot;</span>, bad);
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="73">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The question <code class="whole">bars &gt; 0</code> belongs into the lock as well.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> bars;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> sold;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> place;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> interrupt_at;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> pending;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (bars &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        bars--;
+</span><span class="ln" data-n="15">        sold++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (place == interrupt_at) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (locked) {
+</span><span class="ln" data-n="23">            pending = <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    place++;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">unlock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (pending) {
+</span><span class="ln" data-n="40">        pending = <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">        <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sell</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="48">    <span class="t-fn">lock</span>();
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (bars &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">step</span>();
+</span><span class="ln" data-n="51">        bars--;
+</span><span class="ln" data-n="52">        <span class="t-fn">step</span>();
+</span><span class="ln" data-n="53">        sold++;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">unlock</span>();
+</span><span class="ln" data-n="56">    <span class="t-fn">step</span>();
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">int</span> bad = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (interrupt_at = <span class="t-num">0</span>; interrupt_at &lt; <span class="t-num">4</span>; interrupt_at++) {
+</span><span class="ln" data-n="64">        place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">        bars = <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">        sold = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">        <span class="t-fn">sell</span>();
+</span><span class="ln" data-n="68">        <span class="t-fn">printf</span>(<span class="t-str">&quot;interrupt at %d: %d left, %d sold\n&quot;</span>, interrupt_at, bars, sold);
+</span><span class="ln" data-n="69">        bad += bars != <span class="t-num">0</span> || sold != <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bad\n&quot;</span>, bad);
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="73">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>interrupt at 0: 0 left, 1 sold
+interrupt at 1: 0 left, 1 sold
+interrupt at 2: 0 left, 1 sold
+interrupt at 3: 0 left, 1 sold
+0 bad</samp></pre></figure></div></div></div>
+<p>In the starter, the interrupt at place 1 leads to -1 bars and 2 sold. With the lock, the handler comes after everything is finished, and finds an empty shelf.</p>
+</details><p>Save your program as <code>my-work/18-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The list of shared variables</span></h3><p>Write <code class="whole">ex4.c</code>, which checks a list as in the box &quot;Which variables does the handler touch?&quot;. Each line of standard input says who accesses which variable, and how: <code class="whole">WHO read VARIABLE</code> or <code class="whole">WHO write VARIABLE</code>, with an optional <code class="whole">locked</code> at the end. For each variable, in the order of the first appearance, print one verdict, the first one in this list that is true:</p>
+<ol>
+<li><code class="whole">private</code>: only one WHO uses it.</li>
+<li><code class="whole">never written</code>: nobody writes it.</li>
+<li><code class="whole">one writer</code>: exactly one WHO writes it.</li>
+<li><code class="whole">protected</code>: all accesses are <code class="whole">locked</code>.</li>
+<li><code class="whole">RACE</code></li>
+</ol>
+<p>For the lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">main write limit
+</span><span class="ln" data-n="2">tick write count
+</span><span class="ln" data-n="3">main write count locked
+</span><span class="ln" data-n="4">uart write in
+</span><span class="ln" data-n="5">main read in
+</span></code></pre></figure>
+<p>the output is:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">limit: private
+</span><span class="ln" data-n="2">count: RACE
+</span><span class="ln" data-n="3">in: one writer
+</span><span class="ln" data-n="4">1 race
+</span></code></pre></figure>
+<p>The last line counts the races (<code class="whole">0 races</code>, <code class="whole">1 race</code>, <code class="whole">2 races</code>). The exit status is 1 if there is one, otherwise 0. Names have at most 15 characters. At most 20 variables, and at most 8 different WHO. A wrong line, or too many names: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Give each WHO a number from 0 to 7. For each variable, one bit mask of the users and one of the writers is enough. &quot;Exactly one bit&quot;: <code>mask != 0 &amp;&amp; (mask &amp; (mask - 1)) == 0</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { VARIABLES = <span class="t-num">20</span>, PEOPLE = <span class="t-num">8</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> variable {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> users;                         <span class="t-com">/* one bit for each WHO */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> writers;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> all_locked;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The place of the name. A new one is added. -1: no more room. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find_person</span>(<span class="t-key">char</span> people[][NAME], <span class="t-key">int</span> *count, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; *count; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(people[i], name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (*count == PEOPLE) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">strcpy</span>(people[*count], name);
+</span><span class="ln" data-n="26">    (*count)++;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> *count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">struct</span> variable *<span class="t-fn">find_variable</span>(<span class="t-key">struct</span> variable *all, <span class="t-key">int</span> *count, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; *count; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(all[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">            <span class="t-key">return</span> &amp;all[i];
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (*count == VARIABLES) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    all[*count] = (<span class="t-key">struct</span> variable){.all_locked = <span class="t-key">true</span>};
+</span><span class="ln" data-n="41">    <span class="t-fn">strcpy</span>(all[*count].name, name);
+</span><span class="ln" data-n="42">    (*count)++;
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> &amp;all[*count - <span class="t-num">1</span>];
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">one_bit</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> mask)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> mask != <span class="t-num">0</span> &amp;&amp; (mask &amp; (mask - <span class="t-num">1</span>)) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">verdict</span>(<span class="t-key">const</span> <span class="t-key">struct</span> variable *v)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-fn">one_bit</span>(v-&gt;users)     ? <span class="t-str">&quot;private&quot;</span>
+</span><span class="ln" data-n="54">           : v-&gt;writers == <span class="t-num">0</span>     ? <span class="t-str">&quot;never written&quot;</span>
+</span><span class="ln" data-n="55">           : <span class="t-fn">one_bit</span>(v-&gt;writers) ? <span class="t-str">&quot;one writer&quot;</span>
+</span><span class="ln" data-n="56">           : v-&gt;all_locked       ? <span class="t-str">&quot;protected&quot;</span>
+</span><span class="ln" data-n="57">                                 : <span class="t-str">&quot;RACE&quot;</span>;
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">static</span> <span class="t-key">struct</span> variable all[VARIABLES];
+</span><span class="ln" data-n="63">    <span class="t-key">char</span> people[PEOPLE][NAME];
+</span><span class="ln" data-n="64">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> variables = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">    <span class="t-key">int</span> persons = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68">    <span class="t-key">int</span> races = <span class="t-num">0</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="71">        <span class="t-key">char</span> who[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="72">        <span class="t-key">char</span> how[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="73">        <span class="t-key">char</span> name[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="74">        <span class="t-key">char</span> lock[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="75">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="76">        <span class="t-key">int</span> parts = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%15s %15s %15s %15s %1s&quot;</span>, who, how, name, lock, rest);
+</span><span class="ln" data-n="77">        <span class="t-key">bool</span> writes = <span class="t-fn">strcmp</span>(how, <span class="t-str">&quot;write&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="78">        <span class="t-key">bool</span> ok = (parts == <span class="t-num">3</span> || (parts == <span class="t-num">4</span> &amp;&amp; <span class="t-fn">strcmp</span>(lock, <span class="t-str">&quot;locked&quot;</span>) == <span class="t-num">0</span>))
+</span><span class="ln" data-n="79">                  &amp;&amp; (writes || <span class="t-fn">strcmp</span>(how, <span class="t-str">&quot;read&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="80">        <span class="t-key">int</span> person = ok ? <span class="t-fn">find_person</span>(people, &amp;persons, who) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="81">        <span class="t-key">struct</span> variable *v = person &gt;= <span class="t-num">0</span> ? <span class="t-fn">find_variable</span>(all, &amp;variables, name) : NULL;
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">        number++;
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (v == NULL) {
+</span><span class="ln" data-n="85">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="86">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="87">        }
+</span><span class="ln" data-n="88">        v-&gt;users |= <span class="t-num">1u</span> &lt;&lt; person;
+</span><span class="ln" data-n="89">        v-&gt;writers |= writes ? <span class="t-num">1u</span> &lt;&lt; person : <span class="t-num">0u</span>;
+</span><span class="ln" data-n="90">        v-&gt;all_locked = v-&gt;all_locked &amp;&amp; parts == <span class="t-num">4</span>;
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; variables; i++) {
+</span><span class="ln" data-n="93">        <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-fn">verdict</span>(&amp;all[i]);
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, all[i].name, text);
+</span><span class="ln" data-n="96">        races += <span class="t-fn">strcmp</span>(text, <span class="t-str">&quot;RACE&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d race%s\n&quot;</span>, races, races == <span class="t-num">1</span> ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot;s&quot;</span>);
+</span><span class="ln" data-n="99">    <span class="t-key">return</span> races &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="100">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>limit: private
+count: RACE
+in: one writer
+mode: protected
+1 race</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>version: never written
+0 races</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>main reads x
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>The program is stricter than necessary: a handler does not need a lock against <code class="whole">main</code>. And it does not know whether a variable fits into one word. It is a first look, and does not replace thinking. But it never forgets a line.</p>
+</details><p>Save your program as <code>my-work/18-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">All possible places</span></h3><p>Write <code class="whole">ex5.c</code>, a tiny machine that finds races. There is one variable <code class="whole">n</code>, and one register for <code class="whole">main</code> and one for the handler. Standard input contains the instructions of both, one per line:</p>
+<ul>
+<li><code class="whole">main load</code>: the register of <code class="whole">main</code> becomes <code class="whole">n</code>. <code class="whole">main add 5</code>: adds 5 to the register (also negative). <code class="whole">main store</code>: <code class="whole">n</code> becomes the register.</li>
+<li><code class="whole">main lock</code> and <code class="whole">main unlock</code>.</li>
+<li>the same with <code class="whole">handler</code> in front, but without <code class="whole">lock</code> and <code class="whole">unlock</code>.</li>
+</ul>
+<p>The program begins with the value of <code class="whole">n</code> from the argument: <code class="whole">./ex5 100</code>. It tries everything: the interrupt comes before the first instruction of <code class="whole">main</code> (place 0), after the first one (place 1), and so on, up to after the last one. The handler then runs completely. If interrupts are locked, it runs directly after the next <code class="whole">main unlock</code>, or at the very end if there is none. Both registers are 0 at the start of each attempt.</p>
+<p>For each place, print the final value: <code class="whole">place 0: 102</code>. At the end, <code class="whole">always 102</code>, or <code class="whole">2 different results</code> (with the right number), and the exit status is 0 or 1.</p>
+<p>START and the numbers behind <code class="whole">add</code> are from -1,000,000 to 1,000,000. At most 50 instructions for each side. Wrong use: <code class="whole">Usage: ex5 START</code> on stderr and exit status 2. A wrong line, or too many: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a function that executes <em>one</em> instruction for a register, and use it for both sides. The function for one attempt gets the place, and goes through the program of <code class="whole">main</code> with a flag &quot;pending&quot;.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">50</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> operation { LOAD, ADD, STORE, LOCK, UNLOCK };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> instruction {
+</span><span class="ln" data-n="10">    <span class="t-key">enum</span> operation operation;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> number;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">struct</span> program {
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> instruction list[MOST];
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* The words behind &quot;main&quot; or &quot;handler&quot;. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">struct</span> instruction *i)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> word[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> parts = <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%9s %ld %1s&quot;</span>, word, &amp;i-&gt;number, rest);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (parts == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;add&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        i-&gt;operation = ADD;
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-fn">labs</span>(i-&gt;number) &lt;= LARGEST;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (parts != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;load&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">        i-&gt;operation = LOAD;
+</span><span class="ln" data-n="35">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;store&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">        i-&gt;operation = STORE;
+</span><span class="ln" data-n="37">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;lock&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">        i-&gt;operation = LOCK;
+</span><span class="ln" data-n="39">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;unlock&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">        i-&gt;operation = UNLOCK;
+</span><span class="ln" data-n="41">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="42">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-com">/* &quot;load x&quot; also gives 1 part, but there is something behind it */</span>
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%*s %1s&quot;</span>, rest) != <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">execute</span>(<span class="t-key">const</span> <span class="t-key">struct</span> instruction *i, <span class="t-key">long</span> *n, <span class="t-key">long</span> *reg)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (i-&gt;operation == LOAD) {
+</span><span class="ln" data-n="51">        *reg = *n;
+</span><span class="ln" data-n="52">    } <span class="t-key">else</span> <span class="t-key">if</span> (i-&gt;operation == ADD) {
+</span><span class="ln" data-n="53">        *reg += i-&gt;number;
+</span><span class="ln" data-n="54">    } <span class="t-key">else</span> <span class="t-key">if</span> (i-&gt;operation == STORE) {
+</span><span class="ln" data-n="55">        *n = *reg;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_handler</span>(<span class="t-key">const</span> <span class="t-key">struct</span> program *p, <span class="t-key">long</span> *n)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">long</span> reg = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;count; i++) {
+</span><span class="ln" data-n="64">        <span class="t-fn">execute</span>(&amp;p-&gt;list[i], n, &amp;reg);
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">}
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68"><span class="t-com">/* The interrupt comes when main has executed so many instructions. */</span>
+</span><span class="ln" data-n="69"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">attempt</span>(<span class="t-key">const</span> <span class="t-key">struct</span> program *m, <span class="t-key">const</span> <span class="t-key">struct</span> program *h, <span class="t-key">long</span> n, <span class="t-key">int</span> place)
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    <span class="t-key">long</span> reg = <span class="t-num">0</span>;
+</span><span class="ln" data-n="72">    <span class="t-key">bool</span> locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="73">    <span class="t-key">bool</span> pending = <span class="t-key">false</span>;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt;= m-&gt;count; i++) {
+</span><span class="ln" data-n="76">        <span class="t-key">if</span> (i == place) {
+</span><span class="ln" data-n="77">            pending = <span class="t-key">true</span>;
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (pending &amp;&amp; (!locked || i == m-&gt;count)) {
+</span><span class="ln" data-n="80">            <span class="t-fn">run_handler</span>(h, &amp;n);
+</span><span class="ln" data-n="81">            pending = <span class="t-key">false</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        <span class="t-key">if</span> (i &lt; m-&gt;count) {
+</span><span class="ln" data-n="84">            <span class="t-fn">execute</span>(&amp;m-&gt;list[i], &amp;n, &amp;reg);
+</span><span class="ln" data-n="85">            <span class="t-key">if</span> (m-&gt;list[i].operation == LOCK) {
+</span><span class="ln" data-n="86">                locked = <span class="t-key">true</span>;
+</span><span class="ln" data-n="87">            } <span class="t-key">else</span> <span class="t-key">if</span> (m-&gt;list[i].operation == UNLOCK) {
+</span><span class="ln" data-n="88">                locked = <span class="t-key">false</span>;
+</span><span class="ln" data-n="89">            }
+</span><span class="ln" data-n="90">        }
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="93">}
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="96">{
+</span><span class="ln" data-n="97">    <span class="t-key">static</span> <span class="t-key">struct</span> program m;
+</span><span class="ln" data-n="98">    <span class="t-key">static</span> <span class="t-key">struct</span> program h;
+</span><span class="ln" data-n="99">    <span class="t-key">long</span> results[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="100">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="101">    <span class="t-key">long</span> start = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="102">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="103">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="104">    <span class="t-key">int</span> different = <span class="t-num">0</span>;
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || <span class="t-fn">labs</span>(start) &gt; LARGEST) {
+</span><span class="ln" data-n="107">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 START\n&quot;</span>);
+</span><span class="ln" data-n="108">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="109">    }
+</span><span class="ln" data-n="110">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="111">        <span class="t-key">bool</span> is_main = <span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;main &quot;</span>, <span class="t-num">5</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="112">        <span class="t-key">bool</span> is_handler = <span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;handler &quot;</span>, <span class="t-num">8</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="113">        <span class="t-key">struct</span> program *p = is_main ? &amp;m : &amp;h;
+</span><span class="ln" data-n="114">        <span class="t-key">struct</span> instruction i = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="115"> 
+</span><span class="ln" data-n="116">        number++;
+</span><span class="ln" data-n="117">        <span class="t-key">if</span> ((!is_main &amp;&amp; !is_handler) || p-&gt;count == MOST
+</span><span class="ln" data-n="118">            || !<span class="t-fn">parse</span>(line + (is_main ? <span class="t-num">5</span> : <span class="t-num">8</span>), &amp;i)
+</span><span class="ln" data-n="119">            || (is_handler &amp;&amp; (i.operation == LOCK || i.operation == UNLOCK))) {
+</span><span class="ln" data-n="120">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="121">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="122">        }
+</span><span class="ln" data-n="123">        p-&gt;list[p-&gt;count] = i;
+</span><span class="ln" data-n="124">        p-&gt;count++;
+</span><span class="ln" data-n="125">    }
+</span><span class="ln" data-n="126">    <span class="t-key">for</span> (<span class="t-key">int</span> place = <span class="t-num">0</span>; place &lt;= m.count; place++) {
+</span><span class="ln" data-n="127">        <span class="t-key">bool</span> known = <span class="t-key">false</span>;
+</span><span class="ln" data-n="128"> 
+</span><span class="ln" data-n="129">        results[place] = <span class="t-fn">attempt</span>(&amp;m, &amp;h, start, place);
+</span><span class="ln" data-n="130">        <span class="t-fn">printf</span>(<span class="t-str">&quot;place %d: %ld\n&quot;</span>, place, results[place]);
+</span><span class="ln" data-n="131">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; place; i++) {
+</span><span class="ln" data-n="132">            known = known || results[i] == results[place];
+</span><span class="ln" data-n="133">        }
+</span><span class="ln" data-n="134">        different += !known;
+</span><span class="ln" data-n="135">    }
+</span><span class="ln" data-n="136">    <span class="t-key">if</span> (different == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="137">        <span class="t-fn">printf</span>(<span class="t-str">&quot;always %ld\n&quot;</span>, results[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="138">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="139">    }
+</span><span class="ln" data-n="140">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d different results\n&quot;</span>, different);
+</span><span class="ln" data-n="141">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="142">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 100</code><button type="button" class="copy" data-copy="./ex5 100">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100; exit status 1)</span></figcaption><pre tabindex="0"><samp>place 0: 102
+place 1: 101
+place 2: 101
+place 3: 102
+2 different results</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100)</span></figcaption><pre tabindex="0"><samp>place 0: 102
+place 1: 102
+place 2: 102
+place 3: 102
+place 4: 102
+place 5: 102
+always 102</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100; exit status 2)</span></figcaption><pre tabindex="0"><samp>handler lock
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 x; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 START</samp></pre></figure></div></div></div>
+<p>Try a program in which the order matters without any mistake, for example when <code class="whole">main</code> stores a new value, and the handler doubles it. Then there are two different results, and both can be right. &quot;Different&quot; is therefore a reason to think, and not yet a proof of a race.</p>
+</details><p>Save your program as <code>my-work/18-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>static volatile uint32_t n;</code> The handler does <code class="whole">n++</code>, and <code class="whole">main</code> does <code class="whole">n++</code>, too. What is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It is safe, because <code class="whole">n</code> is <code class="whole">volatile</code></span><span class="fb" hidden>This only makes sure that each access takes place.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>Now and then, a step of the handler is lost</span><span class="fb" hidden>Yes. It can come between loading and storing in <code class="whole">main</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It is safe, because <code class="whole">uint32_t</code> is read in one step</span><span class="fb" hidden>Reading is. But <code class="whole">n++</code> is three steps.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">volatile</code> is not atomic.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Only the handler writes <code>static volatile uint32_t ms;</code>, and <code class="whole">main</code> only reads it. What is needed on a Cortex-M3?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>nothing more</span><span class="fb" hidden>Yes. One writer, and the reading is a single instruction.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a critical section around each reading</span><span class="fb" hidden>This would do no harm, but it is not necessary.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>an atomic exchange</span><span class="fb" hidden><code class="whole">main</code> does not want to change anything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With <code class="whole">uint64_t</code>, it would be different.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">critical_end</code> get the state from before, and does not simply unlock?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is faster</span><span class="fb" hidden>The difference is hardly measurable.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The core demands it</span><span class="fb" hidden><code class="whole">cpsie i</code> is allowed at any time.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>so that an inner section does not end the lock of the outer one</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whoever locks does not know who has called them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">f = flags; flags = 0;</code> in <code class="whole">main</code>, and handlers set bits in <code class="whole">flags</code>. What is better?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">flags = 0; f = flags;</code></span><span class="fb" hidden>Then <code class="whole">f</code> is always 0.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code>f = atomic_exchange(&amp;flags, 0);</code></span><span class="fb" hidden>Yes. Reading and deleting in one step.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">volatile</code> in front of <code class="whole">f</code></span><span class="fb" hidden><code class="whole">f</code> belongs to <code class="whole">main</code> alone.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A bit that is set between the two lines would be deleted without anybody having seen it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A handler with priority 64 and one with priority 32 share a structure. <code class="whole">main</code> does not use it. Who needs a lock?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nobody, handlers do not disturb each other</span><span class="fb" hidden>They do if their priorities are different.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>the one with priority 32</span><span class="fb" hidden>The other one cannot interrupt it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>the one with priority 64</span><span class="fb" hidden>Yes. It can be interrupted by the more important one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The one that can be interrupted must protect itself.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A race: the result depends on the moment at which the interrupt comes. It appears most easily under heavy load.</li>
+<li><code class="whole">volatile</code> guarantees accesses, not indivisible operations. <code class="whole">n++</code> is loading, adding, storing.</li>
+<li>Safe ways: one writer, critical section, atomic operation, reading again, locking only some.</li>
+<li><code class="whole">critical_begin</code> remembers the state, <code class="whole">critical_end</code> restores it.</li>
+<li>Lock only for copying. Question and action belong into the same lock.</li>
+<li>Test on the PC with an interrupt at every place. Each result must also be possible without an interruption in the middle.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Shared</th>
+  <th>Enough</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>one number up to 32 bits, one writer</td>
+  <td><code class="whole">volatile</code></td>
+</tr>
+<tr>
+  <td>counter with two writers, flag bits</td>
+  <td>atomic operation</td>
+</tr>
+<tr>
+  <td>structure, 64 bits, two values</td>
+  <td>critical section and a copy</td>
+</tr>
+<tr>
+  <td>64 bits, only the handler writes</td>
+  <td>read again</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>So far, there were two sides, <code class="whole">main</code> and the handler, and both ran on the same core. But a DMA controller also writes into the memory, and it does not stop for any critical section. Then even the <em>order</em> of two writes becomes a question. This is the topic of <span class="soon" title="This chapter is not written yet">Barriers, DMA and cache</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-03-sharing-data-with-interrupts"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-02-fast-and-safe-handlers.html"><small>Previous</small>Fast and safe handlers</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

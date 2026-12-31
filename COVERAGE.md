@@ -797,9 +797,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-01 | reviewed | priorities
 18-01 | reviewed | nesting
 18-01 | reviewed | tail-chaining
-18-02 | todo | latency and jitter
-18-02 | todo | ISR rules
-18-02 | todo | deferring work
+18-02 | reviewed | latency and jitter
+18-02 | reviewed | ISR rules
+18-02 | reviewed | deferring work
 18-03 | todo | critical sections
 18-03 | todo | race conditions
 18-03 | todo | volatile is not atomic

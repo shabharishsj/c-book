@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-02 (Fast and safe handlers)**. nvic.h is in 18-01, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-03 (Sharing data with interrupts)**. nvic.h is in 18-01, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-02, the Atari 2600 from 1977, 128 bytes, 76 cycles per line, WSYNC: general knowledge. Lazy stacking: general knowledge about the Cortex-M4. The rest tried in QEMU.
 - 18-01, the IRQ numbers of the PC, sound cards on 5 and 7, printer on 7: general knowledge. 12 and 6 cycles: manual of the Cortex-M3, general knowledge. All programs tried in QEMU, which has all 8 bits of priority.
 - 17-99, Warren Johnson, his classroom and the electric thermostat, patent 1883 (seen in a search): johnsoncontrols.com/about-us/history/our-founder, en.wikipedia.org/wiki/Warren_S._Johnson. The interruptions are told by the company itself.
 - 17-15, Harald Bluetooth, Jim Kardach and the name: general knowledge. CMD0 with 40 00 00 00 00 95, USB and BLE descriptors, PCIe BAR: general knowledge, the programs tried out on the PC.
@@ -369,6 +370,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 18-02: the latency was measured in QEMU, which does not count real cycles, so only the influence of the lock was shown.
 - 18-01: saved cycles by tail-chaining and late arrival, and chips with fewer than 8 bits of priority, cannot be shown in QEMU.
 - 17-99: thermostat 12 ran only in QEMU. The buttons cannot be pressed there, so they were tested on the PC only.
 - 17-15: I2S, SDIO, USB, Ethernet on a chip, BLE and PCIe are only described. Only their data formats were tried on the PC.
@@ -652,6 +654,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | six buses | a water pipe, a lorry, a waiter, the post, a call on the market square, a door | they are layered on top of each other | 17-15 |
 | part that may fail | (a rule, not an analogy) | - | 17-99 |
 | interrupt controller | the emergency room of a hospital, the nurse with the list | a nurse sees who suffers, the NVIC only knows your numbers | 18-01 |
+| latency and jitter | lunch in two restaurants, 20 minutes always or 5 to 45 | one can leave a restaurant, a character is overwritten | 18-02 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -874,6 +877,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-15 | I2S (BCK, WS, SD), SDIO, block, FatFs, USB (host, device, endpoint, descriptor, class, CDC, interface, configuration), Ethernet frame, MAC address, network stack, lwIP, BLE (advertising, TLV, service, characteristic, GATT), WLAN module, [Deeper] PCIe, configuration space, BAR, lane |
 | 17-99 | thermostat 12: `thermostat_step`, keeper.c (32 entries of 8 bytes in the EEPROM, version number, check number), buttons and saving after quiet in app.c, thermometer that may fail, interrupt of the UART in chip.c, `=21.5`, `=broken`, `!warmer` in sim.c; average current and lifetime of a battery |
 | 18-01 | pending, active, nvic.h (`nvic_enable`, `nvic_disable`, `nvic_trigger`, `nvic_forget`, `nvic_priority`), `ICER`, `ISPR`, `ICPR`, `IPR`, priority (smaller number wins), nesting, levels and missing lower bits, tail-chaining, late arrival, `BASEPRI`, `mrs`, `msr`, [Deeper] group, subpriority, `AIRCR`, [Expert] `ICSR`, `FAULTMASK`, sleep on exit |
+| 18-02 | latency, jitter, worst case (start + longest lock + all at least as important), reentrant, deferring work, events.h (`event_put`, `event_get`, `event_lost`), upper and lower half (top half, bottom half), a pin for measuring, `DWT->CYCCNT` (name), oscilloscope (one line), [Deeper] lazy stacking |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1093,6 +1097,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-15 | who gives the beat, and how does one learn what is there; check every length | a mouse reports by itself | question: how many ways does a phone have to talk? |
 | 17-99 | extend a library by adding; for each part: limit, message, safe side | a sensor always answers | true story: the caretaker who came every hour |
 | 18-01 | the smaller number wins; pending is a note, not a counter; levels belong to the top bits | a high number is a high priority | broken program: the emergency stop that waits |
+| 18-02 | the worst case counts, and your handler is part of the latency of all others; hardware is punctual, programs are ready in time | the fast average is what matters | question with numbers: which device cuts better? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1396,7 +1401,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 18: Embedded software design
 - 18-01-the-interrupt-controller | The interrupt controller | reviewed
-- 18-02-fast-and-safe-handlers | Fast and safe handlers | todo
+- 18-02-fast-and-safe-handlers | Fast and safe handlers | reviewed
 - 18-03-sharing-data-with-interrupts | Sharing data with interrupts | todo
 - 18-04-barriers-dma-and-cache | Barriers, DMA and cache | todo
 - 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | todo

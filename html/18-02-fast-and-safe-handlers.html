@@ -56,7 +56,7 @@
 </span><span class="ln" data-n="28">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic knife.c -o knife</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic knife.c -o knife">Copy</button></div><div class="cmd"><code>./knife</code><button type="button" class="copy" data-copy="./knife">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A: 1.00 1.00 1.00 1.00 1.00 mm behind the mark, spread 0.00 mm
 B: 0.01 0.01 0.42 0.01 0.18 mm behind the mark, spread 0.41 mm</samp></pre></figure></div></div></div>
-<p>Which device would you buy? Device A is a hundred times slower most of the time. But it always cuts one millimetre behind the mark. One moves the knife by one millimetre, once, and every label is perfect. Device B is usually nearly exact. But now and then, a cut is 0.4 millimetres off, and nobody can say when. No screw helps against this.</p>
+<p>Which device would you buy? Device A is a hundred times slower most of the time. But it always cuts one millimetre behind the mark. This can be corrected: somebody loosens a screw, moves the knife by one millimetre, once, and from then on, every label is perfect. Device B is usually nearly exact. But now and then, a cut is 0.4 millimetres off, and nobody can say when. Moving the knife does not help against this, because the error is different each time.</p>
 <p>So there are two different questions: how long does it take, and how much does this <em>vary</em>? This chapter is about both. And about how a handler must be written so that others do not have to wait for it.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
@@ -109,7 +109,7 @@ B: 0.01 0.01 0.42 0.01 0.18 mm behind the mark, spread 0.41 mm</samp></pre></fig
   <td><strong>no</strong></td>
 </tr>
 <tr>
-  <td>the flash is slow and needs waiting times</td>
+  <td>the flash is slower than the core, which has to wait for it</td>
   <td>a few cycles</td>
   <td>nearly</td>
 </tr>
@@ -154,11 +154,11 @@ B: 0.01 0.01 0.42 0.01 0.18 mm behind the mark, spread 0.41 mm</samp></pre></fig
 </tr>
 </tbody>
 </table>
-<p>At 115,200 baud, a new character comes every 87 microseconds. So it is just enough. If somebody makes the timer handler twice as long, the serial port begins to lose characters. The mistake is then visible in a part of the program that nobody has changed.</p>
+<p>At 115,200 baud, a new character comes every 87 microseconds. A character must be fetched before the next one is complete. So it is enough, but not by much. If somebody makes the timer handler twice as long, the serial port begins to lose characters. The mistake is then visible in a part of the program that nobody has changed.</p>
 <p>This is the reason for all the rules in this chapter: <strong>your handler is part of the latency of all others.</strong></p>
 
 <h2 id="measuring-it">Measuring it</h2>
-<p>SysTick is a good watch for this. It counts down from <code class="whole">LOAD</code>, and at 0 it reports and begins again at <code class="whole">LOAD</code>. So if the handler reads <code class="whole">VALUE</code> in its first line, <code class="whole">LOAD - VALUE</code> is the number of cycles since the event.</p>
+<p>SysTick is a good watch for this. It counts down from <code class="whole">LOAD</code>, and at 0 it reports and begins again at <code class="whole">LOAD</code>. So if the handler reads <code class="whole">VALUE</code> in its first line, <code class="whole">LOAD - VALUE</code> is the number of cycles since the event. (This is right as long as the handler comes within one round, here one millisecond.)</p>
 <p>We let <code class="whole">main</code> lock the interrupts now and then for a certain time, and look at what the handler sees:</p>
 
 
@@ -191,49 +191,50 @@ B: 0.01 0.01 0.42 0.01 0.18 mm behind the mark, spread 0.41 mm</samp></pre></fig
 </span><span class="ln" data-n="16">    }
 </span><span class="ln" data-n="17">}
 </span><span class="ln" data-n="18"> 
-</span><span class="ln" data-n="19"><span class="t-com">/* Waits so many cycles, by looking at SysTick. */</span>
-</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t cycles)
-</span><span class="ln" data-n="21">{
-</span><span class="ln" data-n="22">    uint32_t before = SYSTICK_VALUE;
-</span><span class="ln" data-n="23">    uint32_t done = <span class="t-num">0</span>;
-</span><span class="ln" data-n="24"> 
-</span><span class="ln" data-n="25">    <span class="t-key">while</span> (done &lt; cycles) {
-</span><span class="ln" data-n="26">        uint32_t now = SYSTICK_VALUE;
-</span><span class="ln" data-n="27"> 
-</span><span class="ln" data-n="28">        done += before &gt;= now ? before - now : before + SYSTICK_LOAD + <span class="t-num">1</span> - now;
-</span><span class="ln" data-n="29">        before = now;
-</span><span class="ln" data-n="30">    }
-</span><span class="ln" data-n="31">}
-</span><span class="ln" data-n="32"> 
-</span><span class="ln" data-n="33"><span class="t-key">static</span> uint32_t <span class="t-fn">longest_in_us</span>(uint32_t locked_us)
-</span><span class="ln" data-n="34">{
-</span><span class="ln" data-n="35">    uint32_t start = ticks;
-</span><span class="ln" data-n="36"> 
-</span><span class="ln" data-n="37">    longest = <span class="t-num">0</span>;
-</span><span class="ln" data-n="38">    <span class="t-key">while</span> (ticks - start &lt; <span class="t-num">100</span>) {
-</span><span class="ln" data-n="39">        uint32_t state = <span class="t-fn">critical_begin</span>();
-</span><span class="ln" data-n="40"> 
-</span><span class="ln" data-n="41">        <span class="t-fn">work</span>(locked_us * <span class="t-num">25</span>);                   <span class="t-com">/* 25 cycles per microsecond */</span>
-</span><span class="ln" data-n="42">        <span class="t-fn">critical_end</span>(state);
-</span><span class="ln" data-n="43">        <span class="t-fn">work</span>(<span class="t-num">700</span>);                              <span class="t-com">/* not locked */</span>
-</span><span class="ln" data-n="44">    }
-</span><span class="ln" data-n="45">    <span class="t-key">return</span> longest / <span class="t-num">25</span>;
-</span><span class="ln" data-n="46">}
-</span><span class="ln" data-n="47"> 
-</span><span class="ln" data-n="48"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
-</span><span class="ln" data-n="49">{
-</span><span class="ln" data-n="50">    <span class="t-key">const</span> uint32_t locked[] = {<span class="t-num">1</span>, <span class="t-num">50</span>, <span class="t-num">200</span>};
-</span><span class="ln" data-n="51"> 
-</span><span class="ln" data-n="52">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
-</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
-</span><span class="ln" data-n="54">        uint32_t us = <span class="t-fn">longest_in_us</span>(locked[i]);
-</span><span class="ln" data-n="55"> 
-</span><span class="ln" data-n="56">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;locked for so many microseconds:&quot;</span>, locked[i]);
-</span><span class="ln" data-n="57">        <span class="t-fn">say</span>(us + <span class="t-num">10</span> &gt;= locked[i] &amp;&amp; us &lt; locked[i] + <span class="t-num">10</span> ? <span class="t-str">&quot;  longest latency: about the same\n&quot;</span>
-</span><span class="ln" data-n="58">                                                        : <span class="t-str">&quot;  longest latency: different\n&quot;</span>);
-</span><span class="ln" data-n="59">    }
-</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
-</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="19"><span class="t-com">/* Waits so many cycles, by looking at SysTick. It counts down, and after 0</span>
+</span><span class="ln" data-n="20"><span class="t-com">   it begins again at LOAD. In this case, now is larger than before. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t cycles)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    uint32_t before = SYSTICK_VALUE;
+</span><span class="ln" data-n="24">    uint32_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (done &lt; cycles) {
+</span><span class="ln" data-n="27">        uint32_t now = SYSTICK_VALUE;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        done += before &gt;= now ? before - now : before + SYSTICK_LOAD + <span class="t-num">1</span> - now;
+</span><span class="ln" data-n="30">        before = now;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> uint32_t <span class="t-fn">longest_in_us</span>(uint32_t locked_us)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    uint32_t start = ticks;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (ticks - start &lt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="40">        uint32_t state = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-fn">work</span>(locked_us * <span class="t-num">25</span>);                   <span class="t-com">/* 25 cycles per microsecond */</span>
+</span><span class="ln" data-n="43">        <span class="t-fn">critical_end</span>(state);
+</span><span class="ln" data-n="44">        <span class="t-fn">work</span>(<span class="t-num">700</span>);                              <span class="t-com">/* not locked */</span>
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> longest / <span class="t-num">25</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">const</span> uint32_t locked[] = {<span class="t-num">1</span>, <span class="t-num">50</span>, <span class="t-num">200</span>};
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="54">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="55">        uint32_t us = <span class="t-fn">longest_in_us</span>(locked[i]);
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;locked for so many microseconds:&quot;</span>, locked[i]);
+</span><span class="ln" data-n="58">        <span class="t-fn">say</span>(us + <span class="t-num">10</span> &gt;= locked[i] &amp;&amp; us &lt; locked[i] + <span class="t-num">10</span> ? <span class="t-str">&quot;  longest latency: about the same\n&quot;</span>
+</span><span class="ln" data-n="59">                                                        : <span class="t-str">&quot;  longest latency: different\n&quot;</span>);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
 </span></code></pre></figure>
 
 <figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build latency.c -o latency.elf</kbd>
@@ -245,15 +246,16 @@ locked for so many microseconds: 50
 locked for so many microseconds: 200
   longest latency: about the same</samp></pre></figure>
 <p>(&quot;About the same&quot; means here: at most 10 microseconds away. QEMU does not count real cycles, so exact numbers would have no meaning.)</p>
+<p>Why &quot;about the same&quot;? Sometimes, SysTick reports just after <code class="whole">main</code> has locked. Then the handler has to wait for nearly the whole lock. In 100 rounds, this happens at least once. <code class="whole">longest</code> remembers this case.</p>
 <p>The handler has not changed at all. Its latency depends only on what <em>others</em> do. If there is one place in the whole program where interrupts are locked for 200 microseconds, the worst case is at least 200 microseconds for everybody. It does not matter how rarely this place is reached. Sooner or later, the event comes at just this moment.</p>
 
-<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">A pin tells you everything</span></p><p>On a real board, there is an even simpler tool: set a free pin to 1 in the first line of the handler, and to 0 in the last one. With an oscilloscope or a cheap logic analyser on the pin and on the signal of the event, you see the latency, the jitter and the running time of the handler, and all of this while the device works normally. Two writes to a register cost nearly nothing.</p>
-<p>If the chip has a Cortex-M3 or larger, there is also the cycle counter <code class="whole">DWT-&gt;CYCCNT</code>. It counts every cycle of the core. (QEMU does not imitate it.)</p>
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">A pin tells you everything</span></p><p>On a real board, there is an even simpler tool: set a free pin to 1 in the first line of the handler, and to 0 in the last one. With a cheap logic analyser, or an oscilloscope (a device that draws a voltage over time), on the pin and on the signal of the event, you see the latency, the jitter and the running time of the handler, and all of this while the device works normally. Two writes to a register cost nearly nothing.</p>
+<p>If the chip has a Cortex-M3 or larger, there is also the cycle counter <code class="whole">DWT-&gt;CYCCNT</code>. It counts every cycle of the core. You read it before and after, and subtract, as with a timer. (QEMU does not imitate it.)</p>
 </section>
 
 <section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A television that waits for nobody</span></p><p>The Atari 2600 from 1977 was one of the first successful game consoles, and it had 128 bytes of RAM. This was far too little for a picture. So the program had to tell the picture chip what to draw <em>while</em> the television was drawing it, line by line. For one line, there was time for 76 cycles of the processor, and then the next one began.</p>
 <p>A program whose timing varied by only a few cycles drew a shaky picture. The solution was in the hardware. There was a register with the name WSYNC. If the program wrote to it, the processor was stopped until the next line began. So all small differences were wiped out at the beginning of each line.</p>
-<p>This is still the best remedy against jitter today: do not try to be punctual with the program. Prepare the value, and let a piece of hardware put it out at the exact moment. On a microcontroller, this is a timer, as with <a href="17-05-pwm.html">PWM</a>.</p>
+<p>This is still the best remedy against jitter today: do not try to be punctual with the program. Be ready a little too early, and let a piece of hardware set the exact moment. On a microcontroller, this is a timer, as with <a href="17-05-pwm.html">PWM</a>.</p>
 </section>
 <p>Our knife should also be controlled in this way. <a href="17-04-input-capture-and-encoders.html">Input capture</a> notes the exact time of the mark, without any jitter. The handler may come 5 or 200 microseconds later. It calculates &quot;time of the mark plus 500 microseconds&quot;, writes this into a compare register, and the timer lets the knife fall. The jitter of the handler no longer matters, as long as it is always faster than 500 microseconds.</p>
 
@@ -277,7 +279,7 @@ locked for so many microseconds: 200
 </tr>
 <tr>
   <td>Never wait for anything</td>
-  <td>the event you wait for may need an interrupt itself</td>
+  <td>what you wait for may need a handler itself, and it cannot run as long as yours is running</td>
 </tr>
 <tr>
   <td>No loop without an upper limit</td>
@@ -289,7 +291,7 @@ locked for so many microseconds: 200
 </tr>
 <tr>
   <td>Variables shared with <code class="whole">main</code>: <code class="whole">volatile</code>, and one writer</td>
-  <td>see the <span class="soon" title="This chapter is not written yet">next chapter</span></td>
+  <td>see the <a href="18-03-sharing-data-with-interrupts.html">next chapter</a></td>
 </tr>
 <tr>
   <td>Only functions that may be interrupted by themselves</td>
@@ -354,7 +356,7 @@ main:    77777</samp></pre></figure>
 <p><code class="whole">main</code> has asked for the text of 12345, and prints 77777. The function was called a second time before the first caller had finished with the result. There is only one array, and the second call has overwritten it.</p>
 <p>A function that survives this is called <strong>reentrant</strong>: a second call may begin while the first one is not finished. It is enough to keep to one rule. The function works only with its parameters, its local variables, and what the caller hands over. Each call has its own copies of these on the stack. The cure for <code class="whole">text_of</code> is the usual one: the caller brings the array along, as with <code class="whole">snprintf</code>.</p>
 <p>You know the same idea from <a href="13-11-threads.html">threads</a>. But &quot;safe for threads&quot; is not enough here. Such a function may contain a mutex. If the handler interrupts <code class="whole">main</code> while it holds the mutex, the handler waits for <code class="whole">main</code>, and <code class="whole">main</code> cannot go on because the handler is running. Both wait forever.</p>
-<p>From the standard library, <code class="whole">memcpy</code>, <code class="whole">strlen</code> and other functions that only work on their arguments are reentrant in practice. (The C standard does not promise it for any function of the library.) Not reentrant are <code class="whole">strtok</code>, <code class="whole">rand</code>, <code class="whole">printf</code>, <code class="whole">malloc</code>, and all functions that return the address of an internal array, such as <code class="whole">asctime</code>.</p>
+<p>From the standard library, <code class="whole">memcpy</code>, <code class="whole">strlen</code> and other functions that only work on their arguments are reentrant in practice. (The C standard does not promise it for any function of the library.) In the map file from <a href="16-09-linker-scripts.html">Linker scripts</a>, you can see which functions of the library are in your program. Not reentrant are <code class="whole">strtok</code>, <code class="whole">rand</code>, <code class="whole">printf</code>, <code class="whole">malloc</code>, and all functions that return the address of an internal array, such as <code class="whole">asctime</code>.</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The device that freezes once a week</span></p><p><strong>What you see:</strong> a device runs for days, and then it stands still. The debugger shows that it is inside <code class="whole">malloc</code>, in a loop that never ends.</p>
 <p><strong>Why:</strong> a handler builds a small message with <code class="whole">sprintf</code>, and this version of the library uses <code class="whole">malloc</code> inside. Once a week, the interrupt comes just when <code class="whole">main</code> is itself in <code class="whole">malloc</code>, and has half changed the list of the free blocks. The handler works with the half changed list. After that, it points in a circle.</p>
@@ -387,7 +389,7 @@ main:    77777</samp></pre></figure>
 </span><span class="ln" data-n="11">    uint32_t value;
 </span><span class="ln" data-n="12">};
 </span><span class="ln" data-n="13"> 
-</span><span class="ln" data-n="14"><span class="t-com">/* From handlers and from main. false: the queue is full, the event is lost. */</span>
+</span><span class="ln" data-n="14"><span class="t-com">/* May be called from any handler. false: the queue is full, the event is lost. */</span>
 </span><span class="ln" data-n="15"><span class="t-key">bool</span> <span class="t-fn">event_put</span>(<span class="t-key">enum</span> event_kind kind, uint32_t value);
 </span><span class="ln" data-n="16"> 
 </span><span class="ln" data-n="17"><span class="t-com">/* Only from main. false: there is none. */</span>
@@ -439,10 +441,14 @@ main:    77777</samp></pre></figure>
 </span><span class="ln" data-n="38"> 
 </span><span class="ln" data-n="39">uint32_t <span class="t-fn">event_lost</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="40">{
-</span><span class="ln" data-n="41">    <span class="t-key">return</span> *(<span class="t-key">volatile</span> uint32_t *)&amp;lost;
-</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="41">    uint32_t state = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="42">    uint32_t n = lost;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-fn">critical_end</span>(state);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="46">}
 </span></code></pre></figure>
-<p>Why is there a lock in <code class="whole">event_put</code>, although only handlers call it? Because a more important handler can interrupt a less important one, right in the middle of <code class="whole">event_put</code>. The ring from <a href="17-09-uart-with-interrupts.html">UART with interrupts</a> had only one writer. Here, there are several. The lock lasts a few instructions, and this is short enough.</p>
+<p>Why is there a lock in <code class="whole">event_put</code>? <code class="whole">main</code> cannot interrupt a handler, after all. But handlers can interrupt each other: a more important handler can interrupt a less important one, right in the middle of <code class="whole">event_put</code>. The ring from <a href="17-09-uart-with-interrupts.html">UART with interrupts</a> had only one writer. Here, there are several. The lock lasts a few instructions, and this is short enough.</p>
 <p><code class="whole">main</code> becomes very simple with this. It takes an event, and decides with a <code class="whole">switch</code>:</p>
 
 <figure class="code"><figcaption><span class="file">queue.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;events.h&quot;</span>
@@ -495,7 +501,7 @@ character 120
 button 2
 character 120
 lost 0</samp></pre></figure>
-<p>The order has been kept, and nothing has been lost. (120 is the number of <code class="whole">x</code>.) <code class="whole">event_lost</code> is important: if a queue is full, somebody must be able to find out. Print the number in your status command, and look at it from time to time. If it is not 0, the queue is too small, or <code class="whole">main</code> is too slow.</p>
+<p>The order has been kept, and nothing has been lost. (120 is the number of <code class="whole">x</code>.) <code class="whole">event_lost</code> is important: if a queue is full, somebody must be able to find out. If your device has a command such as <code class="whole">status</code>, print the number there, and look at it from time to time. If it is not 0, the queue is too small, or <code class="whole">main</code> is too slow.</p>
 
 <h3 id="3-a-second-less-important-handler"><ol start="3">
 <li>A second, less important handler</li>
@@ -508,7 +514,7 @@ lost 0</samp></pre></figure>
 </span><span class="ln" data-n="4"><span class="t-pre">#define</span> NVIC_ISPR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E200</span>)
 </span><span class="ln" data-n="5"><span class="t-pre">#define</span> NVIC_IPR ((<span class="t-key">volatile</span> uint8_t *)<span class="t-num">0xE000E400</span>)
 </span><span class="ln" data-n="6"> 
-</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SENSOR = <span class="t-num">8</span>, CALCULATE = <span class="t-num">9</span> };             <span class="t-com">/* 9 has no peripheral here */</span>
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SENSOR = <span class="t-num">8</span>, CALCULATE = <span class="t-num">9</span> };             <span class="t-com">/* 9 is triggered only by us */</span>
 </span><span class="ln" data-n="8"> 
 </span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t sample;
 </span><span class="ln" data-n="10"> 
@@ -582,12 +588,12 @@ sensor: stored
 <tr>
   <td>second handler</td>
   <td>it is urgent <em>and</em> long</td>
-  <td>shares data with <code class="whole">main</code>, needs stack</td>
+  <td>one more handler that shares data and needs stack</td>
 </tr>
 </tbody>
 </table>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">How long is &quot;short&quot;?</span></p><p>There is no law. A useful rule for a chip with 25 to 100 MHz: a handler should need a few microseconds, and never more than a tenth of the time between two of its events. If a timer comes every 100 microseconds, and its handler needs 50, half of the processor is gone, and all others wait up to 50 microseconds. Write the limit into the table of interrupts, and measure whether it is kept.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">How long is &quot;short&quot;?</span></p><p>There is no law. A useful rule for a chip with 25 to 100 MHz: a handler should need a few microseconds, and never more than a tenth of the time between two of its events. A bad example: a timer comes every 100 microseconds, and its handler needs 50. Then half of the processor is gone, and all others wait up to 50 microseconds. Write the limit into the table of interrupts from the <a href="18-01-the-interrupt-controller.html">previous chapter</a>, and measure whether it is kept.</p>
 </section>
 
 <section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is a function call allowed in a handler?</strong> Of course, if the function is short and reentrant. It is a normal C function.</p>
@@ -595,7 +601,7 @@ sensor: stored
 <p><strong>My handler has to send ten bytes over SPI. Isn't this waiting?</strong> Yes. At 10 MHz, it is 8 microseconds, and perhaps you can live with it. Otherwise, start a <a href="17-13-dma.html">DMA</a> transfer, and let its interrupt report the end.</p>
 </section>
 
-<details class="tier tier-deeper"><summary><h2 id="a-floating-point-unit-costs-time-too">A floating-point unit costs time, too</h2><span class="tag">Deeper</span></summary><p>A Cortex-M4 with a floating-point unit has 32 more registers for numbers of type <code class="whole">float</code>. If a handler uses them, 17 more words have to be saved on the stack: 16 of these registers and a status word, with one empty word so that the stack stays aligned. This would make every interrupt about twice as expensive.</p>
+<details class="tier tier-deeper"><summary><h2 id="a-floating-point-unit-costs-time-too">A floating-point unit costs time, too</h2><span class="tag">Deeper</span></summary><p>A Cortex-M4 with a floating-point unit has 32 more registers for numbers of type <code class="whole">float</code>. If a handler uses them, 18 more words have to be saved on the stack: 16 of these registers, a status word, and one empty word so that the stack stays aligned. (The other 16 registers are saved by the handler itself if it uses them, as with <code class="whole">r4</code> to <code class="whole">r11</code>.) This would make every interrupt about twice as expensive.</p>
 <p>The core is clever here. It only <em>reserves</em> the room on the stack, and saves the registers at the moment when the handler really uses the first <code class="whole">float</code>. This is called <em>lazy stacking</em>. So as long as your handler calculates with integers, you pay nearly nothing. With the first <code class="whole">float</code>, you pay everything. And the stack needs 72 bytes more per level in any case. This is one more reason to leave the calculation to <code class="whole">main</code>.</p>
 </details>
 <h2 id="exercises">Exercises</h2>
@@ -900,13 +906,13 @@ line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span
 <li><code class="whole">lock CYCLES</code>: somewhere in the program, interrupts are locked for so long. There can be several. Only the longest one counts.</li>
 <li><code>NAME PRIORITY CYCLES EVERY LIMIT</code>: an interrupt, its priority (0 to 255), how long its handler runs, how much time is at least between two of its events, and after how much time the handler must have <em>begun</em>. All times are in cycles.</li>
 </ul>
-<p>For each interrupt, in the order of the input, print its worst latency with the formula of this chapter (12 + longest lock + all others that are at least as important), and whether this is all right:</p>
+<p>For each interrupt, in the order of the input, print its worst latency with the formula of this chapter (12 + longest lock + all others that are at least as important), and whether this is all right (at most LIMIT):</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">motor: 112 of 200 ok
 </span><span class="ln" data-n="2">serial: 462 of 400 TOO LATE
 </span><span class="ln" data-n="3">load 35%
 </span></code></pre></figure>
-<p>The last line says how much of the core's time all handlers together need: the sum of CYCLES / EVERY, in percent, rounded to the nearest whole number. The exit status is 0 if everything is all right and the load is at most 100 percent (after rounding), otherwise 1.</p>
+<p>(These are the first two interrupts of a longer list, so you cannot calculate all of these numbers from what you see here.) The last line says how much of the core's time all handlers together need: the sum of CYCLES / EVERY, in percent, rounded to the nearest whole number. The exit status is 0 if everything is all right and the load is at most 100 percent (after rounding), otherwise 1.</p>
 <p>NAME has at most 15 characters and is not <code class="whole">lock</code>. CYCLES from 1 to 1,000,000, EVERY and LIMIT from 1 to 1,000,000,000. At most 30 interrupts. A wrong line, or too many: <code class="whole">line N: wrong</code> on stderr and exit status 2. Without any interrupt: <code class="whole">load 0%</code>.</p>
 
 <details class="hint"><summary>Hint</summary><p>First read everything, and then calculate. The longest lock may be in the last line.</p>
@@ -1051,10 +1057,10 @@ line 1: wrong</samp></pre></figure></div></div></div>
 </tbody>
 </table>
 </section>
-<p>In this chapter, two sides have shared data several times, and there was a lock around it. When is it really needed? And how does one find a place where it is missing, if the mistake shows up only once a week? This is what <span class="soon" title="This chapter is not written yet">Sharing data with interrupts</span> is about.</p>
+<p>In this chapter, two sides have shared data several times, and there was a lock around it. When is it really needed? And how does one find a place where it is missing, if the mistake shows up only once a week? This is what <a href="18-03-sharing-data-with-interrupts.html">Sharing data with interrupts</a> is about.</p>
 
 <label class="tick read"><input type="checkbox" data-read="18-02-fast-and-safe-handlers"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-01-the-interrupt-controller.html"><small>Previous</small>The interrupt controller</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-01-the-interrupt-controller.html"><small>Previous</small>The interrupt controller</a><a class="next" href="18-03-sharing-data-with-interrupts.html"><small>Next</small>Sharing data with interrupts</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>
