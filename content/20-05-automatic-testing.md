@@ -264,16 +264,26 @@ The place where a device is tested, with everything connected to it, is called a
 #include <stddef.h>
 #include <stdint.h>
 
-#include "say.h"
-
 #define VERSION "lamp 1.4"
 
 #define UART_DATA    (*(volatile uint32_t *)0x40004000)
 #define UART_STATE   (*(volatile uint32_t *)0x40004004)
 #define UART_CONTROL (*(volatile uint32_t *)0x40004008)
+#define UART_DIVIDER (*(volatile uint32_t *)0x40004010)
 #define LEDS         (*(volatile uint32_t *)0x40028000)
 
-enum { HAS_BYTE = 1u << 1, SENDER_ON = 1u << 0, RECEIVER_ON = 1u << 1 };
+enum { SENDER_FULL = 1u << 0, HAS_BYTE = 1u << 1 };     /* bits of UART_STATE */
+enum { SENDER_ON = 1u << 0, RECEIVER_ON = 1u << 1 };    /* bits of UART_CONTROL */
+
+static void answer(const char *text)
+{
+    for (; *text != '\0'; text++) {
+        while (UART_STATE & SENDER_FULL) {
+            /* wait until there is room */
+        }
+        UART_DATA = (unsigned char)*text;
+    }
+}
 
 static bool same(const char *a, const char *b)
 {
@@ -310,24 +320,24 @@ int main(void)
 {
     char line[20];
 
-    say("ready\n");
+    UART_DIVIDER = 217;                 /* 25 MHz / 115200 */
     UART_CONTROL = SENDER_ON | RECEIVER_ON;
+    answer("ready\n");
     for (;;) {
         read_line(line, sizeof line);
         if (same(line, "version")) {
-            say(VERSION "\n");
+            answer(VERSION "\n");
         } else if (same(line, "lamp 1")) {
             LEDS |= 1u;
-            say("ok\n");
+            answer("ok\n");
         } else if (same(line, "lamp 0")) {
             LEDS &= ~1u;
-            say("ok\n");
+            answer("ok\n");
         } else if (same(line, "lamp?")) {
-            say(LEDS & 1u ? "on\n" : "off\n");
+            answer(LEDS & 1u ? "on\n" : "off\n");
         } else {
-            say("unknown\n");
+            answer("unknown\n");
         }
-        UART_CONTROL = SENDER_ON | RECEIVER_ON;     /* say switches only the sender on */
     }
 }
 ```
@@ -775,6 +785,14 @@ failed now and then
 **Fixed:** `(to.tv_sec - from.tv_sec) * 1000 + (to.tv_nsec - from.tv_nsec) / 1000000`
 
 **How to avoid it:** a flaky test is always a mistake: either in the test, or in the program. Find out which. The usual reasons are the time, results that come in a different order each time, a value that was never set, two threads, or something left over from the test before. If you cannot search today, switch this one test off, and write it into a list of open problems. Let the test repeat itself many times, as here. Then "sometimes" becomes "always".
+:::
+
+::: bug-story This chapter had a flaky test, too
+While this book was being finished, all of its programs were checked once more, several chapters at the same time. The board test from above had passed many times. Now, it failed once: `lamp 0` was answered with `unknown`.
+
+It would have been easy to start it again. But the reason was a real mistake in the firmware of the lamp. Its function for printing switched the UART on for sending, and in doing so switched the *receiver* off for a moment. Directly after the answer, the receiver was switched on again. Normally, this was fast enough. But the computer was very busy that day. The test bench had already sent the first letters of the next command, and they were lost. The rest was no longer a known command.
+
+The firmware that you see above is the corrected one: the receiver is switched on once at the start, and stays on. On a real board, this mistake would have shown itself perhaps once a month, at the customer's.
 :::
 
 Some shorter ones:

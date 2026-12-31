@@ -1,10 +1,13 @@
 # Progress
 
 ## Next step
-**Final check of the whole book**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
-Write new chapters in the same clear way from the start.
-From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
+**The book is finished: 270 pages, all reviewed.** There is no next chapter. "Continue the book" now means: ask the reader what
+should be improved.
+- Final check on 2026-12-31: all 270 chapters pass check.py, the selftest passes, 3518 links in html/ work, and all 857 topics of
+  COVERAGE.md are "reviewed". What was not run is in "Untested items".
+- After a change to a chapter: check.py ID, build.py, commit. Push only when the reader asks for it.
+- Consoles of Parts 19 and 20 need the FreeRTOS source in FreeRTOS-LTS/ (ignored by git); they find it as $FREERTOS.
+- Thermostats: 11 in 16-99, 12 in 17-99, 13 in 18-99, 14 in 19-99, 15 in 20-99. The final project (fridge guard) is in 21-01.
 
 ## Approvals and feedback
 - 2026-12-31: "Finish the book. I am going to sleep.": all remaining chapters, the final project, the appendices and the final check in one session, each page checked, reviewed and committed on its own. Not pushed.
@@ -64,6 +67,9 @@ Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: full check, four chapters at a time. One failure, a real mistake: the lamp firmware of 20-05 switched its receiver off while answering, so a character could get lost on a busy computer. Corrected, and told in the chapter. After that, 48 runs under load without a failure; the benches of 20-99 and 21-01 ran 6 and 12 times in parallel.
+- 2026-12-31: the nine appendices were reviewed together by one newbie, because they are tables without stories or exercises. About 45 rows were corrected.
+- 2026-12-31: README.md: all parts are ready, 270 chapters.
 - 2026-12-31: Browser check of Part 20: all links work, no page is wider than the window at 375 pixels (20-99, 20-07 looked at), the drawings were looked at in the dark theme.
 - 2026-12-31: the inspection in 20-99 found a real mistake in keeper.c of thermostats 12 to 14 (17-99, 18-99, 19-99): an entry that cannot be read counted as empty, so a save could be skipped with true as the answer. It stays in the old chapters on purpose, because 20-99 tells its story; corrected in version 15.
 - 2026-12-31: 20-07 uses the library coreJSON from FreeRTOS-LTS/ as its example (consoles with needs="FreeRTOS", reached as $FREERTOS/../coreJSON).
