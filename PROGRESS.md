@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-03 to 17-99 one after the other** (17-02 is being reviewed). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
+**Write 17-03 to 17-99 one after the other** (17-03 and 17-04 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-02, Jack Ganssle and 18 switches, up to 157 ms when released (seen in a search): ganssle.com/debouncing.htm. Everything else tried out on the PC and in QEMU.
 - 17-01, Nick Holonyak, the visible red LED, 1962, "the magic one": general knowledge. The driver and the fake: tried out on the PC and compiled for Arm.
 - 16-99, Voyager 1, November 2023 to April 2024 (seen in a search): science.nasa.gov/blogs/voyager/2024/04/04/engineers-pinpoint-cause-of-voyager-1-issue-are-working-on-solution, blogs.nasa.gov/voyager/2024/04, spectrum.ieee.org/voyager-1. Distance and time of travel: general knowledge.
 - 16-13, DYSEAC and SEAC, 1954 (seen in a search): nvlpubs.nist.gov/nistpubs/sp958-lide/086-089.pdf; the truck, and the Linux counter that starts 5 minutes before the overflow (INITIAL_JIFFIES): general knowledge. Everything else tried out in QEMU with -icount shift=5.
@@ -606,6 +607,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | interrupt | the doorbell while cooking | you decide when you go, the core goes at once | 16-13 |
 | border to the hardware | (a rule, not an analogy) | - | 16-99 |
 | GPIO port | a team of 16 workers with a list on the wall, in a dark room | a worker would complain about the dark, a port says nothing | 17-01 |
+| debouncing | the cautious receptionist who notes who is in the building | a receptionist recognises the person | 17-02 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -812,6 +814,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-13 | polling, interrupt, interrupt handler (ISR), SysTick CONTROL, LOAD, VALUE, systick.h (`systick_start`), eight saved registers, flag, two counters with one writer each, torn time, `now - last >= period`, overflow after 49.7 days, `wfi`, [Deeper] `cpsid` before `wfi`, [Expert] `EXC_RETURN`, `IPSR`, tail-chaining, `COUNTFLAG`, jitter |
 | 16-99 | thermostat 11: board.h with chip.c, sim.c and a test board, app.c, print.c (`%T`), kept settings in `.noinit`, reset by software (`0xE000ED0C`), `__assert_func`, soft `double` (`__aeabi_d...`), `nm -S` |
 | 17-01 | GPIO, port (A, B), MODE, PULL, IN, OUT, SET, CLEAR, driver, gpio.h, reg.h (`reg_write`, `reg_read`), fake (fake.h, fake.c, `fake_level`, `fake_was`), pin names in one file, scanning a keypad, [Deeper] bit-banging, slew rate, lock |
+| 17-02 | bouncing, falling and rising edge, debouncing, button.h (`button_update`, `BUTTON_PRESSED`, `BUTTON_RELEASED`), event against state, long press, capacitor, [Deeper] vertical counters |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1015,6 +1018,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-13 | note it, and go; delete the flag first, then work; values that belong together: lock, copy, unlock | a volatile flag counts events | question with numbers: ten presses, three seen |
 | 16-99 | a library that only calculates runs everywhere; one header is the border to the device | a program for a chip can only be tested on the chip | true story: Voyager 1 and the lost memory chip |
 | 17-01 | clock, level, mode; all accesses through two functions, and the PC can play the chip | a test on the PC is worth nothing without the chip | broken lines: the lamp that stays dark |
+| 17-02 | believe a new level only after 20 ms of quiet; once needs an event, as long as needs a state | an interrupt is best for a button | true story with numbers: the red button |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1299,7 +1303,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 17: Embedded peripherals
 - 17-01-gpio | GPIO | reviewed
-- 17-02-button-debounce | Button debounce | todo
+- 17-02-button-debounce | Button debounce | reviewed
 - 17-03-timers | Timers | todo
 - 17-04-input-capture-and-encoders | Input capture and encoders | todo
 - 17-05-pwm | PWM | todo

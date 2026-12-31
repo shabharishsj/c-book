@@ -1,13 +1,13 @@
 # Button debounce
 
-Jack Ganssle, an engineer who has written about embedded systems for decades, once collected 18 different switches: from old devices, from new ones, cheap and expensive. He pressed each of them many times, and recorded with a measuring device what really happened at the wire.
+Jack Ganssle, an engineer who has written about embedded systems for decades, wanted to know what really happens when somebody presses a button. It was known that the metal contact does not close once, but springs back and touches again several times before it is quiet. Everybody said that this takes a few milliseconds. But hardly anybody had measured it. So he collected 18 different switches, old ones and new ones, cheap and expensive. He pressed each of them many times, and recorded with a measuring device how long the wire was restless.
 
-Everybody had told him: "A switch bounces for a few milliseconds." Most of them did. But one of them, a nice red button, stood out. When it was pressed, everything was calm. When it was *released*, it needed up to 157 milliseconds until the wire was quiet, almost a sixth of a second. During this time, the contact opened and closed again and again.
+With most of these switches, it was indeed a few milliseconds. But one of them, a nice red button, stood out. When it was pressed, everything was calm. When it was *released*, it needed up to 157 milliseconds until the wire was quiet, almost a sixth of a second. During this time, the contact opened and closed again and again.
 
 A program that looks at such a button 1000 times per second sees many presses where there was only one. So in this chapter, we do two things: we build a button that bounces, and then a function that is not impressed by it.
 
 ::: goals
-- Explain what bouncing is, and why it does not disturb a lamp, but a program
+- Explain what bouncing is, and why it confuses a program, although a lamp does not mind
 - Write a debouncer that depends on time, and test it with a bouncing button
 - Turn a state ("is down") into an event ("was pressed just now")
 - Recognise long presses
@@ -148,7 +148,7 @@ int main(void)
 
 One press, one release. Follow the beginning by hand. The first character is number 0. At millisecond 4, there is a `0`, but at 5, a `1` comes again. So the counter goes back to 0. Only from 11 on does the wire remain at `0`. The twentieth one in a row comes at 30. There, the function believes it.
 
-The price is a delay: we find out about it 26 milliseconds after the finger. Nobody notices this. Only from about 100 milliseconds on do people begin to feel that a device is slow.
+The price is a delay: the finger came at 4, and we find out about it at 30. These 26 milliseconds are made up of the bouncing and the 20 milliseconds of quiet. Nobody notices this. Only from about 100 milliseconds on do people begin to feel that a device is slow.
 
 ### Which time is the right one?
 
@@ -159,11 +159,11 @@ The price is a delay: we find out about it 26 milliseconds after the finger. Nob
 | 50 ms | safe, also for old ones, and still not noticeable |
 | over 100 ms | feels slow, and quick double presses get lost |
 
-Measure *your* button if you can, also after a year in dust and cold. Buttons bounce more when they get old. The red one from the beginning would need more than 157 milliseconds. For this one, only one advice helps: take a different button.
+Measure *your* button if you can, also after a year in dust and cold. Buttons bounce more when they get old. The red one from the beginning would need more than 157 milliseconds. For this one, there is only one good piece of advice: take a different button.
 
 ## State and event [Core]
 
-Notice what `button_update` returns: an *event*. It comes exactly once for each press. `b.down`, on the other hand, is a *state*. It lasts as long as the finger does. Confusing these two is the second frequent mistake with buttons:
+Notice what `button_update` returns: an *event*. It comes exactly once for each press. `b.down`, on the other hand, is a *state*. It lasts as long as the finger does. Next to bouncing, confusing these two is the most frequent mistake with buttons:
 
 ```c
 if (b.down) {
@@ -172,7 +172,7 @@ if (b.down) {
 ```
 
 ::: mistake Thirty degrees at once
-**What you see:** you press "warmer" briefly, and the target jumps from 20 to the maximum.
+**What you see:** you press "warmer" briefly, and the target jumps from 20 to 30 degrees, the maximum.
 
 **Why:** a short press lasts about 100 milliseconds. The main loop comes by many times during this time, and adds one each time.
 
@@ -245,11 +245,13 @@ why: "Once" needs an event, "as long as" needs a state.
 
 ## Who calls it every millisecond? [Core]
 
-There are two good places. Either the SysTick handler calls `button_update`, and leaves the event as a flag for `main`. Or `main` does it itself whenever the millisecond counter has moved on, as in [Interrupt basics](16-13-interrupt-basics.md). The second way is simpler, because nothing is shared.
+There are two good places. Either the SysTick handler calls `button_update`, and leaves the event as a flag for `main`. Or `main` does it itself whenever the millisecond counter has moved on, as in [Interrupt basics](16-13-interrupt-basics.md). The second way is simpler, because then only the millisecond counter is shared with the handler, and not the button and its events.
 
-It is not important that it is *exactly* one millisecond. If `main` is late once, the button is only looked at a little later. That is why some people call the function only every 5 or 10 milliseconds, and then with a smaller number: 4 in a row at 5 milliseconds are also 20 milliseconds.
+It is not important that it is *exactly* one millisecond. That is why some people call the function only every 5 or 10 milliseconds, and then with a smaller number: 4 in a row at 5 milliseconds are also about 20 milliseconds.
 
-Here it runs on the chip. We have no finger for QEMU, so a table plays the wire. The time comes from the real SysTick:
+With a real pin, the call looks like this, for a button to ground with a pull-up: `button_update(&b, !gpio_read(port, BUTTON))`.
+
+Here, the module runs on the chip. We have no finger for QEMU, so a table plays the wire. The time comes from the real SysTick:
 
 ```c file=placement.ld hidden part
 /* As small.ld from chapter 16-09, plus .ramfunc and the two names for the flash. */
@@ -534,10 +536,10 @@ pressed at 77
 released at 223
 ```
 
-The table contains eight changes, and out come two events. `button.c` is the same file as on the PC. (`last++` instead of `last = ticks`: so no millisecond is skipped, even if `say_number` has taken longer.)
+The table contains eight changes, and out come two events. `button.c` is the same file as on the PC. (With `last++`, our simulation catches up with every millisecond, even if `say_number` has taken longer. With a real pin, write `last = ticks;` instead. Otherwise, after a delay, the function would be called several times within one moment, and would believe that this was a long quiet phase.)
 
 ::: mistake The interrupt at the button
-**What you see:** somebody lets the pin trigger an interrupt at each falling edge. With one press, the handler runs six times. "So I wait 20 milliseconds in the handler", they think. After that, the clock of the device goes slow.
+**What you see:** somebody lets the pin trigger an interrupt at each falling edge. With one press, the handler runs six times. "So I wait 20 milliseconds in the handler", they think. After that, the clock of the device goes slow: it counts milliseconds with SysTick, and during the waiting, most ticks are lost.
 
 **Why:** the bouncing delivers many edges, and each one is an interrupt. And waiting in a handler stops everything else, as you know from [Interrupt basics](16-13-interrupt-basics.md).
 
@@ -545,11 +547,11 @@ The table contains eight changes, and out come two events. `button.c` is the sam
 :::
 
 ::: tip The capacitor
-One can also calm a button with hardware: a resistor and a small capacitor smooth the voltage, so that the short breaks disappear. This costs a few cents per device, and the program becomes simpler. For ten devices, take the capacitor. For a million, take the software, because it costs nothing per device.
+One can also calm a button with hardware: a resistor and a small *capacitor*. A capacitor is a component that stores a little electricity. So it bridges the short breaks, as a water tank on the roof bridges a short break in the supply. This costs a few cents per device, and the program becomes simpler. For ten devices, take the capacitor. For a million, take the software, because it costs nothing per device.
 :::
 
 ::: in-firmware Not only buttons
-Everything that comes from a mechanical contact bounces: relays, door contacts, the float in a water tank, plugs that somebody is just pushing in. Signals from other chips do not bounce. But on a long cable, they can catch interference. Then the same function helps, with a shorter time.
+Everything that comes from a mechanical contact bounces: relays, door contacts, the float in a water tank, plugs that somebody is just pushing in. Signals from other chips do not bounce. But a long cable acts like an antenna. When a motor is switched on nearby, there can be a short wrong level on it. Then the same function helps, with a shorter time.
 :::
 
 ::: wondering
@@ -560,7 +562,13 @@ Everything that comes from a mechanical contact bounces: relays, door contacts, 
 
 ## Eight buttons at once [Deeper]
 
-For each button, `struct button` needs a few bytes and a call. There is a well-known trick with which one can debounce 8 or 32 buttons with a few bit operations, all at the same time. The counters do not stand one after the other, but *vertically*: bit 0 of the counter for all buttons in one variable, and bit 1 for all buttons in another one.
+For each button, `struct button` needs a few bytes and a call. There is a well-known trick with which one can debounce 8 or 32 buttons with a few bit operations, all at the same time.
+
+The idea: each button gets a counter with only 2 bits. But these two bits do not stand next to each other. The *lower* bits of all eight counters are in the variable `count0`, and the *upper* bits of all eight are in `count1`. So bit 5 of both variables together is the counter of button 5. A bit operation on the whole variable then changes all eight counters at once.
+
+The counters count down: 3, 2, 1, 0, and then to 3 again. As long as a button is as we believe, its counter is held at 3 (both bits 1). If it is different, the counter goes down by one at each call. After the fourth time in a row, it is at 3 again. This is the sign to accept the new level.
+
+Here, 1 means pressed, for the raw values as well:
 
 ```c file=vertical.c std=gnu17
 #include <stdint.h>
@@ -608,7 +616,9 @@ int main(void)
 8: raw 80, pressed 00, state 81
 ```
 
-Button 0 (bit 0) is there from the beginning, and is accepted at the fourth value. Button 7 bounces once, so it takes longer. Each bit goes its own way, although there is no loop over the buttons. It is worth drawing this on paper for a single bit.
+Button 0 (bit 0) is pressed from the first value on, and is accepted at the fourth one. Button 7 bounces once, so it takes longer. Each bit goes its own way, although there is no loop over the buttons.
+
+If you want to check the two lines with `count0` and `count1`, take a single button that is different four times. `count0` changes 1, 0, 1, 0, 1, and `count1` changes 1, 1, 0, 0, 1. Read together, this is 3, 2, 1, 0, 3. And `state & different` contains the bits that have just changed *and* are 1 now, so the buttons that have just been pressed.
 
 ## Exercises [Core]
 
@@ -878,16 +888,18 @@ The old version had a second mistake: its counter never went back to 0 while bou
 :::
 
 ::: exercise 4 How long does it bounce?
-Before you choose a time, you want to measure. Write `ex4.c`. It reads recordings of a wire from standard input, one per line, as a text of `0` and `1`, one character per millisecond, at most 200. For each line, it prints the longest bouncing: a bounce begins with a change, and ends when the wire has been quiet for at least 50 characters, or at the end of the line. Its length is the distance from the first to the last change of this group.
+Before you choose a time, you want to measure. Write `ex4.c`. It reads recordings of a wire from standard input, one per line, as a text of `0` and `1`, one character per millisecond, at most 200.
 
-The form: `edges 9, longest bounce 6 ms`. At the end, over all lines: `recommended: N ms`, namely the longest bounce plus half of it, rounded up, but at least 10. A line with other characters: `line N: wrong` on stderr and exit status 2. A line without any change has 0 edges and bounce 0. Empty lines are wrong, too.
+An *edge* is a place at which a character is different from the one before it. (The first character of a line is never an edge.) Edges that are less than 50 characters apart belong to the same bounce. The length of a bounce is the distance from its first to its last edge.
+
+For each line, print the number of all edges in it, and the length of the longest bounce: `edges 9, longest bounce 6 ms`. At the end, over all lines: `recommended: N ms`, namely the longest bounce plus half of it, rounded up, but at least 10. A line without any edge has 0 edges and bounce 0. At the first line that is empty, too long or contains other characters, it stops: `line N: wrong` on stderr and exit status 2.
 
 ::: hint
 Remember the place of the first and the last change of the present group. If the next change comes 50 or more later, a new group begins.
 :::
 
 ::: hint
-Half of it, rounded up: `longest + (longest + 1) / 2`.
+The longest bounce plus half of it, rounded up: `longest + (longest + 1) / 2`.
 :::
 
 ::: solution
@@ -968,7 +980,7 @@ With a real button, one would record a few hundred presses, and not three. And o
 :::
 
 ::: challenge 5 At once, and still calm
-For a game, 20 milliseconds of delay are too many. Write `ex5.c` with a debouncer that reports a change *immediately*, and then ignores everything for `LOCK` milliseconds. It gets both programs' work done in comparison: `./ex5 LOCK` reads one recording (a line as in exercise 4) from standard input, and prints one line for each event:
+For a game, 20 milliseconds of delay are too many. Write `ex5.c` with a debouncer that reports a change *immediately*, and then ignores everything for LOCK milliseconds. `./ex5 LOCK` reads one recording (a line as in exercise 4) from standard input, and prints one line for each event:
 
 `4 pressed` or `43 released`
 
@@ -976,7 +988,7 @@ When the lock ends, and the wire has a different level from the believed one at 
 
 LOCK from 1 to 1000. Wrong use: `Usage: ex5 LOCK` on stderr and exit status 2. A wrong line: `wrong` on stderr and 2.
 
-Then test it with a disturbance: a single `0` in the middle of many ones. What happens, and what did `button.c` do in this case?
+Then test it with a disturbance: a single `0` in the middle of many ones. What happens, and what would `button.c` do in this case?
 
 ::: hint
 Remember until which millisecond the lock lasts. An event at `ms` locks everything before `ms + LOCK`.
@@ -1066,7 +1078,7 @@ Q: Why does a button bounce?
 - [ ] The pull-up resistor is too large :: Even with the best resistor, the metal bounces.
 why: It is mechanics, not electronics.
 
-Q: The debouncer needs 20 equal values in a row. After 15, a different one comes. What happens?
+Q: The debouncer needs 20 new values in a row. After 15, the old level comes once. What happens?
 - [x] It begins to count from 0 again :: Yes. Only an uninterrupted quiet phase counts.
 - [ ] It goes on counting at 15 :: Then many short contacts would add up to a press.
 - [ ] It accepts the level, because most of them were equal :: This would be a different method.
@@ -1101,7 +1113,7 @@ why: Nobody can ask while the core is asleep.
 | Situation | Solution |
 |---|---|
 | normal button | wait for 20 ms of quiet |
-| game, short wire | report at once, then ignore for 20 ms |
+| game (must be quick; a short wire catches few disturbances) | report at once, then ignore for 20 ms |
 | long press | event starts the time, state keeps it running |
 | 8 buttons at once | vertical counters (Deeper) |
 :::

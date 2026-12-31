@@ -754,7 +754,7 @@ Before finishing a chapter, check its text against its lines here and update the
 ## Part 17: Embedded peripherals
 17-01 | reviewed | GPIO
 17-01 | reviewed | a driver tested against simulated registers
-17-02 | todo | button debounce
+17-02 | reviewed | button debounce
 17-03 | todo | timers
 17-03 | todo | prescaler and reload
 17-03 | todo | timer interrupts

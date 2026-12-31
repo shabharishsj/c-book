@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Input capture and encoders - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-04" data-slug="17-04-input-capture-and-encoders">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>Input capture and encoders</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-04</p>
+<h1>Input capture and encoders</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>How fast does this wheel turn? There is a magnet on it, and a sensor beside it. Once per revolution, the wire goes high for a moment. So you only have to measure the time between two rising edges. A handler reads the clock at each edge, and subtracts:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>First edge</th>
+  <th>Second edge</th>
+  <th>Measured</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>really</td>
+  <td>1000.0 µs</td>
+  <td>2000.0 µs</td>
+  <td>1000.0 µs</td>
+</tr>
+<tr>
+  <td>the handler reads the clock at</td>
+  <td>1002.1 µs</td>
+  <td>2009.6 µs</td>
+  <td>1007.5 µs</td>
+</tr>
+</tbody>
+</table>
+<p>The wheel turns completely evenly. And yet, the program sees it jump. The first time, the handler began 2.1 microseconds after the edge. The second time, another interrupt was in the way, and it took 9.6. The clock itself is exact. It is only read too late, and each time by a different amount.</p>
+<p>The solution is as simple as it is elegant: do not let the program read the clock at all. Let the timer do it. In the same clock beat in which the edge comes, it copies its count into a register, and there, the number waits until somebody has time.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain why a time from a handler is inexact, and one from the timer is not</li>
+<li>Calculate period, frequency and pulse width from captured values, also across an overflow</li>
+<li>Say when one measures the time, and when one counts edges</li>
+<li>Read an encoder: how far, and in which direction?</li>
+<li>Recognise lost steps</li>
+</ul>
+</section>
+
+<h2 id="the-timer-looks-at-the-clock-itself">The timer looks at the clock itself</h2>
+<p>This function of a timer is called <strong>input capture</strong>. A pin is connected to the timer. When the chosen edge comes there, three things happen at once, without the core:</p>
+<ol>
+<li>The present count is copied into the <strong>capture register</strong>.</li>
+<li>A flag is set.</li>
+<li>If it is permitted, there is an interrupt.</li>
+</ol>
+<p>The handler may come a little late now. It does not read the clock, but the capture register, and there, the right number is waiting. It only has to be there before the <em>next</em> edge comes. Otherwise, the old number is overwritten. Many timers report this with a second flag, <em>overcapture</em>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The photo finish</span></p><p>At a race, one could have somebody stand at the finish with a stopwatch. They see the runner, think, press. Each time, this takes a little longer or shorter. So there is a camera at the finish that is triggered by the runner itself. The photo shows the clock at exactly this moment. The judge can look at it later, after a coffee. The time in it does not change any more.</p>
+<p><strong>Where this breaks down:</strong> the camera takes any number of photos. The timer has only one place for each input. The next photo overwrites the last one.</p>
+</section>
+<p>QEMU has no timer with this function for our board. So the timer is simulated here, and you write what comes after it: the calculation. This is where the mistakes happen anyway.</p>
+
+<figure class="code"><figcaption><span class="file">capture.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CAPTURE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CAPTURE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* What the handler has to remember. Begin with {0}. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> capture {
+</span><span class="ln" data-n="9">    uint16_t last;                      <span class="t-com">/* the count at the last rising edge */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> valid;                         <span class="t-com">/* false until the first edge */</span>
+</span><span class="ln" data-n="11">    uint16_t period;                    <span class="t-com">/* in beats. 0: not known yet */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Called at each rising edge, with the content of the capture register. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">void</span> <span class="t-fn">capture_edge</span>(<span class="t-key">struct</span> capture *c, uint16_t captured);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* In tenths of a hertz. 0 if nothing is known. */</span>
+</span><span class="ln" data-n="18">uint32_t <span class="t-fn">capture_frequency</span>(<span class="t-key">const</span> <span class="t-key">struct</span> capture *c, uint32_t beats_per_second);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">capture.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;capture.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">capture_edge</span>(<span class="t-key">struct</span> capture *c, uint16_t captured)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (c-&gt;valid) {
+</span><span class="ln" data-n="6">        c-&gt;period = (uint16_t)(captured - c-&gt;last);     <span class="t-com">/* right across the overflow */</span>
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    c-&gt;last = captured;
+</span><span class="ln" data-n="9">    c-&gt;valid = <span class="t-key">true</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">uint32_t <span class="t-fn">capture_frequency</span>(<span class="t-key">const</span> <span class="t-key">struct</span> capture *c, uint32_t beats_per_second)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (c-&gt;period == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> (uint32_t)(((uint64_t)beats_per_second * <span class="t-num">10</span> + c-&gt;period / <span class="t-num">2</span>) / c-&gt;period);
+</span><span class="ln" data-n="18">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">wheel.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;capture.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* The timer counts microseconds with 16 bits. The wheel: every 25,000. */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t edges[] = {<span class="t-num">10000</span>, <span class="t-num">35000</span>, <span class="t-num">60000</span>, <span class="t-num">85000</span>, <span class="t-num">110000</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> capture c = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> edges / <span class="t-key">sizeof</span> edges[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="11">        uint16_t captured = (uint16_t)edges[i];         <span class="t-com">/* so much is left of it */</span>
+</span><span class="ln" data-n="12">        uint32_t f = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-fn">capture_edge</span>(&amp;c, captured);
+</span><span class="ln" data-n="15">        f = <span class="t-fn">capture_frequency</span>(&amp;c, <span class="t-num">1000000</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;captured %5u, period %5u, %u.%u Hz\n&quot;</span>, (<span class="t-key">unsigned</span>)captured,
+</span><span class="ln" data-n="17">               (<span class="t-key">unsigned</span>)c.period, (<span class="t-key">unsigned</span>)(f / <span class="t-num">10</span>), (<span class="t-key">unsigned</span>)(f % <span class="t-num">10</span>));
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic wheel.c capture.c -o wheel</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic wheel.c capture.c -o wheel">Copy</button></div><div class="cmd"><code>./wheel</code><button type="button" class="copy" data-copy="./wheel">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>captured 10000, period     0, 0.0 Hz
+captured 35000, period 25000, 40.0 Hz
+captured 60000, period 25000, 40.0 Hz
+captured 19464, period 25000, 40.0 Hz
+captured 44464, period 25000, 40.0 Hz</samp></pre></figure></div></div></div>
+<p>Look at the fourth line. The count has run over, and 19464 is <em>smaller</em> than 60000. But the difference is still right, because <code class="whole">uint16_t</code> calculates in a circle, just like the timer. The cast to <code class="whole">(uint16_t)</code> is necessary for this. Without it, C would calculate with <code class="whole">int</code>, and get -40536.</p>
+<p>This only works if there is <em>at most one</em> overflow between two edges, or more exactly: if the period is shorter than one complete round. Here, this is 65,536 microseconds, so about 15 Hz. For a slower wheel, choose a larger prescaler, or count the overflows as well (see Deeper).</p>
+
+<h3 id="how-long-is-it-high">How long is it high?</h3>
+<p>If one captures both edges, one can calculate more: the <strong>pulse width</strong> from the rising to the falling edge, and from it the <strong>duty cycle</strong>, the share of the time in which the signal is high. Many sensors tell their measurement in exactly this way. And radio receivers for model cars deliver a pulse of 1 to 2 milliseconds for each channel, 50 times per second: 1.5 is the middle.</p>
+
+<h2 id="measure-the-time-or-count-the-edges">Measure the time or count the edges?</h2>
+<p>There are two ways to a frequency:</p>
+<ul>
+<li><strong>Measure the period:</strong> the time between two edges. Good for slow signals.</li>
+<li><strong>Count the edges</strong> in a fixed time, for example one second. Good for fast signals. (For this, one can use the signal itself as the clock of a timer. So the timer counts it without any interrupt.)</li>
+</ul>
+<p>How exact is each of them? Both have an uncertainty of one step. With a timer that counts microseconds, and a gate of one second:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">which.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">double</span> signals[] = {<span class="t-num">2</span>, <span class="t-num">50</span>, <span class="t-num">1000</span>, <span class="t-num">20000</span>, <span class="t-num">400000</span>};
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;signal in Hz   error by period   error by counting\n&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="9">        <span class="t-key">double</span> period = <span class="t-num">1e6</span> / signals[i];               <span class="t-com">/* in microseconds */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%12.0f %15.4f %% %17.4f %%\n&quot;</span>, signals[i], <span class="t-num">100</span> / period, <span class="t-num">100</span> / signals[i]);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic which.c -o which</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic which.c -o which">Copy</button></div><div class="cmd"><code>./which</code><button type="button" class="copy" data-copy="./which">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>signal in Hz   error by period   error by counting
+           2          0.0002 %           50.0000 %
+          50          0.0050 %            2.0000 %
+        1000          0.1000 %            0.1000 %
+       20000          2.0000 %            0.0050 %
+      400000         40.0000 %            0.0003 %</samp></pre></figure></div></div></div>
+<p>At 2 Hz, counting is useless: in one second, there are two edges, or perhaps three. At 400 kHz, the period is 2.5 steps long, and is measured as 2 or 3. The two ways meet at 1000 Hz. (With other clocks and gates, it is a different place.)</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A flow meter delivers about 5 pulses per second. You want to know the flow exactly, and once per second. What do you do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>count the pulses in one second</span><span class="fb" hidden>5 or 6: this is an error of 20 percent.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>measure the time between two pulses</span><span class="fb" hidden>Yes. 200,000 microseconds, with an error of one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>make the timer faster</span><span class="fb" hidden>With counting, the clock of the timer does not matter.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Slow signals: measure the time. Fast ones: count.</p></details></fieldset>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The motor that never stops</span></p><p><strong>What you see:</strong> the display shows 1200 revolutions per minute, although the motor has long been standing still.</p>
+<p><strong>Why:</strong> when nothing turns, no edge comes. So no new period is calculated, and the last value remains for ever. Nobody has made a mistake in calculating.</p>
+<p><strong>How to avoid it:</strong> note <em>when</em> the last edge came. If it is longer ago than, say, half a second, the speed is 0. Every measurement that depends on events from outside needs such a time limit.</p>
+</section>
+
+<h2 id="encoders-how-far-and-in-which-direction">Encoders: how far, and in which direction?</h2>
+<p>With one signal, one learns how fast something turns, but not in which direction. An <strong>encoder</strong> has two sensors, A and B, which are a little apart. They see the same pattern, but shifted by a quarter:</p>
+
+<figure class="diagram timeline" role="img" aria-label="Two signals A and B, both high half of the time. B follows A by a quarter of a period."><div aria-hidden="true"><div class="lane"><b>A high</b><div class="track"><span class="bar" style="left:0.00%;width:18.18%">high</span><span class="bar" style="left:36.36%;width:18.18%">high</span><span class="bar" style="left:72.73%;width:18.18%">high</span></div></div><div class="lane"><b>B high</b><div class="track"><span class="bar" style="left:9.09%;width:18.18%">high</span><span class="bar" style="left:45.45%;width:18.18%">high</span><span class="bar" style="left:81.82%;width:18.18%">high</span></div></div><div class="lane ticks"><b>Time (steps)</b><div class="track"><span style="left:0.00%">0</span><span style="left:9.09%">1</span><span style="left:18.18%">2</span><span style="left:27.27%">3</span><span style="left:36.36%">4</span><span style="left:45.45%">5</span><span style="left:54.55%">6</span><span style="left:63.64%">7</span><span style="left:72.73%">8</span><span style="left:81.82%">9</span><span style="left:90.91%">10</span><span style="left:100.00%">11</span></div></div></div></figure>
+<p>If the wheel turns to the right, the pair AB goes through the values <code class="whole">00, 10, 11, 01</code>, and begins again. If it turns to the left, it goes through the same values the other way round. In each step, exactly <em>one</em> of the two bits changes. This is called <strong>quadrature</strong> encoding, because there are four steps for each period.</p>
+<p>So one needs to know only two things: the old pair, and the new one. With two bits each, there are 16 combinations, and they fit into a small table:</p>
+<table>
+<thead>
+<tr>
+  <th>From \ to</th>
+  <th><code class="whole">00</code></th>
+  <th><code class="whole">01</code></th>
+  <th><code class="whole">10</code></th>
+  <th><code class="whole">11</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">00</code></td>
+  <td>0</td>
+  <td>-1</td>
+  <td>+1</td>
+  <td>?</td>
+</tr>
+<tr>
+  <td><code class="whole">01</code></td>
+  <td>+1</td>
+  <td>0</td>
+  <td>?</td>
+  <td>-1</td>
+</tr>
+<tr>
+  <td><code class="whole">10</code></td>
+  <td>-1</td>
+  <td>?</td>
+  <td>0</td>
+  <td>+1</td>
+</tr>
+<tr>
+  <td><code class="whole">11</code></td>
+  <td>?</td>
+  <td>+1</td>
+  <td>-1</td>
+  <td>0</td>
+</tr>
+</tbody>
+</table>
+<p>A <code class="whole">?</code> means: both bits have changed at the same time. This is impossible with a turning wheel. So a step must have been lost in between, and nobody knows in which direction.</p>
+
+<figure class="code"><figcaption><span class="file">encoder.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> ENCODER_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> ENCODER_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Begin with {0}, and call encoder_update once with the present levels. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> encoder {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> position;                       <span class="t-com">/* in quarter steps */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> errors;                         <span class="t-com">/* both bits changed at once */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> state;                 <span class="t-com">/* A and B, as a number from 0 to 3 */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> known;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">void</span> <span class="t-fn">encoder_update</span>(<span class="t-key">struct</span> encoder *e, <span class="t-key">bool</span> a, <span class="t-key">bool</span> b);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">encoder.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;encoder.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { LOST = <span class="t-num">2</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">encoder_update</span>(<span class="t-key">struct</span> encoder *e, <span class="t-key">bool</span> a, <span class="t-key">bool</span> b)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">signed</span> <span class="t-key">char</span> table[<span class="t-num">4</span>][<span class="t-num">4</span>] = {
+</span><span class="ln" data-n="8">        {<span class="t-num">0</span>, -<span class="t-num">1</span>, <span class="t-num">1</span>, LOST},
+</span><span class="ln" data-n="9">        {<span class="t-num">1</span>, <span class="t-num">0</span>, LOST, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="10">        {-<span class="t-num">1</span>, LOST, <span class="t-num">0</span>, <span class="t-num">1</span>},
+</span><span class="ln" data-n="11">        {LOST, <span class="t-num">1</span>, -<span class="t-num">1</span>, <span class="t-num">0</span>}
+</span><span class="ln" data-n="12">    };
+</span><span class="ln" data-n="13">    <span class="t-key">unsigned</span> <span class="t-key">int</span> state = (<span class="t-key">unsigned</span> <span class="t-key">int</span>)a &lt;&lt; <span class="t-num">1</span> | (<span class="t-key">unsigned</span> <span class="t-key">int</span>)b;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (e-&gt;known) {
+</span><span class="ln" data-n="16">        <span class="t-key">int</span> step = table[e-&gt;state][state];
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (step == LOST) {
+</span><span class="ln" data-n="19">            e-&gt;errors++;
+</span><span class="ln" data-n="20">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="21">            e-&gt;position += step;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    e-&gt;state = state;
+</span><span class="ln" data-n="25">    e-&gt;known = <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">turn.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;encoder.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* right, right, right, right, left, left, then one is missed */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> pairs[] = {<span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;00&quot;</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> encoder e = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-fn">encoder_update</span>(&amp;e, pairs[i][<span class="t-num">0</span>] == <span class="t-str">&#x27;1&#x27;</span>, pairs[i][<span class="t-num">1</span>] == <span class="t-str">&#x27;1&#x27;</span>);
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: position %d, errors %d\n&quot;</span>, pairs[i], e.position, e.errors);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic turn.c encoder.c -o turn</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic turn.c encoder.c -o turn">Copy</button></div><div class="cmd"><code>./turn</code><button type="button" class="copy" data-copy="./turn">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>00: position 0, errors 0
+10: position 1, errors 0
+11: position 2, errors 0
+01: position 3, errors 0
+00: position 4, errors 0
+01: position 3, errors 0
+11: position 2, errors 0
+00: position 2, errors 1</samp></pre></figure></div></div></div>
+<p>The nicest property of this method is that it does not need to be debounced. If contact A bounces, the pair goes back and forth between two neighbours: +1, -1, +1. In the end, the position is right. The knobs for volume on many devices are encoders, and they are read in this way.</p>
+
+<h3 id="the-timer-can-do-this-too">The timer can do this, too</h3>
+<p>A motor with 1000 steps per revolution and 3000 revolutions per minute delivers 200,000 edges per second. No handler can keep up with this. So many timers have an <strong>encoder mode</strong>: A and B go directly into the timer, and it counts up or down by itself, with exactly the table from above built in hardware. The program only reads the counter now and then.</p>
+<p>The counter has 16 bits, and runs over. But if you read it often enough, you know how to deal with this: the difference as a signed number.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">int16_t moved = (int16_t)(uint16_t)(now - last);    <span class="t-com">/* forward or backward */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">position += moved;                                  <span class="t-com">/* a large int32_t */</span>
+</span></code></pre></figure>
+<p>This is right as long as the wheel has moved by less than 32,768 steps between two readings. (The conversion of large values into <code class="whole">int16_t</code> is implementation-defined. GCC wraps around, as wished here.)</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A wheel for each direction</span></p><p>The first computer mouse, from Douglas Engelbart's laboratory in the 1960s, was a wooden box with two wheels: one for left and right, one for forward and backward. In the ball mice that later stood on every desk, a rubber ball turned two small rollers. On each of them, there was a disc with slots, and two light barriers slightly apart. This is exactly an encoder with A and B, one for each direction. Whoever used such a mouse also remembers cleaning the rollers.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Which way is right?</span></p><p>If the position counts backwards, simply exchange A and B, in the wiring or in the program. This happens on every second device. So make the direction a setting from the beginning, and do not search for a mistake in your table.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Lost steps</span></p><p>If <code class="whole">errors</code> is not 0, you ask too rarely, or there is interference on the wires. The position is then wrong, and <em>remains</em> wrong, because an encoder only tells changes. That is why machines drive to a fixed point at the start (<em>homing</em>): a switch at the end of the way says &quot;here is zero&quot;. Many encoders also have a third wire, <em>index</em>, which gives one pulse per revolution. With it, one notices errors, and can correct them.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does the chip really copy the count in the same clock beat?</strong> Nearly. The signal first goes through a small circuit that adapts it to the clock of the chip, and this takes two or three beats. But it is the same delay each time. So it disappears in the difference.</p>
+<p><strong>Why not simply one sensor and a second one for the direction?</strong> This is exactly what B is. When A rises, B says the direction. But then, one would use only one edge in four, and bouncing would be counted wrongly.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="more-than-one-round">More than one round</h2><span class="tag">Deeper</span></summary><p>For periods longer than a round of the timer, one also counts the overflows. The full time is <code>overflows * 65536 + captured</code>. This looks simple, but it has a famous trap. If the edge comes almost at the same time as the overflow, the handler sees <em>both</em> flags. Did the edge come before or after it?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">extend.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* The handler sees a captured value. overflow_waiting: the overflow flag is</span>
+</span><span class="ln" data-n="6"><span class="t-com">   also set, and has not been counted yet. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t <span class="t-fn">full_time</span>(uint32_t overflows, uint16_t captured, <span class="t-key">bool</span> overflow_waiting)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (overflow_waiting &amp;&amp; captured &lt; <span class="t-num">0x8000</span>) {
+</span><span class="ln" data-n="10">        overflows++;                    <span class="t-com">/* small number: the edge came after it */</span>
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> overflows &lt;&lt; <span class="t-num">16</span> | captured;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">full_time</span>(<span class="t-num">1</span>, <span class="t-num">65530</span>, <span class="t-key">true</span>));    <span class="t-com">/* before the overflow */</span>
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">full_time</span>(<span class="t-num">1</span>, <span class="t-num">5</span>, <span class="t-key">true</span>));        <span class="t-com">/* after it */</span>
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">full_time</span>(<span class="t-num">2</span>, <span class="t-num">5</span>, <span class="t-key">false</span>));       <span class="t-com">/* already counted */</span>
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic extend.c -o extend</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic extend.c -o extend">Copy</button></div><div class="cmd"><code>./extend</code><button type="button" class="copy" data-copy="./extend">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>131066
+131077
+131077</samp></pre></figure></div></div></div>
+<p>The captured number itself gives the answer. A large one such as 65,530 belongs to the end of the old round. A small one such as 5 belongs to the beginning of the new one. Without this <code class="whole">if</code>, a measurement is wrong by 65,536 once in a thousand times, and this is a mistake that one can search for weeks.</p>
+<p>Other extras of many timers: a <strong>filter</strong> accepts an edge only if the level remains the same for some beats. And in <strong>PWM input mode</strong>, one pin is connected to two capture registers, one for each edge. Then period and pulse width are there without any calculation.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/17-04/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Around the corner</span></h3><p>What does this program print? Calculate the third line on paper.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> uint8_t captured[] = {<span class="t-num">10</span>, <span class="t-num">110</span>, <span class="t-num">210</span>, <span class="t-num">54</span>, <span class="t-num">154</span>};     <span class="t-com">/* a timer with 8 bits */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="9">        uint8_t period = (uint8_t)(captured[i] - captured[i - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)period);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What would happen if the real period were 300?</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">54 - 210</code> is -156. How many times 256 do you have to add to get a number from 0 to 255?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>100
+100
+100
+100</samp></pre></figure>
+<p>-156 + 256 = 100. With a period of 300, the program would see 44, because one complete round is missing. No calculation can bring it back. So the timer must be slower, or have more bits.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The duty cycle</span></h3><p>Complete <code class="whole">duty</code>: the share of the high time, in percent, rounded to the nearest whole number. It gets three captured values: rising edge, falling edge, next rising edge. The timer has 16 bits, and may run over in between. If the period is 0, it returns -1.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">duty</span>(uint16_t rise, uint16_t fall, uint16_t next_rise)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)rise;
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)fall;
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)next_rise;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">1000</span>, <span class="t-num">1250</span>, <span class="t-num">2000</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">65000</span>, <span class="t-num">464</span>, <span class="t-num">1000</span>));
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">65000</span>, <span class="t-num">65010</span>, <span class="t-num">60000</span>));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">5</span>, <span class="t-num">5</span>, <span class="t-num">5</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">3</span>));
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>High time and period are two differences. Calculate both as <code class="whole">uint16_t</code>, and then the percentage as <code class="whole">uint32_t</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">duty</span>(uint16_t rise, uint16_t fall, uint16_t next_rise)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint16_t high = (uint16_t)(fall - rise);
+</span><span class="ln" data-n="7">    uint16_t period = (uint16_t)(next_rise - rise);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (period == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> (<span class="t-key">int</span>)((high * <span class="t-num">100u</span> + period / <span class="t-num">2u</span>) / period);
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">1000</span>, <span class="t-num">1250</span>, <span class="t-num">2000</span>));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">65000</span>, <span class="t-num">464</span>, <span class="t-num">1000</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">65000</span>, <span class="t-num">65010</span>, <span class="t-num">60000</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">5</span>, <span class="t-num">5</span>, <span class="t-num">5</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">duty</span>(<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">3</span>));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>25
+65
+0
+-1
+33</samp></pre></figure></div></div></div>
+<p>In the second line, the high time is 464 + 536 = 1000, and the period 1536. The third one is nearly a whole round long (60,536), and only 10 beats of it are high, so 0 percent.</p>
+</details><p>Save your program as <code>my-work/17-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The knob that jumps</span></h3><p>This program is to read an encoder. It turns 8 quarter steps to the right and 4 to the left, so it should print 4. Contact A bounces once, but this must not matter. Find out what is wrong with the method, and repair <code class="whole">update</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> position;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* At each rising edge of A, B says the direction. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">update</span>(<span class="t-key">const</span> <span class="t-key">char</span> *old, <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">new</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (old[<span class="t-num">0</span>] == <span class="t-str">&#x27;0&#x27;</span> &amp;&amp; <span class="t-key">new</span>[<span class="t-num">0</span>] == <span class="t-str">&#x27;1&#x27;</span>) {
+</span><span class="ln" data-n="10">        position += <span class="t-key">new</span>[<span class="t-num">1</span>] == <span class="t-str">&#x27;0&#x27;</span> ? <span class="t-num">4</span> : -<span class="t-num">4</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> pairs[] = {
+</span><span class="ln" data-n="17">        <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;00&quot;</span>,
+</span><span class="ln" data-n="18">        <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;00&quot;</span>
+</span><span class="ln" data-n="19">    };
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (size_t i = <span class="t-num">1</span>; i &lt; <span class="t-key">sizeof</span> pairs / <span class="t-key">sizeof</span> pairs[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="22">        <span class="t-fn">update</span>(pairs[i - <span class="t-num">1</span>], pairs[i]);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, position);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How many rising edges of A are there when it bounces? And who subtracts again what was too much?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> position;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Every single step counts, forward and backward. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">update</span>(<span class="t-key">const</span> <span class="t-key">char</span> *old, <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">new</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> order[<span class="t-num">4</span>] = {<span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>};
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> from = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> to = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="14">        from = <span class="t-fn">strcmp</span>(old, order[i]) == <span class="t-num">0</span> ? i : from;
+</span><span class="ln" data-n="15">        to = <span class="t-fn">strcmp</span>(<span class="t-key">new</span>, order[i]) == <span class="t-num">0</span> ? i : to;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (to == (from + <span class="t-num">1</span>) % <span class="t-num">4</span>) {
+</span><span class="ln" data-n="18">        position++;
+</span><span class="ln" data-n="19">    } <span class="t-key">else</span> <span class="t-key">if</span> (from == (to + <span class="t-num">1</span>) % <span class="t-num">4</span>) {
+</span><span class="ln" data-n="20">        position--;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> pairs[] = {
+</span><span class="ln" data-n="27">        <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;00&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;00&quot;</span>,
+</span><span class="ln" data-n="28">        <span class="t-str">&quot;01&quot;</span>, <span class="t-str">&quot;11&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;00&quot;</span>
+</span><span class="ln" data-n="29">    };
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (size_t i = <span class="t-num">1</span>; i &lt; <span class="t-key">sizeof</span> pairs / <span class="t-key">sizeof</span> pairs[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">update</span>(pairs[i - <span class="t-num">1</span>], pairs[i]);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, position);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4</samp></pre></figure></div></div></div>
+<p>The old version looked only at rising edges of A. When A bounced, it counted 4 twice, and the step back in between was not an edge that it looked at. The solution also shows another way without a table: write down the order once, and compare the places in it.</p>
+</details><p>Save your program as <code>my-work/17-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The speedometer</span></h3><p>A bicycle has a magnet on its wheel, and the circumference of the wheel is 2.10 metres. Write <code class="whole">ex4.c</code>. Standard input contains one line per second or more often:</p>
+<ul>
+<li><code class="whole">edge N</code>: a pulse. N is the content of the capture register, 16 bits. The timer counts 10,000 beats per second.</li>
+<li><code class="whole">show N</code>: somebody looks at the display. N is the present count of the same timer.</li>
+</ul>
+<p>At <code class="whole">show</code>, print the speed: <code class="whole">21.6 km/h</code>, with one decimal place. If there were fewer than two pulses so far, <code class="whole">0.0 km/h</code>. If the last pulse came more than 3 seconds ago (30,000 beats), <code class="whole">0.0 km/h</code> as well, and the next pulse is a first one again. A <code class="whole">show</code> comes at least every 5 seconds, so the difference is always unambiguous.</p>
+<p>A wrong line, or N above 65,535: <code class="whole">line N: wrong</code> on stderr and exit status 2. A period of 0 is ignored: the pulse is treated as if it had not come.</p>
+
+<details class="hint"><summary>Hint</summary><p>Metres per second is <code class="whole">2.10 * 10000 / period</code>. One m/s is 3.6 km/h.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>At <code class="whole">edge</code>, check as well whether the last pulse is more than 30,000 beats ago. Then it does not give a valid period.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { BEATS = <span class="t-num">10000</span>, LIMIT = <span class="t-num">30000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> wheel {
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> any;                                   <span class="t-com">/* there is a last pulse */</span>
+</span><span class="ln" data-n="10">    uint16_t last;
+</span><span class="ln" data-n="11">    uint16_t period;                            <span class="t-com">/* 0: not known */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Forgets everything if the last pulse is too long ago. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">check_age</span>(<span class="t-key">struct</span> wheel *w, uint16_t now)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (w-&gt;any &amp;&amp; (uint16_t)(now - w-&gt;last) &gt; LIMIT) {
+</span><span class="ln" data-n="18">        w-&gt;any = <span class="t-key">false</span>;
+</span><span class="ln" data-n="19">        w-&gt;period = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> wheel w = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="30">        <span class="t-key">char</span> word[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="32">        <span class="t-key">unsigned</span> <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        number++;
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%7s %u %1s&quot;</span>, word, &amp;n, rest) != <span class="t-num">2</span> || n &gt; UINT16_MAX
+</span><span class="ln" data-n="36">            || (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;edge&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;show&quot;</span>) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="37">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="38">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        uint16_t now = (uint16_t)n;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-fn">check_age</span>(&amp;w, now);
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (word[<span class="t-num">0</span>] == <span class="t-str">&#x27;s&#x27;</span>) {
+</span><span class="ln" data-n="45">            <span class="t-key">double</span> speed = w.period == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">2.10</span> * BEATS / w.period * <span class="t-num">3.6</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f km/h\n&quot;</span>, speed);
+</span><span class="ln" data-n="48">        } <span class="t-key">else</span> <span class="t-key">if</span> (!w.any || now != w.last) {
+</span><span class="ln" data-n="49">            w.period = w.any ? (uint16_t)(now - w.last) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">            w.last = now;
+</span><span class="ln" data-n="51">            w.any = <span class="t-key">true</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0.0 km/h
+0.0 km/h
+21.6 km/h
+21.6 km/h
+21.6 km/h
+0.0 km/h
+0.0 km/h
+21.0 km/h</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>edge 70000
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Between the two pulses with 63500 and 1464, the counter has run over, and the period is still 3500. After exactly 30,000 beats, the old speed is still shown, and one beat later, it is 0.</p>
+</details><p>Save your program as <code>my-work/17-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A knob with a feeling for speed</span></h3><p>Whoever turns a knob slowly wants to set something exactly. Whoever turns it quickly wants to go far. Write <code class="whole">ex5.c</code>, a volume control with an encoder. It reads lines <code class="whole">TIME AB</code> from standard input, for example <code class="whole">1200 10</code>: the time in milliseconds (rising, from 0 to 1,000,000,000), and the new levels. The first line is the starting position.</p>
+<p>The knob has a <em>detent</em>: it clicks into place every 4 quarter steps, always at <code class="whole">00</code>. Only a whole click counts. (So go back to <code class="whole">00</code> from the other side after 4 steps in the same direction, all in all. Turning a little and going back is no click.)</p>
+<p>A click changes the volume by 1. If it comes at most 50 milliseconds after the last click <em>in the same direction</em>, by 5. The volume is from 0 to 100, and begins at 50. It is limited at both ends.</p>
+<p>After each click, print <code class="whole">1250 ms: 51</code>. If a step is lost (both bits at once), print <code class="whole">1300 ms: lost</code>, and the present movement begins anew at the next <code class="whole">00</code>. At the end: <code class="whole">volume N, lost M</code>. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Count the quarter steps since the last <code class="whole">00</code>. When you arrive at <code class="whole">00</code>, 4 is a click to the right, -4 one to the left, and everything else nothing. Then set it to 0.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After a lost step, ignore everything until the next <code class="whole">00</code>, and there, begin with 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LOST = <span class="t-num">2</span>, QUICK = <span class="t-num">50</span>, FAR = <span class="t-num">5</span>, MOST = <span class="t-num">100</span>, LARGEST = <span class="t-num">1000000000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> knob {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> state;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> steps;                                  <span class="t-com">/* since the last 00 */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> confused;                              <span class="t-com">/* wait for the next 00 */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> last_direction;                         <span class="t-com">/* 0: no click so far */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> last_time;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> volume;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> lost;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">step_between</span>(<span class="t-key">int</span> from, <span class="t-key">int</span> to)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">signed</span> <span class="t-key">char</span> table[<span class="t-num">4</span>][<span class="t-num">4</span>] = {
+</span><span class="ln" data-n="19">        {<span class="t-num">0</span>, -<span class="t-num">1</span>, <span class="t-num">1</span>, LOST}, {<span class="t-num">1</span>, <span class="t-num">0</span>, LOST, -<span class="t-num">1</span>}, {-<span class="t-num">1</span>, LOST, <span class="t-num">0</span>, <span class="t-num">1</span>}, {LOST, <span class="t-num">1</span>, -<span class="t-num">1</span>, <span class="t-num">0</span>}
+</span><span class="ln" data-n="20">    };
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> table[from][to];
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">click</span>(<span class="t-key">struct</span> knob *k, <span class="t-key">long</span> now, <span class="t-key">int</span> direction)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">bool</span> quick = direction == k-&gt;last_direction &amp;&amp; now - k-&gt;last_time &lt;= QUICK;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    k-&gt;volume += direction * (quick ? FAR : <span class="t-num">1</span>);
+</span><span class="ln" data-n="30">    k-&gt;volume = k-&gt;volume &lt; <span class="t-num">0</span> ? <span class="t-num">0</span> : k-&gt;volume &gt; MOST ? MOST : k-&gt;volume;
+</span><span class="ln" data-n="31">    k-&gt;last_direction = direction;
+</span><span class="ln" data-n="32">    k-&gt;last_time = now;
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld ms: %d\n&quot;</span>, now, k-&gt;volume);
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">turn</span>(<span class="t-key">struct</span> knob *k, <span class="t-key">long</span> now, <span class="t-key">int</span> state)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> step = <span class="t-fn">step_between</span>(k-&gt;state, state);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    k-&gt;state = state;
+</span><span class="ln" data-n="41">    <span class="t-key">if</span> (step == LOST) {
+</span><span class="ln" data-n="42">        k-&gt;lost++;
+</span><span class="ln" data-n="43">        k-&gt;confused = <span class="t-key">true</span>;
+</span><span class="ln" data-n="44">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld ms: lost\n&quot;</span>, now);
+</span><span class="ln" data-n="45">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="46">        k-&gt;steps += step;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (state == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (!k-&gt;confused &amp;&amp; (k-&gt;steps == <span class="t-num">4</span> || k-&gt;steps == -<span class="t-num">4</span>)) {
+</span><span class="ln" data-n="50">            <span class="t-fn">click</span>(k, now, k-&gt;steps / <span class="t-num">4</span>);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        k-&gt;steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">        k-&gt;confused = <span class="t-key">false</span>;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">struct</span> knob k = {.volume = <span class="t-num">50</span>};
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="61">    <span class="t-key">long</span> before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="65">        <span class="t-key">long</span> now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">        <span class="t-key">char</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67">        <span class="t-key">char</span> b = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">        number++;
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %c%c %1s&quot;</span>, &amp;now, &amp;a, &amp;b, rest) != <span class="t-num">3</span> || now &lt; before
+</span><span class="ln" data-n="72">            || now &gt; LARGEST || (a != <span class="t-str">&#x27;0&#x27;</span> &amp;&amp; a != <span class="t-str">&#x27;1&#x27;</span>) || (b != <span class="t-str">&#x27;0&#x27;</span> &amp;&amp; b != <span class="t-str">&#x27;1&#x27;</span>)) {
+</span><span class="ln" data-n="73">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="74">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">        <span class="t-key">int</span> state = (a - <span class="t-str">&#x27;0&#x27;</span>) * <span class="t-num">2</span> + (b - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (number == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="80">            k.state = state;
+</span><span class="ln" data-n="81">            k.confused = state != <span class="t-num">0</span>;
+</span><span class="ln" data-n="82">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="83">            <span class="t-fn">turn</span>(&amp;k, now, state);
+</span><span class="ln" data-n="84">        }
+</span><span class="ln" data-n="85">        before = now;
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-fn">printf</span>(<span class="t-str">&quot;volume %d, lost %d\n&quot;</span>, k.volume, k.lost);
+</span><span class="ln" data-n="88">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>40 ms: 51
+80 ms: 56
+430 ms: 55
+510 ms: lost
+630 ms: 56
+volume 56, lost 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>0 00
+5 2
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>The second click comes 40 milliseconds after the first one, so it counts 5. The little wobble at 300 changes nothing. This is what a good knob feels like, and it is only a few lines of C.</p>
+</details><p>Save your program as <code>my-work/17-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does input capture do better than reading the clock in the handler?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It needs no timer</span><span class="fb" hidden>It is a function of the timer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It makes the handler faster</span><span class="fb" hidden>The handler takes as long as before.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The time is right, no matter how late the handler comes</span><span class="fb" hidden>Yes. The timer has written it down at the edge.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The number waits in the capture register. It only must be fetched before the next edge.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A <code class="whole">uint16_t</code> timer captures 65,000 and then 500. What is the period?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>-64,500</span><span class="fb" hidden>This is what one gets when calculating with <code class="whole">int</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>1036</span><span class="fb" hidden>Yes. 536 up to the overflow, and 500 after it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>64,500</span><span class="fb" hidden>This would be the other way round.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Cast the difference to <code class="whole">uint16_t</code>. The circle of the type is the circle of the timer.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The pair AB changes from <code class="whole">10</code> to <code class="whole">01</code>. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>one step to the right</span><span class="fb" hidden>From <code class="whole">10</code>, this would be <code class="whole">11</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>two steps to the right</span><span class="fb" hidden>Or to the left. Nobody can know this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>A step was lost</span><span class="fb" hidden>Yes. Both bits at the same time do not occur when a wheel turns.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Count such cases. They say that you ask too rarely.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does an encoder need no debouncing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Bouncing gives +1 and -1 in turn, and this cancels out</span><span class="fb" hidden>Yes. It moves between two neighbours.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Its contacts do not bounce</span><span class="fb" hidden>Mechanical ones bounce like buttons.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The timer is too slow to see it</span><span class="fb" hidden>A handler would see it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>This is only so if one counts every step, and not only one edge.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The wheel stands still. What does the program show if it only calculates at edges?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>0</span><span class="fb" hidden>For this, somebody would have to notice that nothing comes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>an overflow</span><span class="fb" hidden>Nothing is calculated any more.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>the last speed, for ever</span><span class="fb" hidden>Yes. No edge, no new value.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;No event&quot; is also a piece of information. It needs a time limit.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Input capture: at the edge, the timer copies its count by itself. The handler may come later.</li>
+<li>Period = difference as an unsigned number with the width of the timer. This is right across one overflow.</li>
+<li>Slow signals: measure the period. Fast ones: count edges in a fixed time.</li>
+<li>An encoder has two shifted signals. Old pair and new pair give +1, -1, or &quot;lost&quot;.</li>
+<li>Without edges, there are no new values. So always check how old the last one is.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You want</th>
+  <th>Way</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>exact time of an edge</td>
+  <td>input capture</td>
+</tr>
+<tr>
+  <td>speed of a slow wheel</td>
+  <td>time between two edges</td>
+</tr>
+<tr>
+  <td>frequency of a fast signal</td>
+  <td>count edges, with the signal as the clock</td>
+</tr>
+<tr>
+  <td>position and direction</td>
+  <td>encoder, for fast ones in hardware</td>
+</tr>
+<tr>
+  <td>an absolute position</td>
+  <td>homing or index</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A timer can note when something happens outside. It can also do the opposite: change a pin at an exact moment, again and again, without the program. With this, a pin that knows only &quot;on&quot; and &quot;off&quot; suddenly becomes &quot;a little on&quot;. The <span class="soon" title="This chapter is not written yet">next chapter</span> dims a lamp.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-04-input-capture-and-encoders"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-03-timers.html"><small>Previous</small>Timers</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
