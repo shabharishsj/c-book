@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decoding a HardFault - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-13" data-slug="18-13-decoding-a-hardfault">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Decoding a HardFault</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-13</p>
+<h1>Decoding a HardFault</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>A customer sends you a photo. On the small display of a lamp control, there are these lines, and the lamp is off:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">CRASH number 1
+</span><span class="ln" data-n="2">  reason  0x00008200
+</span><span class="ln" data-n="3">  address 0x706d616c
+</span><span class="ln" data-n="4">  pc      0x00000218
+</span><span class="ln" data-n="5">  lr      0x00000235
+</span></code></pre></figure>
+<p>You do not have the device, and you do not know what the customer did. All you have is the source code, the ELF file of this version, and five numbers. In 15 minutes, you will know the file, the line, who had called the function, and even <em>what the customer had typed in</em>.</p>
+<p>The hint is in the second number. You could already find it out now: look at its four bytes, and think of an <a href="02-06-characters.html">ASCII table</a>.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the core saves when it crashes, and where it lies</li>
+<li>Write a fault handler that notes everything and restarts</li>
+<li>Get from an address to the line in the source code</li>
+<li>Read the register with the reasons</li>
+<li>Recognise typical patterns, such as a pointer that contains text</li>
+</ul>
+</section>
+
+<h2 id="what-happens-in-a-crash">What happens in a crash</h2>
+<p>If the core cannot carry out an instruction, it triggers an interrupt of a special kind, a <strong>fault</strong>. There are four of them:</p>
+<table>
+<thead>
+<tr>
+  <th>Fault</th>
+  <th>Place in the vector table</th>
+  <th>Typical reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>HardFault</strong></td>
+  <td>3</td>
+  <td>everything that the other three do not take</td>
+</tr>
+<tr>
+  <td>MemManage</td>
+  <td>4</td>
+  <td>memory protection (MPU) violated</td>
+</tr>
+<tr>
+  <td>BusFault</td>
+  <td>5</td>
+  <td>no memory or no device at this address</td>
+</tr>
+<tr>
+  <td>UsageFault</td>
+  <td>6</td>
+  <td>invalid instruction, division by 0, wrong alignment</td>
+</tr>
+</tbody>
+</table>
+<p>After a reset, the last three are switched off. Then <em>each</em> fault becomes a HardFault. That is why nearly everybody meets this name first. It does not mean that something especially bad has happened. It only means: &quot;nobody else is responsible&quot;.</p>
+<p>Since a fault is an interrupt, the core does the same as always: it puts eight registers on the stack. You know this <a href="18-08-privilege-and-two-stacks.html">frame</a>:</p>
+<table>
+<thead>
+<tr>
+  <th>Place</th>
+  <th>Register</th>
+  <th>What it tells you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">frame[0]</code> to <code class="whole">[3]</code></td>
+  <td><code class="whole">r0</code> to <code class="whole">r3</code></td>
+  <td>often the parameters of the function</td>
+</tr>
+<tr>
+  <td><code class="whole">frame[4]</code></td>
+  <td><code class="whole">r12</code></td>
+  <td>rarely useful</td>
+</tr>
+<tr>
+  <td><code class="whole">frame[5]</code></td>
+  <td><code class="whole">lr</code></td>
+  <td>where the function would have returned to: the <strong>caller</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">frame[6]</code></td>
+  <td><code class="whole">pc</code></td>
+  <td><strong>the instruction that has failed</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">frame[7]</code></td>
+  <td>status</td>
+  <td>in the lower 9 bits, the number of the handler that was running (0: <code class="whole">main</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>In addition, there are registers in the core that say what went wrong:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Address</th>
+  <th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CFSR</code></td>
+  <td><code class="whole">0xE000ED28</code></td>
+  <td>the reason, one bit for each</td>
+</tr>
+<tr>
+  <td><code class="whole">HFSR</code></td>
+  <td><code class="whole">0xE000ED2C</code></td>
+  <td>bit 30: it was one of the three others</td>
+</tr>
+<tr>
+  <td><code class="whole">BFAR</code></td>
+  <td><code class="whole">0xE000ED38</code></td>
+  <td>the address of a bus fault (if bit 15 in <code class="whole">CFSR</code> is set)</td>
+</tr>
+<tr>
+  <td><code class="whole">MMFAR</code></td>
+  <td><code class="whole">0xE000ED34</code></td>
+  <td>the address of a protection fault (if bit 7 in <code class="whole">CFSR</code> is set)</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The flight recorder</span></p><p>After a plane crash, nobody can ask the pilots. But the recorder has kept what the instruments showed in the last moment. The investigators do not guess. They read: height, speed, position of the levers. Then they think backwards.</p>
+<p>The frame and the reason registers are such a recorder. The core writes them by itself in each crash, also in yours. In most devices, nobody ever reads them, because the fault handler is only <code class="whole">for (;;) { }</code>.</p>
+<p><strong>Where this breaks down:</strong> a flight recorder contains the last 25 hours. Ours has only the last moment. If the real mistake happened earlier, you have to conclude it from the traces.</p>
+</section>
+
+<h2 id="a-handler-that-writes-it-down">A handler that writes it down</h2>
+<p>Our handler does three things: it copies the numbers into a memory area that survives a reset (<code class="whole">.noinit</code>), and then it restarts the chip. The <em>next</em> start prints the report. Why not print directly? Because after a crash, nothing is certain any more. Perhaps the serial port is just what has gone wrong. Storing a few words always works.</p>
+
+<figure class="code"><figcaption><span class="file">crash.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CRASH_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CRASH_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> crash {
+</span><span class="ln" data-n="8">    uint32_t valid;                     <span class="t-com">/* a magic number: there is a report */</span>
+</span><span class="ln" data-n="9">    uint32_t count;                     <span class="t-com">/* crashes since the power was switched on */</span>
+</span><span class="ln" data-n="10">    uint32_t reason;                    <span class="t-com">/* CFSR */</span>
+</span><span class="ln" data-n="11">    uint32_t address;                   <span class="t-com">/* BFAR or MMFAR, or 0 */</span>
+</span><span class="ln" data-n="12">    uint32_t pc;
+</span><span class="ln" data-n="13">    uint32_t lr;
+</span><span class="ln" data-n="14">    uint32_t handler;                   <span class="t-com">/* 0: main. Otherwise the number in the table */</span>
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* Prints the report of the last crash, if there is one, and deletes it.</span>
+</span><span class="ln" data-n="18"><span class="t-com">   Returns the number of crashes since the power was switched on. */</span>
+</span><span class="ln" data-n="19">uint32_t <span class="t-fn">crash_report</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">crash.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;crash.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> CFSR  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED28</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MMFAR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED34</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> BFAR  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED38</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> AIRCR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED0C</span>)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { VALID = <span class="t-num">0xC4A54ED</span>, NEW = <span class="t-num">0x5EE2</span> };
+</span><span class="ln" data-n="10"><span class="t-key">enum</span> { MMFAR_VALID = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>, BFAR_VALID = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">15</span> };
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Not touched by the startup code. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">struct</span> crash crash <span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.noinit&quot;</span>)));
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-fn">__attribute__</span>((used)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">note</span>(<span class="t-key">const</span> uint32_t *frame)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t reason = CFSR;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (crash.valid != VALID &amp;&amp; crash.valid != NEW) {
+</span><span class="ln" data-n="20">        crash.count = <span class="t-num">0</span>;                        <span class="t-com">/* the first one since power on */</span>
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    crash.valid = NEW;
+</span><span class="ln" data-n="23">    crash.count++;
+</span><span class="ln" data-n="24">    crash.reason = reason;
+</span><span class="ln" data-n="25">    crash.address = reason &amp; BFAR_VALID ? BFAR : reason &amp; MMFAR_VALID ? MMFAR : <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    crash.pc = frame[<span class="t-num">6</span>];
+</span><span class="ln" data-n="27">    crash.lr = frame[<span class="t-num">5</span>];
+</span><span class="ln" data-n="28">    crash.handler = frame[<span class="t-num">7</span>] &amp; <span class="t-num">0x1FF</span>;
+</span><span class="ln" data-n="29">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb&quot;</span>);
+</span><span class="ln" data-n="30">    AIRCR = <span class="t-num">0x05FA0004</span>;                         <span class="t-com">/* restart, please */</span>
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="32">        <span class="t-com">/* it takes a few cycles */</span>
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-com">/* Takes the place of the fault handler in the vector table. */</span>
+</span><span class="ln" data-n="37"><span class="t-fn">__attribute__</span>((naked)) <span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="38"><span class="t-fn">__attribute__</span>((naked)) <span class="t-key">void</span> <span class="t-fn">fault</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;tst lr, #4\n\t&quot;</span>          <span class="t-com">/* which stack? See 18-08 */</span>
+</span><span class="ln" data-n="41">                      <span class="t-str">&quot;ite eq\n\t&quot;</span>
+</span><span class="ln" data-n="42">                      <span class="t-str">&quot;mrseq r0, msp\n\t&quot;</span>
+</span><span class="ln" data-n="43">                      <span class="t-str">&quot;mrsne r0, psp\n\t&quot;</span>
+</span><span class="ln" data-n="44">                      <span class="t-str">&quot;b note&quot;</span>);
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">uint32_t <span class="t-fn">crash_report</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (crash.valid == NEW) {
+</span><span class="ln" data-n="50">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;CRASH number&quot;</span>, crash.count);
+</span><span class="ln" data-n="51">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;  reason &quot;</span>, crash.reason);
+</span><span class="ln" data-n="52">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;  address&quot;</span>, crash.address);
+</span><span class="ln" data-n="53">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;  pc     &quot;</span>, crash.pc);
+</span><span class="ln" data-n="54">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;  lr     &quot;</span>, crash.lr);
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (crash.handler != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">            <span class="t-fn">say_number</span>(<span class="t-str">&quot;  in handler&quot;</span>, crash.handler);
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">        crash.valid = VALID;                    <span class="t-com">/* told, but keep the count */</span>
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> crash.valid == VALID ? crash.count : <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre></figure>
+<p>And here is the program of the lamp control:</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">lamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;crash.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> lamp {
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name[<span class="t-num">8</span>];
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t *port;            <span class="t-com">/* the register with the lamps */</span>
+</span><span class="ln" data-n="7">    uint32_t minutes;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> lamp lamp = {<span class="t-str">&quot;lamp&quot;</span>, (<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028000</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-fn">__attribute__</span>((noipa)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lamp_name</span>(<span class="t-key">struct</span> lamp *l, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> *to = l-&gt;name;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> ((*to = *text) != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="17">        to++;
+</span><span class="ln" data-n="18">        text++;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-fn">__attribute__</span>((noipa)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lamp_on</span>(<span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    *l-&gt;port |= <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    l-&gt;minutes = <span class="t-num">60</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-fn">__attribute__</span>((noipa)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">evening</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">say</span>(<span class="t-str">&quot;evening: lamp on\n&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">lamp_on</span>(&amp;lamp);
+</span><span class="ln" data-n="32">    <span class="t-fn">say</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (<span class="t-fn">crash_report</span>() &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-num">0</span>;                       <span class="t-com">/* the end of the experiment */</span>
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">evening</span>();
+</span><span class="ln" data-n="41">    <span class="t-fn">lamp_name</span>(&amp;lamp, <span class="t-str">&quot;kitchen lamp&quot;</span>);   <span class="t-com">/* the customer has typed this in */</span>
+</span><span class="ln" data-n="42">    <span class="t-fn">evening</span>();
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build -g lamp.c crash.c -o lamp.elf</kbd>
+<kbd>$ board -kernel lamp.elf</kbd>
+evening: lamp on
+done
+evening: lamp on
+CRASH number 1
+  reason  0x00008200
+  address 0x706d616c
+  pc      0x00000218
+  lr      0x00000235</samp></pre></figure>
+<p>(<code class="whole">-g</code> puts the line numbers into the ELF file, but not into the flash. In <code class="whole">say.c</code>, our old <code class="whole">fault</code> has been renamed, so that the new one is used. The attribute <code class="whole">noipa</code> forbids GCC to adapt a function to its only caller. So the machine code stays close to the source here.)</p>
+<p>It works once, and then no more. And the device tells us why, after its restart.</p>
+
+<h2 id="from-the-number-to-the-line">From the number to the line</h2>
+<p>The ELF file knows which address belongs to which line. The tool is <code class="whole">addr2line</code>. With <code class="whole">-f</code>, it also prints the name of the function:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ pc=$(grep pc report.txt | awk &#x27;{ print $2 }&#x27;)</kbd>
+<kbd>$ lr=$(grep lr report.txt | awk &#x27;{ print $2 }&#x27;)</kbd>
+<kbd>$ arm-none-eabi-addr2line -f -s -e lamp.elf $pc $lr</kbd>
+lamp_on
+lamp.c:24
+evening
+lamp.c:33</samp></pre></figure>
+<p>(The first two lines only fetch the numbers out of the report. You can also type them in.)</p>
+<p>The crash was in <code class="whole">lamp_on</code>, and it was called by <code class="whole">evening</code>. The line for <code class="whole">pc</code> is <code class="whole">*l-&gt;port |= 1;</code>. For <code class="whole">lr</code>, <code class="whole">addr2line</code> shows a line <em>behind</em> the call (33, and the call is in 31), because <code class="whole">lr</code> is the place where it would have gone on. So look a little above it. (<code class="whole">lr</code> is odd: bit 0 says &quot;Thumb code&quot;, and does not belong to the address. <code class="whole">addr2line</code> ignores it.)</p>
+<p>Now the reason. The value <code class="whole">0x00008200</code> has two bits, 9 and 15. This is what they mean:</p>
+<table>
+<thead>
+<tr>
+  <th>Bit in CFSR</th>
+  <th>Name</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0</td>
+  <td>IACCVIOL</td>
+  <td>instruction fetched from a forbidden area</td>
+</tr>
+<tr>
+  <td>1</td>
+  <td>DACCVIOL</td>
+  <td>data access to a forbidden area</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td>MMARVALID</td>
+  <td>the address is in <code class="whole">MMFAR</code></td>
+</tr>
+<tr>
+  <td>8</td>
+  <td>IBUSERR</td>
+  <td>no instruction at this address</td>
+</tr>
+<tr>
+  <td><strong>9</strong></td>
+  <td>PRECISERR</td>
+  <td>bus error, and <code class="whole">pc</code> shows exactly the instruction</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td>IMPRECISERR</td>
+  <td>bus error, but <code class="whole">pc</code> is already a little further on</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td>STKERR</td>
+  <td>there was no room for the frame: the stack is broken</td>
+</tr>
+<tr>
+  <td><strong>15</strong></td>
+  <td>BFARVALID</td>
+  <td>the address is in <code class="whole">BFAR</code></td>
+</tr>
+<tr>
+  <td>16</td>
+  <td>UNDEFINSTR</td>
+  <td>unknown instruction</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td>INVSTATE</td>
+  <td>jump to an even address, so no Thumb code</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td>INVPC</td>
+  <td>the return value of a handler is damaged</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td>UNALIGNED</td>
+  <td>wrong alignment</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td>DIVBYZERO</td>
+  <td>division by 0 (only if switched on)</td>
+</tr>
+</tbody>
+</table>
+<p>So: a bus error at exactly this instruction, at the address <code class="whole">0x706d616c</code>. There is no memory there. So the pointer <code class="whole">l-&gt;port</code> was wrong.</p>
+<p>And why was it wrong? Take the address apart into bytes, the lowest one first, as they lie in memory: <code class="whole">6c 61 6d 70</code>. As characters, this is <code class="whole">l a m p</code>. <strong>The pointer contains text.</strong> Somebody has written a text over it. In <code class="whole">struct lamp</code>, the name with 8 places lies directly in front of it. The customer has named the lamp <code class="whole">kitchen lamp</code>: <code class="whole">kitchen </code> has filled the 8 places, and <code class="whole">lamp</code> the pointer.</p>
+<p>The real mistake is in <code class="whole">lamp_name</code>, which has no limit. It happened long <em>before</em> the crash. The place of the crash is only the place where it was noticed. This is the most important lesson when reading crashes: <strong><code class="whole">pc</code> shows the victim, not always the culprit.</strong></p>
+
+<figure class="diagram flow" role="img" aria-label="Read the reason. Is there an address? If yes: is it a strange pointer? Look for who has overwritten it. Then find the line of pc and the caller in lr. Does the line explain it? If yes, repair it. If no, look at what lies next to the damaged variable."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Read the reason and the address</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span><code class="whole">pc</code>: which line has failed?</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span><code class="whole">lr</code>: who has called it?</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Does this line explain it?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node good"><span>repair it</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>look for who has damaged the variable</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node ask"><span>what lies beside it in memory?</span></span></div></div></div></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Keep the ELF file of every version</span></p><p>Without the ELF file of <em>exactly</em> this version, <code class="whole">0x00000218</code> is worth nothing. With another one, <code class="whole">addr2line</code> answers all the same, only wrongly. So store it for each version that leaves your house, and print the version number in the report. (See <a href="16-12-images-and-flashing.html">Images and flashing</a>.)</p>
+</section>
+
+<h2 id="typical-patterns">Typical patterns</h2>
+<p>After a few crashes, you recognise the usual ones at a glance:</p>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Probably</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>address contains letters (bytes from <code class="whole">20</code> to <code class="whole">7a</code>)</td>
+  <td>a text has run over a pointer</td>
+</tr>
+<tr>
+  <td>address is small, <code class="whole">0x00000004</code> to <code class="whole">0x000000ff</code>, <em>writing</em></td>
+  <td><code class="whole">NULL</code> pointer to a structure</td>
+</tr>
+<tr>
+  <td>address <code class="whole">0xa5a5a5a5</code>, <code class="whole">0xc5c5c5c5</code>, <code class="whole">0xffffffff</code></td>
+  <td>paint, or an empty flash: never initialised</td>
+</tr>
+<tr>
+  <td><code class="whole">pc</code> is not in the flash, or 0</td>
+  <td>jump through a wrong function pointer, or a return address was overwritten</td>
+</tr>
+<tr>
+  <td>INVSTATE</td>
+  <td>function pointer to an even address, often <code class="whole">NULL</code> or data</td>
+</tr>
+<tr>
+  <td>STKERR, and <code class="whole">sp</code> close to the edge</td>
+  <td><a href="18-09-memory-without-malloc.html">stack overflow</a></td>
+</tr>
+<tr>
+  <td><code class="whole">pc</code> in a library function such as <code class="whole">memcpy</code></td>
+  <td>its parameters were wrong: look at <code class="whole">lr</code></td>
+</tr>
+<tr>
+  <td>handler is not 0</td>
+  <td>it happened in an interrupt</td>
+</tr>
+</tbody>
+</table>
+<p>Two of these are different on a small chip from what you are used to on the PC.</p>
+<p><strong>Reading through <code class="whole">NULL</code> is often not a crash.</strong> At address 0, there is the vector table. So <code class="whole">p-&gt;value</code> with <code class="whole">p == NULL</code> simply reads something from there:</p>
+
+<figure class="code"><figcaption><span class="file">null.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="4">    uint32_t value;
+</span><span class="ln" data-n="5">};
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* volatile: the compiler must not think along. BROKEN - do not copy. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> sensor *<span class="t-key">volatile</span> found;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> sensor *s = found;           <span class="t-com">/* nobody has set it: NULL */</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;the sensor says&quot;</span>, s-&gt;value);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build null.c -o null.elf</kbd>
+<kbd>$ board -kernel null.elf</kbd>
+the sensor says 0x20005000</samp></pre></figure>
+<p><code class="whole">0x20005000</code> is the first word in the vector table, the start value of the stack pointer. No fault, no message, only a very strange measured value. In C, this is undefined behaviour, and here you see one of the possible results. With the <span class="soon" title="This chapter is not written yet">MPU</span>, one can forbid access to the first bytes.</p>
+<p><strong>The compiler builds in crashes itself.</strong> If GCC can <em>see</em> that a pointer is <code class="whole">NULL</code>, it knows that the program is wrong at this place. With optimisation, it then often inserts an invalid instruction (<code class="whole">udf</code>) in place of the access. So the reason is UNDEFINSTR, although nobody has written an unknown instruction. If you see this, look at the line: <code class="whole">pc</code> points exactly there.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The line that is innocent</span></p><p><strong>What you see:</strong> CFSR contains IMPRECISERR (bit 10). <code class="whole">pc</code> points to a harmless line, for example <code class="whole">count++</code>.</p>
+<p><strong>Why:</strong> a <em>write</em> goes through the write buffer (see <a href="18-04-barriers-dma-and-cache.html">Barriers, DMA and cache</a>). The core already goes on while it is under way. Only a few instructions later, the bus reports that there is nobody at this address. By then, <code class="whole">pc</code> is somewhere else, and there is no address in <code class="whole">BFAR</code>.</p>
+<p><strong>How to avoid it:</strong> look at the last writes <em>before</em> this line. Or switch off the write buffer for the search: bit 1 in the register <code class="whole">ACTLR</code> (<code class="whole">0xE000E008</code>) on the Cortex-M3. The program becomes slower, but each fault is exact. (QEMU always reports exactly, so you cannot try this out there.)</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The handler that only waits</span></p><p><strong>What you see:</strong> the device stands still. Nobody knows why, and after switching it off and on, all traces are gone.</p>
+<p><strong>Why:</strong> in the startup file of many makers, the fault handler is <code class="whole">while (1) { }</code>. This is good for the desk: one stops with the debugger, and looks. In the field, it is the worst possible solution: outputs remain as they are, and nothing is recorded.</p>
+<p><strong>How to avoid it:</strong> note, restart, report, as above. And switch on UsageFault for division by 0 as well (bit 4 in <code class="whole">CCR</code>, <code class="whole">0xE000ED14</code>), because without it, 5 / 0 is simply 0 on this core.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Guru Meditation</span></p><p>If a program crashed on the Commodore Amiga, a home computer from 1985, a black field appeared with a red, blinking frame. In it stood <code class="whole">Guru Meditation</code> and two numbers in hexadecimal.</p>
+<p>The strange words came from the early days of the company. Before the computer, it had sold a board for playing on which one stood with both feet, like on skis. According to the usual story, the developers had a game for it in which one had to sit quite still on it, like a meditating guru. When the unfinished computer had crashed again, they sat down on the board to calm down. So the crash got its name.</p>
+<p>The two numbers were meant seriously. The first one said what kind of fault it was, and the second one to which program it belonged. So anybody could write them down and send them to the developers. This is just what your <code class="whole">crash_report</code> does, only without the meditation.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Send it home</span></p><p>If your device has a connection, let it send the report at the next start: version, reason, <code class="whole">pc</code>, <code class="whole">lr</code>, and the number of crashes. If a thousand devices do this, you sort by <code class="whole">pc</code>, and see the most frequent mistake at the top of the list. Many teams find out in this way about mistakes that no customer has ever reported, because the device &quot;just restarted briefly&quot;.</p>
+<p>For more, also store the last 32 words of the stack. In them are the return addresses of all functions that were still open. (Challenge 5 looks for them.)</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can the fault handler itself crash?</strong> Yes. If something goes wrong in a HardFault handler, there is nothing more important left. The core gives up and stands still. This is called <em>lockup</em>, and only a reset helps, for example from the <a href="18-12-staying-alive.html">watchdog</a>. So the handler should do as little as possible.</p>
+<p><strong>What if the stack was destroyed?</strong> Then the frame is garbage. Our <code class="whole">note</code> would read from a wrong address. A careful handler first checks whether the frame lies in the RAM, and otherwise stores only the registers of the core.</p>
+<p><strong>Does it also work with the debugger?</strong> Even better. When the program is stopped in the handler, <code>print/x *(unsigned int (*)[8])$msp</code> shows the frame. And many development environments have a window for it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="following-the-trail-with-objdump">Following the trail with objdump</h2><span class="tag">Deeper</span></summary><p>Sometimes, the line alone is not enough, because several things happen in it. Then look at the machine code around <code class="whole">pc</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn lamp.elf | grep -A 7 &#x27;&lt;lamp_on.*&gt;:&#x27;</kbd>
+00000216 &lt;lamp_on&gt;:
+ 216:	ldr	r2, [r0, #8]
+ 218:	ldr	r3, [r2, #0]
+ 21a:	orr.w	r3, r3, #1
+ 21e:	str	r3, [r2, #0]
+ 220:	movs	r3, #60	@ 0x3c
+ 222:	str	r3, [r0, #12]
+ 224:	bx	lr</samp></pre></figure>
+<p><code class="whole">r0</code> is the parameter <code class="whole">l</code>. The first <code class="whole">ldr</code> fetches <code class="whole">l-&gt;port</code> from offset 8 into <code class="whole">r2</code>. This has worked. The second one reads from the address in <code class="whole">r2</code>, and there it crashed. So not <code class="whole">l</code> was wrong, but the pointer in the structure.</p>
+<p>With the values of <code class="whole">r0</code> to <code class="whole">r3</code> from the frame, you can go through such lines like a detective. In our <code class="whole">struct crash</code>, they are not stored. If you have a few more words left, add them.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-13/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Which bits?</span></h3><p>What does this program print? Then find out from the table of this chapter what the three numbers mean.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">bits</span>(uint32_t value)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">32</span>; i++) {
+</span><span class="ln" data-n="7">        <span class="t-key">if</span> (value &gt;&gt; i &amp; <span class="t-num">1u</span>) {
+</span><span class="ln" data-n="8">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, i);
+</span><span class="ln" data-n="9">        }
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">bits</span>(<span class="t-num">0x00008200</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">bits</span>(<span class="t-num">0x00020000</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">bits</span>(<span class="t-num">0x00000082</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Each hexadecimal digit stands for four bits. <code class="whole">8</code> in the fourth place from the right is bit 15.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>9 15
+17
+1 7</samp></pre></figure>
+<p>The first one is the crash of the lamp. The second one is INVSTATE: a jump to an even address, typically a function pointer that is <code class="whole">NULL</code>. The third one is DACCVIOL with a valid address in <code class="whole">MMFAR</code>: the memory protection has stopped an access.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Reading the frame</span></h3><p>Complete <code class="whole">explain</code>. It gets the eight words of the frame, and prints <code class="whole">pc</code>, the caller without the Thumb bit, and where it happened: <code class="whole">main</code> if the lower 9 bits of the status are 0, otherwise <code class="whole">handler N</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain</span>(<span class="t-key">const</span> uint32_t frame[<span class="t-num">8</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%x\n&quot;</span>, (<span class="t-key">unsigned</span>)frame[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> uint32_t a[<span class="t-num">8</span>] = {<span class="t-num">0x20000010</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">0</span>, <span class="t-num">0x000001EF</span>, <span class="t-num">0x000001BA</span>, <span class="t-num">0x61000000</span>};
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> uint32_t b[<span class="t-num">8</span>] = {<span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xFFFFFFF9</span>, <span class="t-num">0x00000310</span>, <span class="t-num">0x2100000F</span>};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">explain</span>(a);
+</span><span class="ln" data-n="16">    <span class="t-fn">explain</span>(b);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<p>The output should have the form <code class="whole">pc 1ba, caller 1ee, main</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">frame[6]</code>, <code class="whole">frame[5] &amp; ~1u</code>, <code class="whole">frame[7] &amp; 0x1FF</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain</span>(<span class="t-key">const</span> uint32_t frame[<span class="t-num">8</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> handler = frame[<span class="t-num">7</span>] &amp; <span class="t-num">0x1FF</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;pc %x, caller %x, &quot;</span>, (<span class="t-key">unsigned</span>)frame[<span class="t-num">6</span>], (<span class="t-key">unsigned</span>)(frame[<span class="t-num">5</span>] &amp; ~<span class="t-num">1u</span>));
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (handler == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;main\n&quot;</span>);
+</span><span class="ln" data-n="11">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;handler %u\n&quot;</span>, handler);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> uint32_t a[<span class="t-num">8</span>] = {<span class="t-num">0x20000010</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">0</span>, <span class="t-num">0x000001EF</span>, <span class="t-num">0x000001BA</span>, <span class="t-num">0x61000000</span>};
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> uint32_t b[<span class="t-num">8</span>] = {<span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0xFFFFFFF9</span>, <span class="t-num">0x00000310</span>, <span class="t-num">0x2100000F</span>};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">explain</span>(a);
+</span><span class="ln" data-n="22">    <span class="t-fn">explain</span>(b);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pc 1ba, caller 1ee, main
+pc 310, caller fffffff8, handler 15</samp></pre></figure></div></div></div>
+<p>15 is SysTick. And look at the &quot;caller&quot; of the second one: <code class="whole">fffffff8</code> is no address, but an <code class="whole">EXC_RETURN</code> (without its lowest bit). It means that the crash was directly in the handler, and not in a function that it had called.</p>
+</details><p>Save your program as <code>my-work/18-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The text in the pointer</span></h3><p>This program looks at whether an address consists of four printable characters, and if so, prints them. For <code class="whole">0x706D616C</code>, it should print <code class="whole">lamp</code>, but it prints it backwards, and <code class="whole">0x20005000</code> is also taken for text. Repair it.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">examine</span>(uint32_t address)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> printable = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        text[i] = (<span class="t-key">char</span>)(address &gt;&gt; (<span class="t-num">24</span> - <span class="t-num">8</span> * i));
+</span><span class="ln" data-n="11">        printable = text[i] &gt;= <span class="t-str">&#x27; &#x27;</span> &amp;&amp; text[i] &lt;= <span class="t-str">&#x27;~&#x27;</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (printable || address == <span class="t-num">0x20005000</span>) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x is the text \&quot;%s\&quot;\n&quot;</span>, (<span class="t-key">unsigned</span>)address, text);
+</span><span class="ln" data-n="15">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x is no text\n&quot;</span>, (<span class="t-key">unsigned</span>)address);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">examine</span>(<span class="t-num">0x706D616C</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">examine</span>(<span class="t-num">0x20005000</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">examine</span>(<span class="t-num">0x00000004</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">examine</span>(<span class="t-num">0x2164614C</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The lowest byte lies first in memory. And <em>all four</em> must be printable, not only the last one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">examine</span>(uint32_t address)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> printable = <span class="t-num">1</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        text[i] = (<span class="t-key">char</span>)(address &gt;&gt; <span class="t-num">8</span> * i);
+</span><span class="ln" data-n="11">        printable = printable &amp;&amp; text[i] &gt;= <span class="t-str">&#x27; &#x27;</span> &amp;&amp; text[i] &lt;= <span class="t-str">&#x27;~&#x27;</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (printable) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x is the text \&quot;%s\&quot;\n&quot;</span>, (<span class="t-key">unsigned</span>)address, text);
+</span><span class="ln" data-n="15">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%08x is no text\n&quot;</span>, (<span class="t-key">unsigned</span>)address);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">examine</span>(<span class="t-num">0x706D616C</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">examine</span>(<span class="t-num">0x20005000</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">examine</span>(<span class="t-num">0x00000004</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">examine</span>(<span class="t-num">0x2164614C</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>706d616c is the text &quot;lamp&quot;
+20005000 is no text
+00000004 is no text
+2164614c is the text &quot;Lad!&quot;</samp></pre></figure></div></div></div>
+<p>Somebody had also built in a special case that made the wrong result for one address certain. Such lines appear when one tries something out and forgets to remove it. Read the code that you repair completely.</p>
+</details><p>Save your program as <code>my-work/18-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The decoder</span></h3><p>Write <code class="whole">ex4.c</code>, a tool for your desk. Each line of standard input is a value of <code class="whole">CFSR</code> and an address, both hexadecimal with <code class="whole">0x</code>. Print the names of all bits from the table of this chapter that are set, from bit 0 upwards, separated by spaces. If bit 7 or 15 is set, print the address after that. Then a judgement:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">PRECISERR BFARVALID at 706d616c: text <span class="t-str">&quot;lamp&quot;</span>
+</span><span class="ln" data-n="2">INVSTATE
+</span><span class="ln" data-n="3">DACCVIOL MMARVALID at 00000010: NULL pointer?
+</span></code></pre></figure>
+<p>This is the output for <code class="whole">0x8200 0x706d616c</code>, <code class="whole">0x20000 0x0</code> and <code class="whole">0x82 0x10</code>. The judgement is only made if there is a valid address: <code class="whole">text &quot;....&quot;</code> if all four bytes are printable characters (<code class="whole">' '</code> to <code class="whole">'~'</code>), otherwise <code class="whole">NULL pointer?</code> if it is below <code class="whole">0x100</code>, otherwise nothing (and no colon either). For a value without any known bit: <code class="whole">unknown</code>. Ignore unknown bits beside known ones.</p>
+<p>A line that does not consist of two such numbers: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>A table with structures <code class="whole">{bit, name}</code> saves you 13 <code class="whole">if</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MMARVALID = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>, BFARVALID = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">15</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> bit;
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="11">} reasons[] = {
+</span><span class="ln" data-n="12">    {<span class="t-num">0</span>, <span class="t-str">&quot;IACCVIOL&quot;</span>}, {<span class="t-num">1</span>, <span class="t-str">&quot;DACCVIOL&quot;</span>}, {<span class="t-num">7</span>, <span class="t-str">&quot;MMARVALID&quot;</span>}, {<span class="t-num">8</span>, <span class="t-str">&quot;IBUSERR&quot;</span>}, {<span class="t-num">9</span>, <span class="t-str">&quot;PRECISERR&quot;</span>},
+</span><span class="ln" data-n="13">    {<span class="t-num">10</span>, <span class="t-str">&quot;IMPRECISERR&quot;</span>}, {<span class="t-num">12</span>, <span class="t-str">&quot;STKERR&quot;</span>}, {<span class="t-num">15</span>, <span class="t-str">&quot;BFARVALID&quot;</span>}, {<span class="t-num">16</span>, <span class="t-str">&quot;UNDEFINSTR&quot;</span>},
+</span><span class="ln" data-n="14">    {<span class="t-num">17</span>, <span class="t-str">&quot;INVSTATE&quot;</span>}, {<span class="t-num">18</span>, <span class="t-str">&quot;INVPC&quot;</span>}, {<span class="t-num">24</span>, <span class="t-str">&quot;UNALIGNED&quot;</span>}, {<span class="t-num">25</span>, <span class="t-str">&quot;DIVBYZERO&quot;</span>}
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* false if not all four bytes are printable. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">as_text</span>(uint32_t address, <span class="t-key">char</span> text[<span class="t-num">5</span>])
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="21">        text[i] = (<span class="t-key">char</span>)(address &gt;&gt; <span class="t-num">8</span> * i &amp; <span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (text[i] &lt; <span class="t-str">&#x27; &#x27;</span> || text[i] &gt; <span class="t-str">&#x27;~&#x27;</span>) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    text[<span class="t-num">4</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">decode</span>(uint32_t cfsr, uint32_t address)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">bool</span> any = <span class="t-key">false</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> reasons / <span class="t-key">sizeof</span> reasons[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (cfsr &gt;&gt; reasons[i].bit &amp; <span class="t-num">1u</span>) {
+</span><span class="ln" data-n="37">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, any ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;&quot;</span>, reasons[i].name);
+</span><span class="ln" data-n="38">            any = <span class="t-key">true</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">if</span> (!any) {
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;unknown&quot;</span>);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (cfsr &amp; (MMARVALID | BFARVALID)) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot; at %08x&quot;</span>, (<span class="t-key">unsigned</span>)address);
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (<span class="t-fn">as_text</span>(address, text)) {
+</span><span class="ln" data-n="47">            <span class="t-fn">printf</span>(<span class="t-str">&quot;: text \&quot;%s\&quot;&quot;</span>, text);
+</span><span class="ln" data-n="48">        } <span class="t-key">else</span> <span class="t-key">if</span> (address &lt; <span class="t-num">0x100</span>) {
+</span><span class="ln" data-n="49">            <span class="t-fn">printf</span>(<span class="t-str">&quot;: NULL pointer?&quot;</span>);
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word, <span class="t-key">unsigned</span> <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="56">{
+</span><span class="ln" data-n="57">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-fn">strncmp</span>(word, <span class="t-str">&quot;0x&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strlen</span>(word) &lt;= <span class="t-num">10</span>
+</span><span class="ln" data-n="60">           &amp;&amp; <span class="t-fn">sscanf</span>(word + <span class="t-num">2</span>, <span class="t-str">&quot;%8x%1s&quot;</span>, value, rest) == <span class="t-num">1</span>;
+</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="64">{
+</span><span class="ln" data-n="65">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="66">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="69">        <span class="t-key">char</span> first[<span class="t-num">12</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="70">        <span class="t-key">char</span> second[<span class="t-num">12</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="71">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="72">        <span class="t-key">unsigned</span> <span class="t-key">int</span> cfsr = <span class="t-num">0</span>;
+</span><span class="ln" data-n="73">        <span class="t-key">unsigned</span> <span class="t-key">int</span> address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        number++;
+</span><span class="ln" data-n="76">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%11s %11s %1s&quot;</span>, first, second, rest) != <span class="t-num">2</span> || !<span class="t-fn">parse</span>(first, &amp;cfsr)
+</span><span class="ln" data-n="77">            || !<span class="t-fn">parse</span>(second, &amp;address)) {
+</span><span class="ln" data-n="78">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="79">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">        }
+</span><span class="ln" data-n="81">        <span class="t-fn">decode</span>(cfsr, address);
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="84">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>PRECISERR BFARVALID at 706d616c: text &quot;lamp&quot;
+INVSTATE
+DACCVIOL MMARVALID at 00000010: NULL pointer?
+DIVBYZERO
+PRECISERR BFARVALID at 60000000
+unknown</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>0x8200
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Keep this program. Together with <code class="whole">addr2line</code>, it is everything that you need for most crashes.</p>
+</details><p>Save your program as <code>my-work/18-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The whole chain of calls</span></h3><p>Write <code class="whole">ex5.c</code>, your own small <code class="whole">addr2line</code> that also finds the callers. <code class="whole">./ex5 SYMBOLS</code> reads a file with one function per line: <code class="whole">ADDRESS SIZE NAME</code>, both numbers hexadecimal without <code class="whole">0x</code> (nearly the form in which <code class="whole">nm -S</code> prints them). Standard input contains hexadecimal numbers, one per line: first <code class="whole">pc</code>, then <code class="whole">lr</code>, and then words from the stack, as they lie there from the lowest address upwards.</p>
+<p>Print a line for <code class="whole">pc</code> and one for <code class="whole">lr</code>: <code class="whole">pc lamp_on+0x2</code>, <code class="whole">lr evening+0x10</code>. (<code class="whole">+0x2</code> is the distance from the beginning of the function. Before that, delete bit 0 of <code class="whole">lr</code>.) If the address is in no function: <code class="whole">pc ?</code>.</p>
+<p>After that, go through the words from the stack. A word is <em>perhaps</em> a return address if bit 0 is set, and if it lies in a function without this bit, but not at its very beginning (a return address always lies behind a call). For each of these, print <code class="whole">stack main+0x1e</code>. Ignore all others without a message.</p>
+<p>At most 200 functions, names with at most 31 characters. If the file cannot be opened, or one of its lines is wrong, or without an argument: <code class="whole">Usage: ex5 SYMBOLS</code> on stderr and exit status 2. If standard input contains a line that is not a hexadecimal number of up to 8 digits, or fewer than two lines: <code class="whole">wrong input</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>A function <code class="whole">print(name, address)</code> that looks up the address is enough for all three cases. For the stack, first ask whether the word is plausible.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="code"><figcaption><span class="file">symbols.txt</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">00000000 000000c0 vectors
+</span><span class="ln" data-n="2">000000c0 00000028 reset
+</span><span class="ln" data-n="3">000001a8 0000000e lamp_name
+</span><span class="ln" data-n="4">000001b8 00000010 lamp_on
+</span><span class="ln" data-n="5">000001dc 00000020 evening
+</span><span class="ln" data-n="6">000001fc 00000030 main
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MOST = <span class="t-num">200</span>, NAME = <span class="t-num">32</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> function {
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> begin;
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">int</span> size;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> function functions[MOST];
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> function *<span class="t-fn">find</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> address)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (address &gt;= functions[i].begin &amp;&amp; address - functions[i].begin &lt; functions[i].size) {
+</span><span class="ln" data-n="19">            <span class="t-key">return</span> &amp;functions[i];
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">unsigned</span> <span class="t-key">int</span> address)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">struct</span> function *f = <span class="t-fn">find</span>(address);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (f == NULL) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s ?\n&quot;</span>, what);
+</span><span class="ln" data-n="31">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %s+0x%x\n&quot;</span>, what, f-&gt;name, address - f-&gt;begin);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_symbols</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="40">    <span class="t-key">bool</span> ok = file != NULL;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">while</span> (ok &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, file) != NULL) {
+</span><span class="ln" data-n="43">        <span class="t-key">struct</span> function *f = &amp;functions[count];
+</span><span class="ln" data-n="44">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        ok = count &lt; MOST
+</span><span class="ln" data-n="47">             &amp;&amp; <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%8x %8x %31s %1s&quot;</span>, &amp;f-&gt;begin, &amp;f-&gt;size, f-&gt;name, rest) == <span class="t-num">3</span>;
+</span><span class="ln" data-n="48">        count += ok;
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="51">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || !<span class="t-fn">read_symbols</span>(argv[<span class="t-num">1</span>])) {
+</span><span class="ln" data-n="62">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 SYMBOLS\n&quot;</span>);
+</span><span class="ln" data-n="63">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="66">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="67">        <span class="t-key">unsigned</span> <span class="t-key">int</span> word = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">const</span> <span class="t-key">struct</span> function *f = NULL;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">        number++;
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%8x%1s&quot;</span>, &amp;word, rest) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="72">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong input\n&quot;</span>);
+</span><span class="ln" data-n="73">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="74">        }
+</span><span class="ln" data-n="75">        <span class="t-key">if</span> (number == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="76">            <span class="t-fn">print</span>(<span class="t-str">&quot;pc&quot;</span>, word);
+</span><span class="ln" data-n="77">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (number == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="80">            <span class="t-fn">print</span>(<span class="t-str">&quot;lr&quot;</span>, word &amp; ~<span class="t-num">1u</span>);
+</span><span class="ln" data-n="81">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        f = <span class="t-fn">find</span>(word &amp; ~<span class="t-num">1u</span>);
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (word &amp; <span class="t-num">1u</span> &amp;&amp; f != NULL &amp;&amp; (word &amp; ~<span class="t-num">1u</span>) != f-&gt;begin) {
+</span><span class="ln" data-n="85">            <span class="t-fn">print</span>(<span class="t-str">&quot;stack&quot;</span>, word &amp; ~<span class="t-num">1u</span>);
+</span><span class="ln" data-n="86">        }
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">if</span> (number &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="89">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong input\n&quot;</span>);
+</span><span class="ln" data-n="90">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="93">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 symbols.txt</code><button type="button" class="copy" data-copy="./ex5 symbols.txt">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 symbols.txt)</span></figcaption><pre tabindex="0"><samp>pc lamp_on+0x2
+lr evening+0x12
+stack main+0x1e
+stack reset+0x10</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 missing.txt; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 SYMBOLS</samp></pre></figure></div></div></div>
+<p>The result reads like a story: <code class="whole">reset</code> called <code class="whole">main</code>, <code class="whole">main</code> called <code class="whole">evening</code>, and <code class="whole">evening</code> called <code class="whole">lamp_on</code>. The word <code class="whole">1fd</code> was ignored: it points to the beginning of <code class="whole">main</code>, so it is probably a function pointer. The method also finds wrong ones now and then, old return addresses that are still lying around in unused places. But the right ones are always among them.</p>
+</details><p>Save your program as <code>my-work/18-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is in <code class="whole">frame[6]</code> after a fault?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the address that the program wanted to access</span><span class="fb" hidden>This is in <code class="whole">BFAR</code> or <code class="whole">MMFAR</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>the address of the instruction that has failed</span><span class="fb" hidden>Yes. With <code class="whole">addr2line</code>, it becomes a line.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the return address of the function</span><span class="fb" hidden>This is <code class="whole">frame[5]</code>, <code class="whole">lr</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">pc</code>: where. <code class="whole">lr</code>: who has called.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The bad address is <code class="whole">0x6f6c6c65</code>. What do you suspect?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>A text has overwritten a pointer</span><span class="fb" hidden>Yes. In memory, it is <code class="whole">65 6c 6c 6f</code>: &quot;ello&quot;.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>The RAM is too small</span><span class="fb" hidden>No RAM is at this address on our chip, however large it is.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a <code class="whole">NULL</code> pointer</span><span class="fb" hidden>It would be close to 0.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Bytes between <code class="whole">20</code> and <code class="whole">7e</code> are printable characters.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">int x = p-&gt;value;</code> with <code class="whole">p == NULL</code>. What happens on a typical Cortex-M without memory protection?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>always a HardFault</span><span class="fb" hidden>At address 0, there is readable memory.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Usually, it reads something from the vector table</span><span class="fb" hidden>Yes. In C, it is undefined behaviour, so nothing is guaranteed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">x</code> becomes 0 for certain</span><span class="fb" hidden>The first word is the stack pointer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>No crash does not mean no mistake.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>CFSR says IMPRECISERR. What do you know about <code class="whole">pc</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is exactly the wrong line</span><span class="fb" hidden>This would be PRECISERR.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is meaningless</span><span class="fb" hidden>It is close to it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The culprit is a write a little before it</span><span class="fb" hidden>Yes. The write buffer was still busy.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Look upwards from this line.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What do you need in order to turn <code class="whole">pc</code> into a line?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the source code is enough</span><span class="fb" hidden>From it alone, nobody knows the addresses.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>any ELF file of the project</span><span class="fb" hidden>In another version, something else is at this address.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>the ELF file of exactly this version</span><span class="fb" hidden>Yes. So keep each one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">addr2line</code> never says that you have taken the wrong file.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A fault is an interrupt. The core puts eight registers on the stack: <code class="whole">frame[6]</code> is <code class="whole">pc</code>, <code class="whole">frame[5]</code> is <code class="whole">lr</code>.</li>
+<li><code class="whole">CFSR</code> says why, <code class="whole">BFAR</code> and <code class="whole">MMFAR</code> which address (if they are marked as valid).</li>
+<li>The handler notes everything in <code class="whole">.noinit</code> and restarts. The next start reports it.</li>
+<li><code>addr2line -f -e file.elf ADDRESS</code> finds the line. Keep the ELF file of every version.</li>
+<li><code class="whole">pc</code> shows where it was noticed. The mistake can have happened much earlier.</li>
+<li>On small chips, reading through <code class="whole">NULL</code> often does not crash.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>First look at</th>
+  <th>Question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">CFSR</code></td>
+  <td>what kind of mistake?</td>
+</tr>
+<tr>
+  <td>address</td>
+  <td>does it look like text, like NULL, like paint?</td>
+</tr>
+<tr>
+  <td><code class="whole">pc</code></td>
+  <td>which line?</td>
+</tr>
+<tr>
+  <td><code class="whole">lr</code></td>
+  <td>who has called?</td>
+</tr>
+<tr>
+  <td>neighbours in memory</td>
+  <td>who could have overwritten it?</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The text ran over the pointer, and nobody noticed. Only much later was there a crash. How good it would be if the core stopped at the <em>first</em> wrong write. For this, there is a unit in the chip that knows which area may do what. It is the last building block of this part: <span class="soon" title="This chapter is not written yet">MPU and RISC-V</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-13-decoding-a-hardfault"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-12-staying-alive.html"><small>Previous</small>Staying alive</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

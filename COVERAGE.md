@@ -823,9 +823,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-10 | reviewed | saturation
 18-11 | reviewed | CRC
 18-11 | reviewed | bit by bit and by table
-18-12 | todo | watchdog
-18-12 | todo | brown-out reset
-18-12 | todo | low power
+18-12 | reviewed | watchdog
+18-12 | reviewed | brown-out reset
+18-12 | reviewed | low power
 18-13 | todo | fault handling
 18-13 | todo | decoding a HardFault
 18-14 | todo | MPU overview
