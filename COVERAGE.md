@@ -841,9 +841,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-03 | reviewed | a FreeRTOS example
 19-03 | reviewed | task states
 19-03 | reviewed | Zephyr mention
-19-04 | todo | scheduling
-19-04 | todo | rate-monotonic overview
-19-04 | todo | worst-case execution time
+19-04 | reviewed | scheduling
+19-04 | reviewed | rate-monotonic overview
+19-04 | reviewed | worst-case execution time
 19-05 | todo | RTOS queues
 19-05 | todo | passing copies vs pointers
 19-06 | todo | mutex

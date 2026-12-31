@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Will it meet its deadline? - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-04" data-slug="19-04-will-it-meet-its-deadline">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Will it meet its deadline?</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-04</p>
+<h1>Will it meet its deadline?</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>A device has two tasks. <code class="whole">motor</code> is due every 50 milliseconds and needs 25. <code class="whole">camera</code> is due every 100 milliseconds and needs 40. Each one must be finished before it is due again.</p>
+<p>The camera is what the customer has paid for. So the developer gives it the higher priority. This is what the processor does in the first 100 milliseconds:</p>
+
+<figure class="diagram timeline" role="img" aria-label="With the camera first: the camera runs from 0 to 40, the motor from 40 to 65. But the motor was due again at 50, so it is 15 milliseconds late."><div aria-hidden="true"><div class="lane"><b>camera (more important)</b><div class="track"><span class="bar" style="left:0.00%;width:44.44%">works</span></div></div><div class="lane"><b>motor</b><div class="track"><span class="bar" style="left:44.44%;width:27.78%">late</span><span class="bar" style="left:72.22%;width:27.78%">works</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:44.44%">40</span><span style="left:72.22%">65</span><span style="left:100.00%">90</span></div></div></div></figure>
+<p>The motor should be finished at 50, but it is only finished at 65. Its deadline is missed in the very first round. (Directly afterwards, from 65 to 90, it does its second job, which was already due at 50.)</p>
+<p>Now the developer exchanges the two priorities. Nothing else is changed: the same processor, the same work.</p>
+
+<figure class="diagram timeline" role="img" aria-label="With the motor first: the motor runs from 0 to 25, the camera from 25 to 50, the motor again from 50 to 75, and the camera finishes from 75 to 90."><div aria-hidden="true"><div class="lane"><b>motor (more important)</b><div class="track"><span class="bar" style="left:0.00%;width:27.78%">works</span><span class="bar" style="left:55.56%;width:27.78%">works</span></div></div><div class="lane"><b>camera</b><div class="track"><span class="bar" style="left:27.78%;width:27.78%">works</span><span class="bar" style="left:83.33%;width:16.67%">works</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:27.78%">25</span><span style="left:55.56%">50</span><span style="left:83.33%">75</span><span style="left:100.00%">90</span></div></div></div></figure>
+<p>The motor is finished at 25 and at 75, the camera at 90. Everything is in time. So whether a device works can depend on a single number, and the &quot;more important&quot; task was the wrong one to prefer.</p>
+<p>How does one find the right order? And how can one be sure <em>before</em> the device is built that no deadline will ever be missed, not only in the first 100 milliseconds? Both can be calculated, and the calculation is short.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Calculate the load of a set of tasks, and say what it tells you and what not</li>
+<li>Choose priorities with a simple rule</li>
+<li>Calculate the worst response time of each task</li>
+<li>Say what a worst-case execution time is, and why one cannot simply measure it</li>
+<li>Include locks and interrupts in the calculation</li>
+</ul>
+</section>
+
+<h2 id="the-load">The load</h2>
+<p>Each task needs a certain part of the processor's time. <code class="whole">motor</code> needs 25 of every 50 milliseconds, so 50 percent. <code class="whole">camera</code> needs 40 of 100, so 40 percent. Together, these are 90 percent. This number is called the <strong>load</strong> (or <em>utilisation</em>):</p>
+<p><strong>load = work / period, added up for all tasks</strong></p>
+<p>What does it tell you?</p>
+<ul>
+<li><strong>Above 100 percent</strong>, it is impossible. There is more work than time, and no order of the priorities helps.</li>
+<li><strong>Below 100 percent</strong>, it <em>can</em> work. But you have just seen a device with 90 percent that failed, and it worked after two numbers had been exchanged.</li>
+</ul>
+<p>So the load alone is only a first check. It answers &quot;is there enough time?&quot;, but not &quot;is the time there when it is needed?&quot;.</p>
+
+<h2 id="the-shorter-period-wins">The shorter period wins</h2>
+<p>Look at the two timelines again. Why is it better to prefer the motor? It comes more often, so it has less time in which it can wait. The camera has 100 milliseconds and can easily be interrupted for 25. The motor has only 50, and cannot wait for 40.</p>
+<p>This is the whole rule:</p>
+<p><strong>The shorter the period of a task, the higher its priority.</strong></p>
+<p>It is called <strong>rate monotonic</strong> (&quot;in the order of the rate&quot;, so of how often something happens). It does not ask which task is <em>important</em> to people. This is what surprises most beginners. The priority is not a medal. It is a tool that makes sure that <em>all</em> are in time.</p>
+<p>One can even prove that this rule is the best one. If any fixed order of priorities at all keeps all deadlines, then the order by period does it, too. (This holds under some conditions: each deadline is as long as the period, the tasks do not wait for each other, and the priorities do not change.)</p>
+<p>If a deadline is shorter than the period, as with our valve (every 10 ms, but finished within 5), one takes the deadline instead: <strong>the shorter the deadline, the higher the priority</strong>. This is called <em>deadline monotonic</em>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Three appointments and one car</span></p><p>You have one car, and three people have to be driven regularly: one every ten minutes for one minute, one every hour for five minutes, one every day for two hours. If you are on the long trip and the first person calls, you make a short stop for them. The long trip becomes a little longer, and nobody minds. The other way round, the first person would wait for two hours.</p>
+<p>You do not prefer the first person because they are more important, but because they can wait the least.</p>
+<p><strong>Where this breaks down:</strong> changing passengers takes time with a real car. In our calculation, it takes nothing at first. We will add it at the end.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">69 percent</span></p><p>In 1973, C. L. Liu and James Layland asked how much load is <em>always</em> safe if one follows this rule, whatever the numbers are. They found a formula for it: with <em>n</em> tasks, the limit is <em>n</em> × (2^(1/<em>n</em>) − 1). For one task, it is 100 percent. For two tasks, it is about 83 percent, for three 78, and with more and more tasks, it goes down to 69.3 percent.</p>
+<p>So with a load of up to 69 percent and priorities by period, you need no further calculation. All deadlines are kept, always. (Again under the conditions from above.)</p>
+<p>The article has about 15 pages, and became one of the most quoted ones about real-time systems. It was theory when it was written. Today, many engineers use the 69 percent as a rule of thumb, often without knowing where the number comes from.</p>
+</section>
+<p>This program prints the table of Liu and Layland. <code class="whole">pow(2.0, 1.0 / n)</code> is the <em>n</em>-th root of 2. (For very many tasks, the formula comes nearer and nearer to the natural logarithm of 2, <code class="whole">log(2.0)</code>.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">bound.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">1</span>; n &lt;= <span class="t-num">5</span>; n++) {
+</span><span class="ln" data-n="7">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d tasks: %5.1f%%\n&quot;</span>, n, <span class="t-num">100</span> * n * (<span class="t-fn">pow</span>(<span class="t-num">2.0</span>, <span class="t-num">1.0</span> / n) - <span class="t-num">1</span>));
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;very many: %.1f%%\n&quot;</span>, <span class="t-num">100</span> * <span class="t-fn">log</span>(<span class="t-num">2.0</span>));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic bound.c -o bound -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic bound.c -o bound -lm">Copy</button></div><div class="cmd"><code>./bound</code><button type="button" class="copy" data-copy="./bound">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 tasks: 100.0%
+2 tasks:  82.8%
+3 tasks:  78.0%
+4 tasks:  75.7%
+5 tasks:  74.3%
+very many: 69.3%</samp></pre></figure></div></div></div>
+<p>If the load is between this limit and 100 percent, the table says nothing. Our motor and camera have 90 percent, more than 82.8, and it works all the same. For such cases, there is an exact method.</p>
+
+<h2 id="the-worst-response-time-calculated">The worst response time, calculated</h2>
+<p>When does a task have to wait the longest? When it becomes due at the same moment as all more important ones. All of them run first, and while our task is working, they interrupt it again and again.</p>
+<p>So we calculate the response time <em>R</em> of a task for this worst moment. It consists of its own work, plus all interruptions during this time. A more important task with a period of 10 comes once in the first 10 milliseconds, twice in 20, three times in 30. In a time <em>R</em>, it comes <em>R</em> / 10 times, <em>rounded up</em>.</p>
+<p><strong>R = own work + for each more important task: (R / its period, rounded up) × its work</strong></p>
+<p>There is a problem: <em>R</em> is on both sides. To know how often we are interrupted, we must know how long we need. And to know how long we need, we must know how often we are interrupted. The way out is to begin with a guess that is certainly too small, and to correct it until nothing changes any more.</p>
+<p>Let us do it for the display from the last chapters. It needs 30 milliseconds. More important are the valve (every 10 ms, 1 ms) and the buttons (every 50 ms, 2 ms):</p>
+<table>
+<thead>
+<tr>
+  <th>Round</th>
+  <th>Guess for R</th>
+  <th>Valve comes</th>
+  <th>Buttons come</th>
+  <th>New R</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>30</td>
+  <td>30 / 10 = 3 times</td>
+  <td>30 / 50, rounded up: once</td>
+  <td>30 + 3 × 1 + 1 × 2 = 35</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>35</td>
+  <td>35 / 10, rounded up: 4 times</td>
+  <td>once</td>
+  <td>30 + 4 × 1 + 1 × 2 = 36</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>36</td>
+  <td>4 times</td>
+  <td>once</td>
+  <td>30 + 4 + 2 = 36</td>
+</tr>
+</tbody>
+</table>
+<p>In the third round, nothing changes. So the display needs at most 36 milliseconds. This is exactly what the simulation in <a href="19-01-what-real-time-means.html">What real time means</a> has shown. But the simulation has only shown one run. This number is valid for <em>all</em> runs.</p>
+<p>In C, it is a function with two loops:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">response.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> period;                         <span class="t-com">/* all times in ms */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> work;                           <span class="t-com">/* in the worst case */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* The worst response time of tasks[i]. The more important tasks stand before</span>
+</span><span class="ln" data-n="11"><span class="t-com">   it. Returns -1 if the deadline is missed. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">response_of</span>(<span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> i)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> r = tasks[i].work;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="17">        <span class="t-key">int</span> next = tasks[i].work;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; i; k++) {
+</span><span class="ln" data-n="20">            <span class="t-key">int</span> times = (r + tasks[k].period - <span class="t-num">1</span>) / tasks[k].period;    <span class="t-com">/* rounded up */</span>
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">            next += times * tasks[k].work;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (next &gt; tasks[i].deadline) {
+</span><span class="ln" data-n="25">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (next == r) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> r;                   <span class="t-com">/* nothing has changed */</span>
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        r = next;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">check</span>(<span class="t-key">const</span> <span class="t-key">char</span> *title, <span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">double</span> load = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="40">        <span class="t-key">int</span> r = <span class="t-fn">response_of</span>(tasks, i);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        load += (<span class="t-key">double</span>)tasks[i].work / tasks[i].period;
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (r &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;  %s: LATE\n&quot;</span>, tasks[i].name);
+</span><span class="ln" data-n="45">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;  %s: %d of %d ms\n&quot;</span>, tasks[i].name, r, tasks[i].deadline);
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;  load %.0f%%\n&quot;</span>, <span class="t-num">100</span> * load);
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">const</span> <span class="t-key">struct</span> task device[] = {
+</span><span class="ln" data-n="55">        {<span class="t-str">&quot;valve&quot;</span>, <span class="t-num">10</span>, <span class="t-num">1</span>, <span class="t-num">5</span>}, {<span class="t-str">&quot;buttons&quot;</span>, <span class="t-num">50</span>, <span class="t-num">2</span>, <span class="t-num">50</span>}, {<span class="t-str">&quot;display&quot;</span>, <span class="t-num">200</span>, <span class="t-num">30</span>, <span class="t-num">200</span>}
+</span><span class="ln" data-n="56">    };
+</span><span class="ln" data-n="57">    <span class="t-key">const</span> <span class="t-key">struct</span> task wrong[] = {{<span class="t-str">&quot;camera&quot;</span>, <span class="t-num">100</span>, <span class="t-num">40</span>, <span class="t-num">100</span>}, {<span class="t-str">&quot;motor&quot;</span>, <span class="t-num">50</span>, <span class="t-num">25</span>, <span class="t-num">50</span>}};
+</span><span class="ln" data-n="58">    <span class="t-key">const</span> <span class="t-key">struct</span> task right[] = {{<span class="t-str">&quot;motor&quot;</span>, <span class="t-num">50</span>, <span class="t-num">25</span>, <span class="t-num">50</span>}, {<span class="t-str">&quot;camera&quot;</span>, <span class="t-num">100</span>, <span class="t-num">40</span>, <span class="t-num">100</span>}};
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">    <span class="t-fn">check</span>(<span class="t-str">&quot;valve, buttons, display&quot;</span>, device, <span class="t-num">3</span>);
+</span><span class="ln" data-n="61">    <span class="t-fn">check</span>(<span class="t-str">&quot;camera first&quot;</span>, wrong, <span class="t-num">2</span>);
+</span><span class="ln" data-n="62">    <span class="t-fn">check</span>(<span class="t-str">&quot;motor first&quot;</span>, right, <span class="t-num">2</span>);
+</span><span class="ln" data-n="63">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="64">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic response.c -o response</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic response.c -o response">Copy</button></div><div class="cmd"><code>./response</code><button type="button" class="copy" data-copy="./response">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>valve, buttons, display
+  valve: 1 of 5 ms
+  buttons: 3 of 50 ms
+  display: 36 of 200 ms
+  load 29%
+camera first
+  camera: 40 of 100 ms
+  motor: LATE
+  load 90%
+motor first
+  motor: 25 of 50 ms
+  camera: 90 of 100 ms
+  load 90%</samp></pre></figure></div></div></div>
+<p><code>(r + period - 1) / period</code> is a division that rounds up, with whole numbers only. For 30 and 10, it is 39 / 10 = 3. For 31, it is 40 / 10 = 4. &quot;LATE&quot; has no number, because the function gives up as soon as the deadline is exceeded. The function ends for certain: <code class="whole">next</code> can only grow, and as soon as it is larger than the deadline, we stop.</p>
+<p>For the camera, the result is 90, as in the second timeline. It has 10 milliseconds left. So you see not only <em>whether</em> it works, but also how much reserve there is.</p>
+
+<h2 id="how-long-is-the-work">How long is the work?</h2>
+<p>All of this depends on one number: how long does a task work <em>in the worst case</em>? This is called the <strong>worst-case execution time</strong>, or <strong>WCET</strong>. It is meant without interruptions, only the work itself.</p>
+<p>It sounds easy. One measures it. But look at this function. It sorts eight values, and counts how many times it has to move one. More moves mean more time, so we use the number of moves in place of a clock:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">wcet.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { N = <span class="t-num">8</span>, RUNS = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Insertion sort. Returns the number of moves. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sort</span>(<span class="t-key">int</span> a[])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> moves = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="13">        <span class="t-key">int</span> value = a[i];
+</span><span class="ln" data-n="14">        <span class="t-key">int</span> k = i;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">while</span> (k &gt; <span class="t-num">0</span> &amp;&amp; a[k - <span class="t-num">1</span>] &gt; value) {
+</span><span class="ln" data-n="17">            a[k] = a[k - <span class="t-num">1</span>];
+</span><span class="ln" data-n="18">            k--;
+</span><span class="ln" data-n="19">            moves++;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        a[k] = value;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> moves;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> <span class="t-key">int</span> reversed[N] = {<span class="t-num">8</span>, <span class="t-num">7</span>, <span class="t-num">6</span>, <span class="t-num">5</span>, <span class="t-num">4</span>, <span class="t-num">3</span>, <span class="t-num">2</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> a[N];
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> most = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">srand</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> run = <span class="t-num">0</span>; run &lt; RUNS; run++) {
+</span><span class="ln" data-n="35">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="36">            a[i] = <span class="t-fn">rand</span>() % <span class="t-num">1000</span>;
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> moves = <span class="t-fn">sort</span>(a);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        total += moves;
+</span><span class="ln" data-n="42">        most = moves &gt; most ? moves : most;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d random tests: %.0f moves on average, at most %d\n&quot;</span>, RUNS, (<span class="t-key">double</span>)total / RUNS, most);
+</span><span class="ln" data-n="45">    <span class="t-fn">memcpy</span>(a, reversed, <span class="t-key">sizeof</span> a);
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;in reverse order: %d moves\n&quot;</span>, <span class="t-fn">sort</span>(a));
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic wcet.c -o wcet</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic wcet.c -o wcet">Copy</button></div><div class="cmd"><code>./wcet</code><button type="button" class="copy" data-copy="./wcet">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 random tests: 14 moves on average, at most 25
+in reverse order: 28 moves</samp></pre></figure></div></div></div>
+<p>A thousand tests, and the worst case was not among them. This is not bad luck. Eight different values can stand in 8 × 7 × 6 × 5 × 4 × 3 × 2 × 1 = 40,320 orders, and only one of them is the worst. The real sensor may deliver just this one some day, for example when the temperature falls steadily.</p>
+<p>So a measurement gives you a <em>lower</em> limit: the worst case is at least so long. To come near the real worst case, you have three tools:</p>
+<ol>
+<li><strong>Think about the worst input.</strong> Read the function, and ask for each loop: how many times at most? For each <code class="whole">if</code>: which way takes longer? Then build this input, and measure <em>it</em>.</li>
+<li><strong>Write code whose time hardly varies.</strong> Then a measured value is already close to the worst one. No loop without a fixed upper limit. No waiting without a time limit. No <code class="whole">malloc</code>, because its time depends on how full the heap is. Sometimes, a simpler method that always takes the same time is better than one that is usually faster.</li>
+<li><strong>Add a reserve.</strong> If the largest measured time is 0.8 ms, calculate with 1.0 or 1.2 ms. How much is enough depends on how dangerous a miss would be.</li>
+</ol>
+<p>On a Cortex-M3 without a cache, an instruction takes nearly always the same time, so this works well. On fast processors with caches, the same function can take ten times longer if its data are not in the cache. There, a good estimate is really difficult. In aircraft and cars, special programs calculate a safe limit from the machine code and a model of the processor.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Measure it during the whole life of the device</span></p><p>Note the longest time of each task in the running device: read a timer before and after the work, and keep the largest value, as with <code class="whole">deadline_done</code>. If it comes near the number with which you have calculated, you learn it before the customer does. But remember that interruptions by other tasks are included in such a measurement.</p>
+</section>
+
+<h2 id="locks-and-interrupts-belong-to-it">Locks and interrupts belong to it</h2>
+<p>The calculation has assumed that a task has to wait only for more important ones. In a real device, there are two more things.</p>
+<p><strong>Interrupt handlers.</strong> They interrupt every task, even the most important one. So each handler is like a further task at the very top of the list. Its period is the smallest distance between two of its events, and its work is the running time of the handler.</p>
+<p>The tick of the RTOS is such a handler, too. It comes every millisecond. Suppose it needs 0.02 milliseconds, together with a change of the task. (This is only an assumption, to show the calculation.) For the display, it is added in the formula like a fourth task. It comes 36 or 37 times during the work, so 37 × 0.02 = 0.74 milliseconds. The result is 36.74 in place of 36. On the chip, we measured 37, in whole milliseconds. This fits.</p>
+<p><strong>Locks.</strong> A less important task can hold up a more important one, too: when it locks the interrupts for a moment. In the next chapters, you will meet locks between tasks that have the same effect. This waiting for a <em>less</em> important task is called <strong>blocking</strong>.</p>
+<p>How often can this happen to our task while it does one job? Only once. If the less important task is just inside a lock when our task becomes due, our task waits until the lock ends. But from then on, the less important task does not run any more until we are finished, so it cannot begin another lock. So one simply adds the <em>longest</em> lock of all less important tasks, once:</p>
+<p><strong>R = own work + longest lock + interruptions by all more important tasks</strong></p>
+<p>An example: the display transfers a picture in 3 milliseconds, and nobody may interrupt this. Then for the valve: 1 + 3 = 4 milliseconds. Its deadline is 5, so this is still all right. If the transfer takes 5 milliseconds, the valve needs 6 and is late, although the load has not changed at all.</p>
+<p>For the buttons, there are interruptions as well. The guess now begins with own work + lock: 2 + 3 = 5. In 5 milliseconds, the valve comes once, so the next value is 2 + 3 + 1 = 6. In 6 milliseconds, it still comes only once. So R = 6.</p>
+
+<figure class="diagram flow" role="img" aria-label="The way to a safe device: list all tasks with period, worst work and deadline. Is the load above 100 percent? Then reduce the work. Otherwise, give priorities by deadline and calculate R for each task. Is each R at most its deadline? If yes, it is good, if no, shorten work or locks."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>List period, worst work, deadline</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is the load above 100%?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node bad"><span>Reduce the work</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Order the priorities by deadline</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Is each R at most its deadline?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node good"><span>All deadlines are kept</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node still"><span>Shorten work or locks, then again</span></span></div></div></div></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">A table in the documentation</span></p><p>Many projects have such a table, and it is one of the most useful pages:</p>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Period</th>
+  <th>Worst work</th>
+  <th>Deadline</th>
+  <th>Priority</th>
+  <th>R</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>valve</td>
+  <td>10 ms</td>
+  <td>1 ms</td>
+  <td>5 ms</td>
+  <td>3</td>
+  <td>1 ms</td>
+</tr>
+<tr>
+  <td>buttons</td>
+  <td>50 ms</td>
+  <td>2 ms</td>
+  <td>50 ms</td>
+  <td>2</td>
+  <td>3 ms</td>
+</tr>
+<tr>
+  <td>display</td>
+  <td>200 ms</td>
+  <td>30 ms</td>
+  <td>200 ms</td>
+  <td>1</td>
+  <td>36 ms</td>
+</tr>
+</tbody>
+</table>
+<p>If somebody wants to add a new task, a line is added, and <code class="whole">response.c</code> calculates again. Then one sees <em>before</em> writing the task whether there is room for it.</p>
+</section>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Priority as importance</span></p><p><strong>What you see:</strong> a device has a load of only 50 percent, and one task is late now and then.</p>
+<p><strong>Why:</strong> the priorities were given by feeling. &quot;The alarm is the most important thing, so it gets the highest priority.&quot; But the alarm task writes a long text to a memory card and needs 80 milliseconds for it. During this time, another task that has to control a motor every 20 milliseconds does not run.</p>
+<p><strong>How to avoid it:</strong> order by deadline. If a really important task is long, divide it into a short urgent part (switch on the siren) and a long part that can wait (write the log). Then each part has a deadline of its own, and gets a fitting priority.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Calculated with the measured average</span></p><p><strong>What you see:</strong> the table says that everything fits. The device misses deadlines now and then.</p>
+<p><strong>Why:</strong> in the column &quot;worst work&quot;, there are average values from the laboratory. There, the sensor delivered calm values, and the radio had good reception. With bad reception, the radio driver tries everything three times.</p>
+<p><strong>How to avoid it:</strong> write behind each number where it comes from: measured with which input, or calculated how. A number without an origin is a guess.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>Tasks with equal priorities are calculated as if the other one did not exist. They take turns, so each one also counts as an interruption for the other.</li>
+<li>The time for sending over a slow connection such as I2C is not counted, although the task waits for it in a loop.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why is the worst moment the one at which all are due together?</strong> Because then, all more important tasks run before ours, and come again as early as possible. If one of them had been due a little earlier, a part of its work would already be done. Liu and Layland have proved this.</p>
+<p><strong>What if a task is not periodic, such as one that reacts to a button?</strong> Take the smallest distance between two events as its period. For a button with 20 ms of debouncing, this is 20 ms. The calculation is then on the safe side.</p>
+<p><strong>Can I use this without an RTOS?</strong> Yes. With interrupts of different priorities, it is the same calculation, only that the NVIC is the scheduler. In <a href="18-02-fast-and-safe-handlers.html">Fast and safe handlers</a>, we counted each handler only once. Now you know how to do it exactly.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="earliest-deadline-first">Earliest deadline first</h2><span class="tag">Deeper</span></summary><p>With fixed priorities, one cannot always use 100 percent of the processor. There is another way: the scheduler always runs the task whose deadline is the <em>nearest at this moment</em>. So the priorities change all the time. This is called <strong>earliest deadline first</strong>, or EDF. Liu and Layland showed in the same article that with it, every load up to 100 percent works (if the deadlines are as long as the periods).</p>
+<p>Why does not everybody use it, then? If there is too much work for a moment, EDF behaves badly: nobody can say beforehand <em>which</em> task will be late, and often one after the other misses its deadline. With fixed priorities, the tasks with the lowest priorities are late first, and the ones at the top still work. For many devices, this is worth more than the last 20 percent of the time. FreeRTOS has only fixed priorities. Zephyr can do EDF as an additional rule among tasks of equal priority, and Linux offers it under the name <code class="whole">SCHED_DEADLINE</code>.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-04/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">How much load?</span></h3><p>What does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">struct</span> task tasks[] = {{<span class="t-str">&quot;audio&quot;</span>, <span class="t-num">5</span>, <span class="t-num">2</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">20</span>, <span class="t-num">5</span>}, {<span class="t-str">&quot;log&quot;</span>, <span class="t-num">100</span>, <span class="t-num">10</span>}};
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> percent = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="15">        percent += <span class="t-num">100</span> * tasks[i].work / tasks[i].period;
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;with %s: %d%%\n&quot;</span>, tasks[i].name, percent);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>The order is already by period, and each deadline is as long as the period. Is a further calculation needed, or is the table of Liu and Layland enough? And how large may the work of <code class="whole">log</code> be at most, in whole milliseconds, so that the table is still enough?</p>
+
+<details class="hint"><summary>Hint</summary><p>For three tasks, the exact limit is 77.98 percent. The table shows it rounded to 78.0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>with audio: 40%
+with radio: 65%
+with log: 75%</samp></pre></figure>
+<p>75 percent is less than 77.98, so all deadlines are kept, without any further calculation. The other two need 65 percent, so 12.98 are left for <code class="whole">log</code>: at most 12 whole milliseconds. With 13, it would be 78 percent, a tiny bit too much for the table. (It may still work, but then you have to calculate the response times.)</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">How often does it come?</span></h3><p>Complete <code class="whole">interruptions</code>. It returns how often a task with the period <code class="whole">period</code> becomes due in a time of <code class="whole">time</code> milliseconds, if it is due for the first time at the very beginning. This is <code class="whole">time / period</code>, rounded up. For the time 0, it is 0.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">interruptions</span>(<span class="t-key">int</span> time, <span class="t-key">int</span> period)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="6">    (<span class="t-key">void</span>)period;
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> time;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> <span class="t-key">int</span> times[] = {<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">9</span>, <span class="t-num">10</span>, <span class="t-num">11</span>, <span class="t-num">30</span>, <span class="t-num">31</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">7</span>; i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;in %d ms: %d times\n&quot;</span>, times[i], <span class="t-fn">interruptions</span>(times[i], <span class="t-num">10</span>));
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>At 9 and at 10, it is once. At 11, it is twice, because the task becomes due again at 10.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">interruptions</span>(<span class="t-key">int</span> time, <span class="t-key">int</span> period)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> (time + period - <span class="t-num">1</span>) / period;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">int</span> times[] = {<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">9</span>, <span class="t-num">10</span>, <span class="t-num">11</span>, <span class="t-num">30</span>, <span class="t-num">31</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">7</span>; i++) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;in %d ms: %d times\n&quot;</span>, times[i], <span class="t-fn">interruptions</span>(times[i], <span class="t-num">10</span>));
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>in 0 ms: 0 times
+in 1 ms: 1 times
+in 9 ms: 1 times
+in 10 ms: 1 times
+in 11 ms: 2 times
+in 30 ms: 3 times
+in 31 ms: 4 times</samp></pre></figure></div></div></div>
+<p>Why only once with exactly 10? If our task is finished at 10, the next interruption comes too late to disturb it.</p>
+</details><p>Save your program as <code>my-work/19-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong order</span></h3><p>This program should give the highest priority to the task with the shortest <em>deadline</em>. For equal deadlines, the order of the names decides. But the most relaxed task gets the highest priority. Correct the comparison function.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">12</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">struct</span> task *x = a;
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">struct</span> task *y = b;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> y-&gt;period - x-&gt;period;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> task tasks[] = {
+</span><span class="ln" data-n="22">        {<span class="t-str">&quot;display&quot;</span>, <span class="t-num">200</span>, <span class="t-num">200</span>}, {<span class="t-str">&quot;valve&quot;</span>, <span class="t-num">10</span>, <span class="t-num">5</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">50</span>, <span class="t-num">50</span>}, {<span class="t-str">&quot;alarm&quot;</span>, <span class="t-num">1000</span>, <span class="t-num">3</span>},
+</span><span class="ln" data-n="23">        {<span class="t-str">&quot;buttons&quot;</span>, <span class="t-num">50</span>, <span class="t-num">50</span>}
+</span><span class="ln" data-n="24">    };
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">qsort</span>(tasks, <span class="t-num">5</span>, <span class="t-key">sizeof</span> tasks[<span class="t-num">0</span>], compare);
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;priority %d: %s (%d ms)\n&quot;</span>, <span class="t-num">5</span> - i, tasks[i].name, tasks[i].deadline);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">qsort</code> puts <code class="whole">x</code> first if the result is negative. For equal deadlines, return the result of <code class="whole">strcmp</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">12</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">struct</span> task *x = a;
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">struct</span> task *y = b;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (x-&gt;deadline != y-&gt;deadline) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> x-&gt;deadline &lt; y-&gt;deadline ? -<span class="t-num">1</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(x-&gt;name, y-&gt;name);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> task tasks[] = {
+</span><span class="ln" data-n="25">        {<span class="t-str">&quot;display&quot;</span>, <span class="t-num">200</span>, <span class="t-num">200</span>}, {<span class="t-str">&quot;valve&quot;</span>, <span class="t-num">10</span>, <span class="t-num">5</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">50</span>, <span class="t-num">50</span>}, {<span class="t-str">&quot;alarm&quot;</span>, <span class="t-num">1000</span>, <span class="t-num">3</span>},
+</span><span class="ln" data-n="26">        {<span class="t-str">&quot;buttons&quot;</span>, <span class="t-num">50</span>, <span class="t-num">50</span>}
+</span><span class="ln" data-n="27">    };
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">qsort</span>(tasks, <span class="t-num">5</span>, <span class="t-key">sizeof</span> tasks[<span class="t-num">0</span>], compare);
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;priority %d: %s (%d ms)\n&quot;</span>, <span class="t-num">5</span> - i, tasks[i].name, tasks[i].deadline);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>priority 5: alarm (3 ms)
+priority 4: valve (5 ms)
+priority 3: buttons (50 ms)
+priority 2: radio (50 ms)
+priority 1: display (200 ms)</samp></pre></figure></div></div></div>
+<p><code class="whole">alarm</code> comes only once per second at most, but then it must be finished within 3 milliseconds. So it comes first. By the period, it would have been last.</p>
+</details><p>Save your program as <code>my-work/19-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The table as a program</span></h3><p>Write <code class="whole">ex4.c</code>. It reads one task per line from standard input, the most important one first: <code>NAME PERIOD WORK DEADLINE</code>. The command line may contain one number: the longest lock in milliseconds. To keep it simple, it is added for every task, also for the least important one. Without it, the lock is 0. For <code class="whole">./ex4 3</code> and the lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">valve 10 1 5
+</span><span class="ln" data-n="2">buttons 50 2 50
+</span><span class="ln" data-n="3">display 200 30 200
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">valve: 4 of 5 ok
+</span><span class="ln" data-n="2">buttons: 6 of 50 ok
+</span><span class="ln" data-n="3">display: 39 of 200 ok
+</span><span class="ln" data-n="4">load 29%
+</span></code></pre></figure>
+<p>Calculate each response time as in this chapter, with the lock added to the own work. If the response time is larger than the deadline, print <code class="whole">NAME: LATE</code>. The load is rounded to the nearest whole number. The exit status is 0 if all are in time, otherwise 1.</p>
+<p>NAME has at most 15 characters. PERIOD is from 1 to 1,000,000, WORK and DEADLINE from 1 to PERIOD, and the lock from 0 to 1,000,000. There are at most 30 tasks. A wrong line, or too many: <code class="whole">line N: wrong</code> on stderr and exit status 2. Wrong use: <code class="whole">Usage: ex4 [LOCK]</code> on stderr and 2. Without any task, print only <code class="whole">load 0%</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Take <code class="whole">response_of</code> from this chapter. Begin with <code class="whole">r = work + lock</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Numbers can become large: 30 tasks with up to 1,000,000. Stop as soon as <code class="whole">next</code> is larger than the deadline, and use <code class="whole">long</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">30</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">17</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> period;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> work;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> deadline;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">in_range</span>(<span class="t-key">long</span> n, <span class="t-key">long</span> most)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= most;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %ld %ld %ld %1s&quot;</span>, t-&gt;name, &amp;t-&gt;period, &amp;t-&gt;work, &amp;t-&gt;deadline, rest) == <span class="t-num">4</span>
+</span><span class="ln" data-n="24">           &amp;&amp; t-&gt;name[<span class="t-num">15</span>] == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;period, LARGEST) &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;work, t-&gt;period)
+</span><span class="ln" data-n="25">           &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;deadline, t-&gt;period);
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* -1 if the deadline is missed. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">response_of</span>(<span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> i, <span class="t-key">long</span> lock)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">long</span> r = tasks[i].work + lock;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="34">        <span class="t-key">long</span> next = tasks[i].work + lock;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; i; k++) {
+</span><span class="ln" data-n="37">            next += (r + tasks[k].period - <span class="t-num">1</span>) / tasks[k].period * tasks[k].work;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (next &gt; tasks[i].deadline) {
+</span><span class="ln" data-n="40">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (next == r) {
+</span><span class="ln" data-n="43">            <span class="t-key">return</span> r;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        r = next;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">struct</span> task tasks[MOST] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="52">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="53">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="54">    <span class="t-key">long</span> lock = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="57">    <span class="t-key">double</span> load = <span class="t-num">0</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (argc &gt; <span class="t-num">2</span> || (argc == <span class="t-num">2</span> &amp;&amp; (end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || lock &lt; <span class="t-num">0</span> || lock &gt; LARGEST))) {
+</span><span class="ln" data-n="60">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 [LOCK]\n&quot;</span>);
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;tasks[count])) {
+</span><span class="ln" data-n="65">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="66">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68">        count++;
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="71">        <span class="t-key">long</span> r = <span class="t-fn">response_of</span>(tasks, i, lock);
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">        load += (<span class="t-key">double</span>)tasks[i].work / (<span class="t-key">double</span>)tasks[i].period;
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (r &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="75">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: LATE\n&quot;</span>, tasks[i].name);
+</span><span class="ln" data-n="76">            ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="77">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="78">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %ld of %ld ok\n&quot;</span>, tasks[i].name, r, tasks[i].deadline);
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-fn">printf</span>(<span class="t-str">&quot;load %.0f%%\n&quot;</span>, <span class="t-num">100</span> * load);
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="83">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 3</code><button type="button" class="copy" data-copy="./ex4 3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3)</span></figcaption><pre tabindex="0"><samp>valve: 4 of 5 ok
+buttons: 6 of 50 ok
+display: 39 of 200 ok
+load 29%</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>camera: 40 of 100 ok
+motor: LATE
+load 90%</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>load 0%</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>a 10 11 10
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 [LOCK]</samp></pre></figure></div></div></div>
+<p>It is cautious to add the same lock for everybody. The least important task has nobody below it, so it never has to wait for a lock of a less important one. Whoever wants to know it exactly takes a separate number for each task.</p>
+</details><p>Save your program as <code>my-work/19-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Find the order</span></h3><p>If each task may have to wait for a different time because of locks, then the order by deadline is no longer always the best one. But there is a simple method that always finds an order if there is one:</p>
+<ol>
+<li>Look for a task that keeps its deadline <em>even at the very bottom</em>, below all others. For this, it does not matter in which order the others are.</li>
+<li>If there is one, it gets the lowest free priority. Remove it from the list, and begin again with the rest.</li>
+<li>If there is none, no order works at all.</li>
+</ol>
+<p>Write <code class="whole">ex5.c</code>. It reads lines of the form <code>NAME PERIOD WORK DEADLINE LOCK</code>. LOCK is the time for which this task may have to wait because of locks of others, and is added to its own work. (To keep it simple, this number stays the same, whatever priority the task gets.) If several tasks could be at the bottom, take the one that stands <em>last</em> in the input. For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">camera 100 40 100 0
+</span><span class="ln" data-n="2">motor 50 25 50 0
+</span></code></pre></figure>
+<p>it prints the order, the most important one first, with the response times:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">motor 25
+</span><span class="ln" data-n="2">camera 90
+</span></code></pre></figure>
+<p>If there is no order, print <code class="whole">impossible</code>, and end with exit status 1. The limits are those of exercise 4, with LOCK from 0 to 1,000,000. A wrong line: <code class="whole">line N: wrong</code> on stderr, exit status 2. Without any task, nothing is printed, and the exit status is 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a function that calculates the response time of task <code class="whole">i</code>, if all tasks that are <em>not yet placed</em> are more important than it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Fill an array <code class="whole">order</code> from the end: the first task that you find goes to the last place.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MOST = <span class="t-num">30</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[<span class="t-num">17</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> period;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> work;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> deadline;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> lock;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> response;
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> placed;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">in_range</span>(<span class="t-key">long</span> n, <span class="t-key">long</span> most)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= most;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %ld %ld %ld %ld %1s&quot;</span>, t-&gt;name, &amp;t-&gt;period, &amp;t-&gt;work, &amp;t-&gt;deadline,
+</span><span class="ln" data-n="29">                  &amp;t-&gt;lock, rest) == <span class="t-num">5</span>
+</span><span class="ln" data-n="30">           &amp;&amp; t-&gt;name[<span class="t-num">15</span>] == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;period, LARGEST) &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;work, t-&gt;period)
+</span><span class="ln" data-n="31">           &amp;&amp; <span class="t-fn">in_range</span>(t-&gt;deadline, t-&gt;period) &amp;&amp; t-&gt;lock &gt;= <span class="t-num">0</span> &amp;&amp; t-&gt;lock &lt;= LARGEST;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-com">/* Is task i in time, if all others that are not placed yet go before it? */</span>
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fits_below</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> task *t = &amp;tasks[i];
+</span><span class="ln" data-n="38">    <span class="t-key">long</span> r = t-&gt;work + t-&gt;lock;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="41">        <span class="t-key">long</span> next = t-&gt;work + t-&gt;lock;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; count; k++) {
+</span><span class="ln" data-n="44">            <span class="t-key">if</span> (k != i &amp;&amp; !tasks[k].placed) {
+</span><span class="ln" data-n="45">                next += (r + tasks[k].period - <span class="t-num">1</span>) / tasks[k].period * tasks[k].work;
+</span><span class="ln" data-n="46">            }
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (next &gt; t-&gt;deadline) {
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        <span class="t-key">if</span> (next == r) {
+</span><span class="ln" data-n="52">            t-&gt;response = r;
+</span><span class="ln" data-n="53">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="54">        }
+</span><span class="ln" data-n="55">        r = next;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="62">    <span class="t-key">int</span> order[MOST];
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;tasks[count])) {
+</span><span class="ln" data-n="66">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="67">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="68">        }
+</span><span class="ln" data-n="69">        count++;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">for</span> (<span class="t-key">int</span> place = count - <span class="t-num">1</span>; place &gt;= <span class="t-num">0</span>; place--) {
+</span><span class="ln" data-n="72">        <span class="t-key">int</span> found = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">        <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span> &amp;&amp; found &lt; <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="75">            <span class="t-key">if</span> (!tasks[i].placed &amp;&amp; <span class="t-fn">fits_below</span>(i)) {
+</span><span class="ln" data-n="76">                found = i;
+</span><span class="ln" data-n="77">            }
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (found &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="80">            <span class="t-fn">printf</span>(<span class="t-str">&quot;impossible\n&quot;</span>);
+</span><span class="ln" data-n="81">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        tasks[found].placed = <span class="t-key">true</span>;
+</span><span class="ln" data-n="84">        order[place] = found;
+</span><span class="ln" data-n="85">    }
+</span><span class="ln" data-n="86">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="87">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %ld\n&quot;</span>, tasks[order[i]].name, tasks[order[i]].response);
+</span><span class="ln" data-n="88">    }
+</span><span class="ln" data-n="89">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="90">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>motor 25
+camera 90</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>b 7
+a 7
+c 28</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>impossible</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>a 10 6 10
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>To try all orders of 30 tasks would take longer than the universe has existed. This method needs at most 30 + 29 + 28 + ... tries, because the question &quot;does it fit at the very bottom?&quot; does not depend on the order of the others. It was found by Neil Audsley in about 1991.</p>
+</details><p>Save your program as <code>my-work/19-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The load is 70 percent. What do you know?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>All deadlines are kept.</span><span class="fb" hidden>With the wrong priorities, one may be missed even with a small load.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>There is enough time altogether, but whether each task gets it in time is still open</span><span class="fb" hidden>Yes. This depends on the priorities.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>30 percent of the tasks are late.</span><span class="fb" hidden>The load says nothing about this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The load is only a first check.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which task gets the highest priority in the rate monotonic order?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the one with the shortest period</span><span class="fb" hidden>Yes. It can wait the least.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the one that is most important for the customer</span><span class="fb" hidden>This is the most frequent mistake.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the one with the most work</span><span class="fb" hidden>Then all others would have to wait for a long time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The priority is a tool, not a medal.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A task works for 4 ms. More important is only one, with a period of 5 ms and 2 ms of work. How long is the worst response time?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>6 ms</span><span class="fb" hidden>In 6 ms, the more important one comes twice.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>7 ms</span><span class="fb" hidden>Only whole runs of the other task count here.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>8 ms</span><span class="fb" hidden>Yes. 4 + 2 = 6, then 4 + 2 × 2 = 8, and in 8 ms it still comes twice.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Calculate until nothing changes any more.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You have measured a function 10,000 times. The longest time was 300 microseconds. What is its worst case?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>300 microseconds</span><span class="fb" hidden>This was only the worst among the tested ones.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>at least 300 microseconds</span><span class="fb" hidden>Yes. A measurement is a lower limit.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>at most 300 microseconds</span><span class="fb" hidden>No test can prove this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Look for the worst input, and add a reserve.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A less important task locks the interrupts for 2 ms. Who has to wait longer because of this?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>nobody, because it is less important</span><span class="fb" hidden>A lock holds up everybody.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>only tasks that are even less important</span><span class="fb" hidden>They have to wait anyway.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>all more important tasks</span><span class="fb" hidden>Yes. So the longest lock is added to their response time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>R = own work + longest lock + interruptions.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Load = work / period, added up. Above 100 percent, it is impossible.</li>
+<li>Rate monotonic: the shorter the period, the higher the priority. If deadlines are shorter than periods, go by the deadline.</li>
+<li>If each deadline is as long as the period, up to 69 percent are always safe (three tasks: 78, two tasks: 83).</li>
+<li>Exactly: R = own work + longest lock + for each more important one (R / period, rounded up) × work. Repeat until R stays the same.</li>
+<li>WCET: the longest time of the work itself. A measurement is only a lower limit.</li>
+<li>Interrupt handlers count as the most important tasks.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>small load, a task is late</td>
+  <td>wrong order, or a long lock</td>
+</tr>
+<tr>
+  <td>fits in the table, not in the device</td>
+  <td>average in place of worst case</td>
+</tr>
+<tr>
+  <td>load near 100 percent</td>
+  <td>no reserve for the next feature</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Up to now, our tasks have worked side by side, and none of them has needed anything from another one. In a real device, the sensor measures, the control calculates, and the display shows the result. How do the values come from one task to the other, without a lost or half-written one? For this, there are <span class="soon" title="This chapter is not written yet">queues</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-04-will-it-meet-its-deadline"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-03-first-freertos-program.html"><small>Previous</small>First FreeRTOS program</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
