@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-08 to 17-99 one after the other** (17-05 to 17-07 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
+**Write 17-08 to 17-99 one after the other** (17-06 and 17-07 are written and checked, the beginner reviews are still missing). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1; receiving needs a running timer such as SysTick, otherwise QEMU sleeps), PL022 SPI 0x40020000 (loopback tried), I2C at 0x4002a000 with `-device tmp105,address=0x48` and `-device at24c-eeprom,address=0x50,rom-size=256` (tried).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-05, Sinclair X-10, December 1964 (seen in a search): en.wikipedia.org/wiki/Sinclair_Radionics, oldwww.nvg.ntnu.no/sinclair/audio/x-10.htm. That the transistors became hot between on and off: general knowledge about class D amplifiers.
 - 17-04, the mouse of Douglas Engelbart with two wheels, ball mice: general knowledge. Everything else tried out on the PC.
 - 17-03, the clock of the IBM PC, 14.31818 MHz / 12 / 65536 = 18.2: general knowledge. Dual timer, timer 0 and NVIC of the board: tried out in QEMU.
 - 17-02, Jack Ganssle and 18 switches, up to 157 ms when released (seen in a search): ganssle.com/debouncing.htm. Everything else tried out on the PC and in QEMU.
@@ -356,6 +357,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 17-05: PWM outputs are not in QEMU for our board, so the driver was tested against simulated registers only.
 - 17-04: input capture and encoder mode are not in QEMU for our board, so everything is simulated on the PC.
 - 16-99: thermostat 11 ran only in QEMU, never on a real board. Characters that arrive faster than one per millisecond would be lost there; the chapter says so.
 - 16-13: the race before `wfi`, tail-chaining and jitter are only described.
@@ -613,6 +615,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | debouncing | the cautious receptionist who notes who is in the building | a receptionist recognises the person | 17-02 |
 | timer | a water wheel with a gear and a bucket that tips over | a stream changes its speed, a quartz hardly does | 17-03 |
 | input capture | the photo at the finish of a race | the camera takes many photos, the timer has one place | 17-04 |
+| PWM | a tap that can only be fully open or closed, and a bucket | with a glass in place of a bucket, one sees every gush | 17-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -822,6 +825,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-02 | bouncing, falling and rising edge, debouncing, button.h (`button_update`, `BUTTON_PRESSED`, `BUTTON_RELEASED`), event against state, long press, capacitor, [Deeper] vertical counters |
 | 17-03 | timer, prescaler, reload value, round, flag, timer.h (`timer_calculate`, `timer_start`, `timer_done`), NVIC, `ISER`, startup.c with 32 more places, stopwatch, preload, [Deeper] chaining timers, spreading the remainder |
 | 17-04 | period, frequency, hertz, input capture, capture register, overcapture, pulse width, duty cycle (short), measuring the time against counting, encoder, quadrature, A and B, lost step, homing, index, [Deeper] counting overflows, filter |
+| 17-05 | PWM, compare register, resolution (steps, bits), pwm.h (`pwm_start`, `pwm_set`), servo, preload of the compare value, transistor (electronic switch), H bridge, dead time, gamma correction, ramp, [Deeper] dithering, edge-aligned, center-aligned, break input |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1028,6 +1032,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-02 | believe a new level only after 20 ms of quiet; once needs an event, as long as needs a state | an interrupt is best for a button | true story with numbers: the red button |
 | 17-03 | clock / prescaler / (reload + 1); smallest prescaler that fits; the handler deletes the flag first | an interrupt needs only one permission | true story: 18.2 ticks per second |
 | 17-04 | the timer notes the time itself; differences in the width of the timer; no edge means no new value | an encoder must be debounced | numbers: 1007.5 in place of 1000 |
+| 17-05 | steps = clock / frequency; compare goes from 0 to reload + 1; begin with 0 | PWM needs the program at every pulse | true story: an amplifier ahead of its time |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1315,7 +1320,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 17-02-button-debounce | Button debounce | reviewed
 - 17-03-timers | Timers | reviewed
 - 17-04-input-capture-and-encoders | Input capture and encoders | reviewed
-- 17-05-pwm | PWM | todo
+- 17-05-pwm | PWM | reviewed
 - 17-06-real-time-clock | Real-time clock | todo
 - 17-07-adc-and-dac | ADC and DAC | todo
 - 17-08-uart | UART | todo

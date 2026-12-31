@@ -760,8 +760,8 @@ Before finishing a chapter, check its text against its lines here and update the
 17-03 | reviewed | timer interrupts
 17-04 | reviewed | input capture
 17-04 | reviewed | encoder mode
-17-05 | todo | PWM
-17-05 | todo | duty cycle and resolution
+17-05 | reviewed | PWM
+17-05 | reviewed | duty cycle and resolution
 17-06 | todo | RTC
 17-06 | todo | keeping time without power
 17-07 | todo | ADC
