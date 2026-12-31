@@ -862,9 +862,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-10 | reviewed | rollback
 19-11 | reviewed | image signing
 19-11 | reviewed | secure boot overview
-19-12 | todo | JTAG/SWD
-19-12 | todo | OpenOCD and gdbserver
-19-12 | todo | logic analyser basics
+19-12 | reviewed | JTAG/SWD
+19-12 | reviewed | OpenOCD and gdbserver
+19-12 | reviewed | logic analyser basics
 19-13 | todo | MISRA C overview
 19-13 | todo | rules, deviations and tools
 19-99 | todo | part project and mixed revision quiz

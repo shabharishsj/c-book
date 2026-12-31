@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 19-12 (Hardware debugging)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 19-13 (MISRA C)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -128,6 +128,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 19-12, JTAG, group founded 1985, boards that could no longer be tested with needles, IEEE 1149.1 in 1990 (seen in a search): en.wikipedia.org/wiki/JTAG, semiengineering.com/knowledge_centers/standards-laws/standards/ieee-1149.
 - 19-11, PlayStation 3, fail0verflow, 27C3 in Berlin, December 2010, same random number in ECDSA (seen in a search): fahrplan.events.ccc.de/congress/2010/Fahrplan/attachments/1780_27c3_console_hacking_2010.pdf, games.slashdot.org/story/10/12/29/204253. Cyber Resilience Act, fully from December 2027 on: general knowledge.
 - 19-10, LockState, 7 or 8 August 2017, firmware of the 7000i sent to about 500 locks 6000i (seen in a search): theregister.com/2017/08/11/lockstate_bricks_smart_locks_with_dumb_firmware_upgrade, threatpost.com, bitdefender.com/blog/hotforsecurity/smart-locks-receive-bad-update-hundreds-taken-offline.
 - 19-09, bootstrap, switches at the front of the PDP-8: general knowledge.
@@ -396,6 +397,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-12: OpenOCD, real probes, logic analysers, RTT, SWO, ETM and MTB are only described (no board). Attaching, watchpoints and packets were tried with the GDB server in QEMU.
 - 19-11: no signature was checked on the chip; secure boot, fuses and libraries for chips are only described. SHA-256 was compared with sha256sum for 0, 13, 55, 56 and 1000 bytes.
 - 19-10: the receiver of an update is only described; the emulator puts the image into the free place. Flash is played by plain memory.
 - 19-09: locking of sectors, tidying up peripherals and the restart before the jump are only described.
@@ -724,6 +726,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | bootloader | the night porter who hands the hotel over to the day team | a porter can come back at any time, a bootloader only after a restart | 19-09 |
 | update | the new bridge beside the old one | the old bridge is torn down in the end, the old program stays | 19-10 |
 | signature | the seal of the king | a wax seal can be moved to another letter, a signature fits only one content | 19-11 |
+| GDB, server, probe, chip | interpreters at a conference | humans notice when an answer makes no sense | 19-12 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -971,6 +974,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-09 | bootloader and application, flash layout, boot.ld and app.ld, image with a header (`struct header`, `image_check`), pack.c (tool on the PC), the jump (`VTOR`, `msp`, `bx`), `noreturn`, what must be tidied up, restart.h (`NOTE`, `restart`), `AIRCR`, `-device loader` of QEMU, MCUboot, [Deeper] chain of loaders |
 | 19-10 | A/B places, number of the product in the header, choose.h (`choose`), tries as bits in the flash, notes.h (one sector per place), confirmation, rollback, steps of a receiver, pieces with offset, recovery image, delta update, sending to few devices first, testing a power failure at every moment (cut.c), [Deeper] half-written cells |
 | 19-11 | cryptographic hash, SHA-256 (sha256.h), private and public key, signature, RSA with small numbers, Ed25519, `openssl pkeyutl`, secure boot, fuses, root of trust, chain of trust, rollback protection, HMAC (one paragraph), encryption (one line), Cyber Resilience Act, [Expert] same k in ECDSA |
+| 19-12 | debug port, SWD, JTAG, debug probe, GDB server, OpenOCD, attaching to a running device, watchpoints and their number, remote protocol (`$m0,4#fd`), stopping is dangerous, ring of events, logic analyser, oscilloscope, sampling rate, aliasing, trigger, [Deeper] ETM, MTB, DWT |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1215,6 +1219,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-09 | check magic, size, CRC in this order; VTOR, stack, jump; a note in the RAM over a restart | jumping to the application is enough | finished demo: two programs in one flash |
 | 19-10 | never write over what is still needed; the most important mark comes last; confirm only when the next update can be received | a right CRC means that the firmware fits | true story: the locks of LockState |
 | 19-11 | a CRC is against accidents, a signature against people; everybody checks, one signs; a signature never expires | a right CRC proves who made it | broken program: the forged image with a right CRC |
+| 19-12 | follow the signal from the peripheral to the code; the debugger stops the core, not the world; too few samples give a wrong picture without a word | stopping the core stops the device | a device that hangs, found with nine commands |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1546,7 +1551,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 19-09-bootloader | Bootloader | reviewed
 - 19-10-firmware-update | Firmware update | reviewed
 - 19-11-trusted-firmware | Trusted firmware | reviewed
-- 19-12-hardware-debugging | Hardware debugging | todo
+- 19-12-hardware-debugging | Hardware debugging | reviewed
 - 19-13-misra-c | MISRA C | todo
 - 19-99 Part 19 wrap-up - todo
   - Project: thermostat v14: FreeRTOS tasks

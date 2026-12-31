@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware debugging - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-12" data-slug="19-12-hardware-debugging">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Hardware debugging</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-12</p>
+<h1>Hardware debugging</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>A device prints one line, and then nothing more comes:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">waiting for the sensor
+</span></code></pre></figure>
+<p>There is no error message and no crash. The program is in the flash, and it is running, but nobody knows where. You could put in more <code class="whole">say</code>, build again, flash again, try again. If the mistake appears only once a day, this takes weeks.</p>
+<p>There is another way. One connects a cable to the <em>running</em> device, stops it for a moment, and looks inside: at which line it is, what is in each variable, what is in each register of each peripheral. In this chapter, you do this. For this device, it takes nine commands, and at the end, it goes on running, without having been restarted.</p>
+<p>You already know GDB, and also with a chip (<a href="16-07-cross-compiling.html">Cross-compiling</a>, <a href="16-12-images-and-flashing.html">Images and flashing</a>). Now we look at what is between GDB and the chip: what the cable does, what can be seen with it, and what one must not do. And about the second important tool on the desk of a firmware developer, the logic analyser.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain what SWD, JTAG, a debug probe and a GDB server are</li>
+<li>Attach to a running device, and find out why it hangs</li>
+<li>Let the hardware report who changes a variable</li>
+<li>Say why one must not simply stop some devices</li>
+<li>Choose the right sampling rate for a logic analyser, and avoid the usual mistakes</li>
+</ul>
+</section>
+
+<h2 id="the-door-into-the-chip">The door into the chip</h2>
+<p>In nearly every microcontroller, there is a small second unit beside the core. It is called the <strong>debug port</strong>. It has access to the same bus as the core. So it can read and write all of the memory and all registers of the peripherals, even while the core is running. And it can stop the core, let it go on, or let it execute a single instruction.</p>
+<p>This unit needs only a few pins to the outside. There are two common ways:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>SWD (<em>Serial Wire Debug</em>)</th>
+  <th>JTAG</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Wires</td>
+  <td>2: clock (SWCLK) and data (SWDIO), plus ground</td>
+  <td>4 or 5: TCK, TMS, TDI, TDO, and perhaps TRST</td>
+</tr>
+<tr>
+  <td>Where</td>
+  <td>only Arm Cortex</td>
+  <td>nearly all processors, also RISC-V, and large chips</td>
+</tr>
+<tr>
+  <td>Several chips on one cable</td>
+  <td>hardly</td>
+  <td>yes, one behind the other in a chain</td>
+</tr>
+</tbody>
+</table>
+<p>On a Cortex-M, one nearly always takes SWD, because pins are precious. In addition, one connects ground, the supply voltage (so that the probe knows which level is &quot;high&quot;) and best of all also the reset pin.</p>
+<p>A PC cannot speak SWD. For this, there is a <strong>debug probe</strong>, a small box between USB and the chip, such as ST-LINK, J-Link, or a probe with the open standard CMSIS-DAP. On many development boards, one is already built in.</p>
+<p>And on the PC, there is a program that knows the probe and the chip: the <strong>GDB server</strong>. The most widely used free one is <strong>OpenOCD</strong>. So there is a whole chain between your keyboard and the core:</p>
+
+<figure class="diagram layers" role="img" aria-label="The chain from top to bottom: GDB knows your source code. Over a network connection, it talks to the GDB server OpenOCD, which knows the probe and the chip. Over USB, it talks to the debug probe. Over SWD, the probe talks to the debug port in the chip, which controls core and memory."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>GDB</b><span>knows your source code and the ELF file</span></div><div class="layer"><b>GDB server (OpenOCD)</b><span>knows the probe and the chip</span><span>port 3333 on your PC</span></div><div class="layer"><b>Debug probe</b><span>speaks USB on one side and SWD on the other</span></div><div class="layer"><b>Debug port in the chip</b><span>reads, writes, stops, continues</span></div><div class="layer"><b>Core, memory, peripherals</b><span>your program</span></div></div></div></figure>
+<p>Why is GDB not enough by itself? It knows <code class="whole">main</code> and <code class="whole">ticks</code>, but it does not know how to erase the flash of your chip. The server knows this, but nothing about C. Between them, there is only a simple language, which you will see in a moment.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The interpreter chain at a conference</span></p><p>A guest speaks only Japanese, and you only English. There is no interpreter for both. So one translates from English to French, and the next one from French to Japanese. Each of them knows only two languages, and none of them knows what the conversation is about.</p>
+<p>If something does not work, ask first <em>at which place</em> in the chain. If the server does not find the probe, it is of no use to change something in GDB.</p>
+<p><strong>Where this breaks down:</strong> human interpreters notice when an answer makes no sense. This chain passes on everything, also the nonsense from a loose cable.</p>
+</section>
+<p>With a real board, it looks like this. (NOT TESTED: no board was connected for this book. The names of the files depend on your probe and your chip.)</p>
+
+<figure class="term"><figcaption>Terminal <span class="flag flag-bad">NOT TESTED: needs a real board with a debug probe</span></figcaption><pre tabindex="0"><samp><kbd>$ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg</kbd></samp></pre></figure>
+<p>And in a second terminal, <code>gdb-multiarch program.elf</code>, and there <code>target extended-remote :3333</code>. From here on, everything is as in the emulator: QEMU contains such a server, too, on the same port if you want.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Made for solder joints</span></p><p>JTAG stands for <em>Joint Test Action Group</em>. This was a group of engineers from several companies, and it met for the first time in the middle of the 1980s. They were not interested in software at all. Their problem was solder.</p>
+<p>At that time, chips became smaller, and their legs disappeared under the housing. Until then, one had tested a finished board by pressing needles onto all connections. Now one could no longer reach many of them. So the idea was: put a small circuit behind each pin that can read it and set it. All of these circuits are connected in a long chain. Then chip A sets a pin to 1, and chip B says whether it has arrived there. If not, a solder joint is bad.</p>
+<p>In 1990, this became a standard, IEEE 1149.1. And since every larger chip now had this chain anyway, the makers used it for something else as well: to look into the processor. Today, most people think that JTAG was invented for debugging.</p>
+</section>
+
+<h2 id="what-is-it-doing-just-now">What is it doing just now?</h2>
+<p>This is our device from the beginning. A timer plays the sensor: when it reports, the measurement is ready.</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">stuck.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> TIMER_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000000</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> TIMER_VALUE   (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000004</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> TIMER_RELOAD  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000008</span>)
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> TIMER_FLAG    (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x4000000C</span>)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">bool</span> measured;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    TIMER_FLAG = <span class="t-num">1</span>;                             <span class="t-com">/* delete the flag */</span>
+</span><span class="ln" data-n="16">    measured = <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wait_for_sensor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (!measured) {
+</span><span class="ln" data-n="22">        <span class="t-com">/* wait */</span>
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    TIMER_RELOAD = <span class="t-num">25000</span> - <span class="t-num">1</span>;                   <span class="t-com">/* one millisecond */</span>
+</span><span class="ln" data-n="29">    TIMER_VALUE = <span class="t-num">25000</span> - <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    TIMER_CONTROL = <span class="t-num">9</span>;                          <span class="t-com">/* on, with interrupt */</span>
+</span><span class="ln" data-n="31">    <span class="t-fn">say</span>(<span class="t-str">&quot;waiting for the sensor\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">wait_for_sensor</span>();
+</span><span class="ln" data-n="33">    <span class="t-fn">say</span>(<span class="t-str">&quot;the sensor is ready\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre></figure>
+<p>You can perhaps already see the mistake. But let us behave as if we did not. A program with 20,000 lines cannot be read through.</p>
+<p>In real life, you would type the commands one by one, and think after each answer. Here, they are in a file, so that you can repeat everything. (So the last two lines already contain the end of the story.)</p>
+
+<figure class="code"><figcaption><span class="file">look.gdb</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">target remote :47312
+</span><span class="ln" data-n="2">backtrace
+</span><span class="ln" data-n="3">print measured
+</span><span class="ln" data-n="4">print/x *(unsigned int *)0x40000000
+</span><span class="ln" data-n="5">print/x *(unsigned int *)0x4000000c
+</span><span class="ln" data-n="6">print/x *(unsigned int *)0xE000E200
+</span><span class="ln" data-n="7">print/x *(unsigned int *)0xE000E100
+</span><span class="ln" data-n="8">set var *(unsigned int *)0xE000E100 = 1 &lt;&lt; 8
+</span><span class="ln" data-n="9">continue
+</span></code></pre></figure>
+<p>We start the device, wait for a second, and only then connect GDB. (<code class="whole">&amp;</code> lets QEMU run in the background, and <code class="whole">sleep 1</code> waits for a second. With a real board, the device would simply be on the table.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build stuck.c -o stuck.elf</kbd>
+<kbd>$ board -serial file:out.txt -gdb tcp:127.0.0.1:47312 -kernel stuck.elf &amp; sleep 1</kbd>
+<kbd>$ gdb-multiarch -q -batch -x look.gdb stuck.elf</kbd>
+wait_for_sensor () at stuck.c:21
+21	    while (!measured) {
+#0  wait_for_sensor () at stuck.c:21
+#1  main () at stuck.c:32
+$1 = false
+$2 = 0x9
+$3 = 0x1
+$4 = 0x100
+$5 = 0x0
+[Inferior 1 (process 1) exited normally]
+<kbd>$ wait; cat out.txt</kbd>
+waiting for the sensor
+the sensor is ready</samp></pre></figure>
+<p>Read the answers like a doctor reads results:</p>
+<ol>
+<li><strong>Where is it?</strong> <code class="whole">target remote</code> stops the core. It is in <code class="whole">wait_for_sensor</code>, called by <code class="whole">main</code>. So it has not crashed. It is waiting.</li>
+<li><strong>For what?</strong> <code class="whole">measured</code> is <code class="whole">false</code>. This variable is set only by the interrupt handler <code class="whole">timer0</code>.</li>
+<li><strong>Is the timer running?</strong> Its control register is 9: switched on (bit 0) and &quot;please report&quot; (bit 3). This is as we wanted it.</li>
+<li><strong>Has it reported?</strong> Its flag is 1. Yes, it has.</li>
+<li><strong>Has the report arrived at the NVIC?</strong> The register at <code class="whole">0xE000E200</code> says which interrupts are waiting. It is <code class="whole">0x100</code>, so bit 8, our timer. Yes.</li>
+<li><strong>Is it permitted?</strong> The register at <code class="whole">0xE000E100</code> says which ones may interrupt. It is 0. <strong>No.</strong></li>
+</ol>
+<p>There it is. Everything is right, only nobody has permitted the interrupt in the NVIC. The report has been waiting at the closed door since the first millisecond.</p>
+<p>And now the last trick. <code class="whole">set var</code> writes the missing bit into the register of the running device. After <code class="whole">continue</code>, the handler runs at once, and the program goes on. So the guess is <em>proved</em>, before a single line has been changed. The repair is then one line in <code class="whole">main</code>, before the timer is started: <code class="whole">nvic_enable(8);</code>, with <code class="whole">nvic.h</code> from chapter 18-01.</p>
+<p>This way of asking works for nearly every peripheral that &quot;does nothing&quot;. Follow the way of the signal, from the peripheral to your code: is it switched on (on many chips, it first needs a clock), is it set up, has it reported, has the report arrived at the NVIC, is it permitted there? Look at one register after the other. At the first wrong answer, you have found the place.</p>
+
+<h2 id="who-changes-this-variable">Who changes this variable?</h2>
+<p>In this program, <code class="whole">limit</code> changes from 80 to 24, and there is no line that does this. (The two attributes with <code class="whole">section</code> make sure that <code class="whole">limit</code> lies directly behind the array in the memory. Otherwise, this would be left to chance.)</p>
+
+<figure class="code"><figcaption><span class="file">who.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { MOST = <span class="t-num">4</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* The linker puts them one after the other, in this order. */</span>
+</span><span class="ln" data-n="6"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.data.1&quot;</span>))) <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t samples[MOST] = {<span class="t-num">1</span>};
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.data.2&quot;</span>))) <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t limit = <span class="t-num">80</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* BROKEN - do not copy: nobody checks where the array ends. */</span>
+</span><span class="ln" data-n="10"><span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(uint32_t value)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">static</span> uint32_t place;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    samples[place] = value;
+</span><span class="ln" data-n="15">    place++;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-fn">store</span>(<span class="t-num">20</span> + i);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;limit&quot;</span>, limit);
+</span><span class="ln" data-n="28">    <span class="t-fn">measure</span>();
+</span><span class="ln" data-n="29">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;limit&quot;</span>, limit);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">watch.gdb</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">target remote | qemu-system-arm -M mps2-an385 -display none -monitor none -serial null -semihosting -S -gdb stdio -kernel who.elf
+</span><span class="ln" data-n="2">break main
+</span><span class="ln" data-n="3">continue
+</span><span class="ln" data-n="4">watch limit
+</span><span class="ln" data-n="5">continue
+</span><span class="ln" data-n="6">backtrace
+</span><span class="ln" data-n="7">print place
+</span><span class="ln" data-n="8">print &amp;samples[4]
+</span><span class="ln" data-n="9">print &amp;limit
+</span><span class="ln" data-n="10"> 
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build who.c -o who.elf</kbd>
+<kbd>$ board -serial stdio -kernel who.elf</kbd>
+limit 80
+limit 24
+<kbd>$ gdb-multiarch -q -batch -x watch.gdb who.elf | grep -v &#x27;^$&#x27; | tail -n 11</kbd>
+Old value = 80
+New value = 24
+store (value=value@entry=24) at who.c:15
+15	    place++;
+#0  store (value=value@entry=24) at who.c:15
+#1  0x00000246 in measure () at who.c:21
+#2  main () at who.c:28
+$1 = 4
+$2 = (volatile uint32_t *) 0x20000010 &lt;limit&gt;
+$3 = (volatile uint32_t *) 0x20000010 &lt;limit&gt;
+[Inferior 1 (process 1) detached]</samp></pre></figure>
+<p>(<code class="whole">target remote |</code> starts QEMU directly from GDB. <code class="whole">-S</code> means: stop before the first instruction.)</p>
+<p>You know <code class="whole">watch</code> from <a href="12-02-gdb-in-depth.html">GDB in depth</a>. On a chip, it is especially valuable. The core compares the address of <em>every</em> access with the wanted one, in hardware, while the program runs at full speed. It stops directly <em>after</em> the instruction that has written. So GDB shows line 15 with <code class="whole">place++</code>, and the guilty line is the one before it: <code class="whole">samples[place] = value</code>, in <code class="whole">store</code>, called by <code class="whole">measure</code>, with the value 24. And <code class="whole">place</code> is 4, for an array with four elements. <code class="whole">&amp;samples[4]</code> and <code class="whole">&amp;limit</code> are the same address.</p>
+<p>The hardware has only a few such comparators. A Cortex-M3 has four for watchpoints and six for breakpoints in the flash. If you set a seventh breakpoint, GDB says that it cannot insert it. (In the RAM, it can put a special instruction into the program. In the flash, this is not possible without erasing.) So delete the ones that you no longer need.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look for the state, not for the line</span></p><p>Beginners go through a program step by step and hope to see the mistake. This rarely works, and with interrupts even less. It is quicker to think: &quot;which <em>state</em> must not occur?&quot; Then let the hardware watch for it: a watchpoint on the variable, a breakpoint with a condition, a breakpoint in the fault handler and in the function that <code class="whole">configASSERT</code> calls. Then let the device run. It stops by itself when it happens, perhaps in the middle of the night, and in the morning, everything is still there.</p>
+</section>
+
+<h2 id="what-travels-over-the-cable">What travels over the cable</h2>
+<p>What do GDB and the server say to each other? GDB shows it if you ask:</p>
+
+<figure class="code"><figcaption><span class="file">packets.gdb</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">target remote | qemu-system-arm -M mps2-an385 -display none -monitor none -serial null -semihosting -S -gdb stdio -kernel who.elf
+</span><span class="ln" data-n="2">break main
+</span><span class="ln" data-n="3">continue
+</span><span class="ln" data-n="4">set debug remote 1
+</span><span class="ln" data-n="5">print/x *(unsigned int *)0
+</span><span class="ln" data-n="6">print/x $pc
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gdb-multiarch -q -batch -x packets.gdb who.elf 2&gt;&amp;1 | grep -A 3 &#x27;packet: .m&#x27;</kbd>
+[remote] Sending packet: $m0,4#fd
+[remote] Received Ack
+[remote] Packet received: 00500020
+$1 = 0x20005000</samp></pre></figure>
+<p>This is a small protocol of text. Each packet has the form <code class="whole">$</code> content <code class="whole">#</code> checksum. The checksum is the sum of all characters of the content, of this the lowest 8 bits, in hexadecimal. The receiver first confirms each packet with a single character: <code class="whole">+</code> for &quot;arrived without a mistake&quot; (GDB writes <em>Ack</em> for it), or <code class="whole">-</code> for &quot;please send it again&quot;. Then comes the answer, as a packet of its own.</p>
+<p><code class="whole">m0,4</code> means: &quot;read memory from address 0, 4 bytes&quot;. The answer <code class="whole">00500020</code> are the four bytes, the smallest first, so <code class="whole">0x20005000</code>, the start of the stack.</p>
+<p>A handful of such commands is enough for everything: <code class="whole">m</code> read, <code class="whole">M</code> write, <code class="whole">g</code> all registers, <code class="whole">c</code> continue, <code class="whole">s</code> one step, <code class="whole">Z</code> set a breakpoint. So it is possible to build a GDB server oneself, even into one's own firmware. In exercise 5, you write a small one.</p>
+
+<h2 id="what-you-must-not-do">What you must not do</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Stopped in the middle of the movement</span></p><p><strong>What you see:</strong> you set a breakpoint in the control of a motor. It is hit. Something smells burnt.</p>
+<p><strong>Why:</strong> the <em>core</em> stands still, but the world does not. The PWM timer goes on with its last value. The control that would switch off when the current becomes too large does not run any more. The heating heats, the motor pulls, the valve stays open.</p>
+<p><strong>How to avoid it:</strong> many chips have a register that stops certain timers together with the core (on an STM32, <code class="whole">DBGMCU</code>). Switch this on for the watchdog, or it will restart your device in the middle of the search, and for the timers of a motor. For the first tests, disconnect the dangerous part, or use a power supply that limits the current. And do not stop such a device at all if you can avoid it, but record and look afterwards.</p>
+</section>
+<p>There are more things that become different when one stops:</p>
+<ul>
+<li><strong>Other devices do not wait.</strong> The radio module breaks off the connection, the other CAN node reports an error.</li>
+<li><strong>Reading can change something.</strong> If GDB shows the data register of a serial port, the character is fetched, and your program does not see it any more. So do not use the windows of a development environment that always show all registers of a peripheral.</li>
+<li><strong>Races disappear.</strong> With breakpoints, everything has a different rhythm. The mistake &quot;does not come any more&quot;. See the <em>Heisenbug</em> in <a href="12-01-a-debugging-method.html">A debugging method</a>.</li>
+</ul>
+<p>So one often wants to see something <em>without</em> stopping. For this, there are several ways:</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>How</th>
+  <th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>serial port</td>
+  <td><code class="whole">say</code>, needs a pin</td>
+  <td>87 microseconds per character at 115,200 baud (10 bits), if one waits</td>
+</tr>
+<tr>
+  <td>semihosting</td>
+  <td>the probe fetches the text</td>
+  <td>the core stands still for milliseconds each time</td>
+</tr>
+<tr>
+  <td>SWO</td>
+  <td>an additional output pin of the debug port</td>
+  <td>nearly nothing, but not every chip and cable has it</td>
+</tr>
+<tr>
+  <td>RTT</td>
+  <td>a ring buffer in the RAM. The probe reads it over SWD while the core is running</td>
+  <td>nearly nothing</td>
+</tr>
+<tr>
+  <td>a pin</td>
+  <td>set to 1 and 0</td>
+  <td>two instructions</td>
+</tr>
+<tr>
+  <td>a ring of events in the RAM</td>
+  <td>read only after the mistake</td>
+  <td>a few instructions per event</td>
+</tr>
+</tbody>
+</table>
+<p>For the ring of events, the program writes a small entry at each interesting place, such as &quot;12,345 microseconds: handler begins&quot;, into an array that is used in a circle, so that it always contains the last 100. After the mistake, one reads the array with the debugger.</p>
+<p>RTT and the ring of events are often the best choice for mistakes in time. They hardly change the behaviour.</p>
+
+<h2 id="watching-the-wires">Watching the wires</h2>
+<p>The debugger shows what the program <em>believes</em>. Whether the byte really leaves the chip, it cannot say. For this, one needs a <strong>logic analyser</strong>: a small box with 8 or 16 wires that records the levels of the pins many million times per second. A program on the PC draws them, and also translates them: &quot;address 0x48, acknowledged, data 0x1A&quot;. Simple devices cost no more than a meal in a restaurant, and the free program <em>sigrok</em> with the surface <em>PulseView</em> works with many of them.</p>
+<p>(An <strong>oscilloscope</strong> shows the exact <em>voltage</em> over time, for few wires. You need it if the level itself is in question: slow edges, noise, a supply that breaks down. For &quot;what was sent?&quot;, take the logic analyser.)</p>
+
+<h3 id="how-often-must-it-look">How often must it look?</h3>
+<p>The analyser does not see the signal itself. It only looks at regular intervals, and notes 0 or 1. If it looks too rarely, its picture is wrong, and nothing tells you so. This program plays a signal that is high for 3 microseconds and low for 7, and records it with three different rates:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">sample.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* A signal that is high for 3 us and low for 7 us, again and again. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">signal_at</span>(<span class="t-key">int</span> time_us)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> time_us % <span class="t-num">10</span> &lt; <span class="t-num">3</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">record</span>(<span class="t-key">int</span> every_us)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;every %2d us: &quot;</span>, every_us);
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> time = <span class="t-num">0</span>; time &lt; <span class="t-num">120</span>; time += every_us) {
+</span><span class="ln" data-n="13">        <span class="t-fn">putchar</span>(<span class="t-fn">signal_at</span>(time) ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;_&#x27;</span>);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">record</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">record</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">record</span>(<span class="t-num">9</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic sample.c -o sample</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic sample.c -o sample">Copy</button></div><div class="cmd"><code>./sample</code><button type="button" class="copy" data-copy="./sample">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>every  1 us: ###_______###_______###_______###_______###_______###_______###_______###_______###_______###_______###_______###_______
+every  4 us: #__#_#__#_#__#_#__#_#__#_#__#_
+every  9 us: #_______###___</samp></pre></figure></div></div></div>
+<p>Each character is one look. In the first line, 1 microsecond passes from one character to the next, in the last one 9.</p>
+<p>The first line is right. Every 4 microseconds, the pulses still appear, but with wrong lengths. And every 9 microseconds, one sees a beautiful, regular signal, which does not exist. It is nine times slower than the real one. This effect is called <strong>aliasing</strong>. It is the same as with the wheels of a carriage in an old film that seem to turn backwards.</p>
+<p>As a rule: <strong>the sampling rate should be at least four times, better ten times, the frequency of the fastest signal.</strong> For SPI with a clock of 10 MHz, you need at least 40, better 100 MHz. For a serial port with 115,200 baud, 1 MHz is good.</p>
+
+<h3 id="the-first-connection">The first connection</h3>
+<ol>
+<li><strong>Ground first.</strong> Connect the ground of the analyser to the ground of the device. Without it, one sees nonsense, or nothing.</li>
+<li><strong>Check the voltage.</strong> The inputs of the analyser must stand the voltage of your device. If the device works with 5 volts, and the analyser only stands 3.3, it may break. Look into its manual first.</li>
+<li><strong>Set a trigger</strong>: &quot;begin when the wire CS goes to 0&quot;. Otherwise, you look for a millisecond in ten seconds.</li>
+<li><strong>Record more than you think.</strong> Also the reset, the interrupt line, and a free pin that your program sets at an interesting place. So one sees both on one picture: what the program does, and what happens on the wire.</li>
+<li><strong>Set the right translator</strong>: the speed for a serial port, the mode for SPI, 7-bit addresses for I2C.</li>
+</ol>
+<p>The wires of the analyser are a load. With fast signals, 20 centimetres of loose wire can disturb the signal so much that the mistake appears only because of measuring, or disappears.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Provide the door on your board</span></p><p>If you design a board yourself, bring the pins for SWD, ground, supply, reset and one serial port to the outside. For this, one needs no connector. Small round areas of copper are enough, onto which one can press needles. And two free pins for measuring. This costs nothing. Without them, the first difficult mistake costs days. For the finished device, switch on the read-out protection from <a href="19-11-trusted-firmware.html">Trusted firmware</a>, or this door is also open for everybody else.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>The ELF file in GDB is not the program in the device. Then all lines are wrong. <code class="whole">compare-sections</code> tells you whether they fit.</li>
+<li>The pins for SWD are used as normal outputs. Then the probe no longer gets in, as soon as the program runs. Remedy: the probe holds the chip in reset with the reset pin while it connects. The option is often called &quot;connect under reset&quot;.</li>
+<li>The program sleeps deeply, and the debug port sleeps along. Many chips have a bit that keeps it awake during development.</li>
+<li>The clock of the probe is too fast for a long cable. If the connection breaks off, first try 1 MHz or less.</li>
+<li><code class="whole">-Os</code> moves lines around, and variables are &quot;optimized out&quot;. Look at the registers and at the machine code, or build only this one file with <code class="whole">-Og</code>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can I see all tasks of FreeRTOS?</strong> Yes. OpenOCD knows the lists of FreeRTOS. With the setting <code class="whole">-rtos auto</code> in its configuration file, GDB treats each task like a thread of a PC program: <code class="whole">info threads</code> lists them, <code class="whole">thread 3</code> changes to number 3, and <code class="whole">backtrace</code> shows where it waits. Without this, GDB shows only the task that is just running.</p>
+<p><strong>Does the debugger slow my program down?</strong> As long as it does not stop and reads nothing: no. Breakpoints and watchpoints in the hardware cost no time.</p>
+<p><strong>I have no probe. What now?</strong> For many mistakes, the emulator is enough, or a test on the PC with simulated registers. But as soon as you work with a real board, buy one. A simple probe costs less than an hour of searching.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="looking-back-in-time">Looking back in time</h2><span class="tag">Deeper</span></summary><p>Larger cores (M3 and up, if the chip maker has built it in) contain a unit with the name <strong>ETM</strong>. It reports over additional pins which way the program has taken, instruction by instruction. With a special, more expensive probe, one records millions of instructions. When the device crashes, one can go <em>backwards</em> from the crash to the cause.
+A cheap relative is the <strong>MTB</strong> of the Cortex-M0+. It writes the last jumps into a small ring in the RAM. Often, already the last 50 jumps before a fault explain everything.</p>
+<p>And the DWT, the unit in the core that contains the comparators for the watchpoints, can do more: it can count cycles (<code class="whole">CYCCNT</code>), and send the present value of <code class="whole">pc</code> out over SWO at regular intervals. From this, a program on the PC calculates where the time is spent, without any change in your code.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-12/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What does the analyser see?</span></h3><p>A signal changes every 5 microseconds: 5 high, 5 low. What does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">record</span>(<span class="t-key">int</span> first, <span class="t-key">int</span> every)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> time = first; time &lt; first + <span class="t-num">8</span> * every; time += every) {
+</span><span class="ln" data-n="6">        <span class="t-fn">putchar</span>(time % <span class="t-num">10</span> &lt; <span class="t-num">5</span> ? <span class="t-str">&#x27;1&#x27;</span> : <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">record</span>(<span class="t-num">0</span>, <span class="t-num">5</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">record</span>(<span class="t-num">2</span>, <span class="t-num">10</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">record</span>(<span class="t-num">7</span>, <span class="t-num">10</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">record</span>(<span class="t-num">0</span>, <span class="t-num">11</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Write down the times: with <code class="whole">record(2, 10)</code>, they are 2, 12, 22, 32 and so on.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10101010
+11111111
+00000000
+11111000</samp></pre></figure>
+<p>In the second and the third line, the analyser looks exactly once per period. It sees a wire that never moves, once at 1, once at 0. If you see a signal that &quot;does nothing&quot;, first choose a faster rate.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The checksum of a packet</span></h3><p>Complete <code class="whole">make_packet</code>. It puts the content between <code class="whole">$</code> and <code class="whole">#</code> and adds the checksum: the sum of all characters of the content, of this the lowest 8 bits, as two hexadecimal digits in small letters. It returns <code class="whole">false</code> if the result does not fit into <code class="whole">packet</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">make_packet</span>(<span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">char</span> *packet, size_t size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)content;
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)packet;
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)size;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> contents[] = {<span class="t-str">&quot;m0,4&quot;</span>, <span class="t-str">&quot;OK&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;m20000010,4&quot;</span>, <span class="t-str">&quot;this one is too long&quot;</span>};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">char</span> packet[<span class="t-num">20</span>];
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">make_packet</span>(contents[i], packet, <span class="t-key">sizeof</span> packet)) {
+</span><span class="ln" data-n="21">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, packet);
+</span><span class="ln" data-n="22">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="23">            <span class="t-fn">printf</span>(<span class="t-str">&quot;does not fit\n&quot;</span>);
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<p>The first line should be <code class="whole">$m0,4#fd</code>, as in the recording above.</p>
+
+<details class="hint"><summary>Hint</summary><p>Add the characters in a variable of the type <code class="whole">unsigned char</code>. Then only the lowest 8 bits remain.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">snprintf</code> returns how long the text would be. If this is less than <code class="whole">size</code>, everything has fitted.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">make_packet</span>(<span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">char</span> *packet, size_t size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">char</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = content; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="10">        sum = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)(sum + (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*p);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    length = <span class="t-fn">snprintf</span>(packet, size, <span class="t-str">&quot;$%s#%02x&quot;</span>, content, sum);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> length &gt;= <span class="t-num">0</span> &amp;&amp; (size_t)length &lt; size;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> contents[] = {<span class="t-str">&quot;m0,4&quot;</span>, <span class="t-str">&quot;OK&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;m20000010,4&quot;</span>, <span class="t-str">&quot;this one is too long&quot;</span>};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">char</span> packet[<span class="t-num">20</span>];
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (<span class="t-fn">make_packet</span>(contents[i], packet, <span class="t-key">sizeof</span> packet)) {
+</span><span class="ln" data-n="24">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, packet);
+</span><span class="ln" data-n="25">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;does not fit\n&quot;</span>);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>$m0,4#fd
+$OK#9a
+$#00
+$m20000010,4#50
+does not fit</samp></pre></figure></div></div></div>
+<p><code class="whole">$#00</code>, the empty packet, has a meaning of its own: &quot;I do not know this command&quot;. So GDB finds out what a server can do, and an old GDB can talk to a new server.</p>
+</details><p>Save your program as <code>my-work/19-12/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-12 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-12 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-12#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The longest pulse</span></h3><p>A recording consists of characters, one per microsecond: <code class="whole">1</code> high, <code class="whole">0</code> low. This program should find the longest time for which the signal was high. For the three recordings, it should print 3, 4 and 6, but the second and the third result are wrong. Correct <code class="whole">longest_high</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">longest_high</span>(<span class="t-key">const</span> <span class="t-key">char</span> *recording)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = recording; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="9">        <span class="t-key">if</span> (*p == <span class="t-str">&#x27;1&#x27;</span>) {
+</span><span class="ln" data-n="10">            length++;
+</span><span class="ln" data-n="11">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="12">            <span class="t-key">if</span> (length &gt; longest) {
+</span><span class="ln" data-n="13">                longest = length;
+</span><span class="ln" data-n="14">            }
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> longest;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;0011100&quot;</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;0110111100&quot;</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;010111111&quot;</span>));
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>There are two mistakes. What must happen to <code class="whole">length</code> when a pulse is over? And what if the recording ends in the middle of a pulse?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">longest_high</span>(<span class="t-key">const</span> <span class="t-key">char</span> *recording)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = recording; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="9">        length = *p == <span class="t-str">&#x27;1&#x27;</span> ? length + <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (length &gt; longest) {
+</span><span class="ln" data-n="11">            longest = length;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> longest;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;0011100&quot;</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;0110111100&quot;</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">longest_high</span>(<span class="t-str">&quot;010111111&quot;</span>));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3
+4
+6</samp></pre></figure></div></div></div>
+<p>If one compares in every step, the end of the recording needs no special case. (To be exact: a pulse that is cut off by the end of the recording may have been even longer. A good evaluation says so.)</p>
+</details><p>Save your program as <code>my-work/19-12/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-12 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-12 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-12#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Measure a PWM signal</span></h3><p>Many analysers store only the <em>changes</em>. Write <code class="whole">ex4.c</code>. It reads lines <code class="whole">TIME LEVEL</code> from standard input: the time in nanoseconds, and the new level, 0 or 1. The levels always alternate, and the times become larger. SHORT is a time in nanoseconds: pulses that are shorter are counted as suspicious. For <code class="whole">./ex4 50</code> and the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0 1
+</span><span class="ln" data-n="2">300 0
+</span><span class="ln" data-n="3">1000 1
+</span><span class="ln" data-n="4">1300 0
+</span><span class="ln" data-n="5">2010 1
+</span><span class="ln" data-n="6">2020 0
+</span><span class="ln" data-n="7">2040 1
+</span><span class="ln" data-n="8">2350 0
+</span><span class="ln" data-n="9">3000 1
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">5 rising edges
+</span><span class="ln" data-n="2">period 30 to 1010 ns
+</span><span class="ln" data-n="3">high 10 to 310 ns
+</span><span class="ln" data-n="4">1 pulses shorter than 50 ns
+</span></code></pre></figure>
+<p>A <em>period</em> is the time from one rising edge (a change to 1) to the next one. &quot;High&quot; is the time from a rising to the next falling edge. For both, the smallest and the largest value are printed. The pulses in the last line are the times of being high that are shorter than SHORT. With fewer than two rising edges, leave out the second line. If there is no complete pulse, leave out the third one. The exit status is 0 if there was no short pulse, otherwise 1.</p>
+<p>TIME is from 0 to 10^15, SHORT from 0 to 10^9. A wrong line, two equal levels one after the other, or a time that is not larger than the last one: <code class="whole">line N: wrong</code> on stderr and exit status 2. Wrong use: <code class="whole">Usage: ex4 SHORT</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Remember the time of the last rising edge. At the next rising edge, you know the period, at the next falling one, the pulse.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> range {
+</span><span class="ln" data-n="5">    <span class="t-key">long</span> <span class="t-key">long</span> least;
+</span><span class="ln" data-n="6">    <span class="t-key">long</span> <span class="t-key">long</span> most;
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> count;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">struct</span> range *r, <span class="t-key">long</span> <span class="t-key">long</span> value)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    r-&gt;least = r-&gt;count == <span class="t-num">0</span> || value &lt; r-&gt;least ? value : r-&gt;least;
+</span><span class="ln" data-n="13">    r-&gt;most = value &gt; r-&gt;most ? value : r-&gt;most;
+</span><span class="ln" data-n="14">    r-&gt;count++;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="20">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="21">    <span class="t-key">long</span> shortest = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> range period = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> range high = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="24">    <span class="t-key">long</span> <span class="t-key">long</span> rising = -<span class="t-num">1</span>;                      <span class="t-com">/* time of the last one, -1: none yet */</span>
+</span><span class="ln" data-n="25">    <span class="t-key">long</span> <span class="t-key">long</span> before = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> level = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">long</span> edges = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> glitches = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || shortest &lt; <span class="t-num">0</span> || shortest &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 SHORT\n&quot;</span>);
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="35">        <span class="t-key">long</span> <span class="t-key">long</span> time = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">        <span class="t-key">int</span> next = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%lld %d %1s&quot;</span>, &amp;time, &amp;next, rest) != <span class="t-num">2</span> || time &lt;= before
+</span><span class="ln" data-n="40">            || time &gt; <span class="t-num">1000000000000000</span> || (next != <span class="t-num">0</span> &amp;&amp; next != <span class="t-num">1</span>) || next == level) {
+</span><span class="ln" data-n="41">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="42">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">        before = time;
+</span><span class="ln" data-n="45">        level = next;
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (level == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="47">            <span class="t-key">if</span> (rising &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">                <span class="t-fn">add</span>(&amp;period, time - rising);
+</span><span class="ln" data-n="49">            }
+</span><span class="ln" data-n="50">            rising = time;
+</span><span class="ln" data-n="51">            edges++;
+</span><span class="ln" data-n="52">        } <span class="t-key">else</span> <span class="t-key">if</span> (rising &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="53">            <span class="t-fn">add</span>(&amp;high, time - rising);
+</span><span class="ln" data-n="54">            glitches += time - rising &lt; shortest;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld rising edges\n&quot;</span>, edges);
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (period.count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="59">        <span class="t-fn">printf</span>(<span class="t-str">&quot;period %lld to %lld ns\n&quot;</span>, period.least, period.most);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (high.count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot;high %lld to %lld ns\n&quot;</span>, high.least, high.most);
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld pulses shorter than %ld ns\n&quot;</span>, glitches, shortest);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> glitches &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 50</code><button type="button" class="copy" data-copy="./ex4 50">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 50; exit status 1)</span></figcaption><pre tabindex="0"><samp>5 rising edges
+period 30 to 1010 ns
+high 10 to 310 ns
+1 pulses shorter than 50 ns</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 50)</span></figcaption><pre tabindex="0"><samp>1 rising edges
+0 pulses shorter than 50 ns</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 50)</span></figcaption><pre tabindex="0"><samp>0 rising edges
+0 pulses shorter than 50 ns</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 50; exit status 2)</span></figcaption><pre tabindex="0"><samp>5 0
+10 0
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 fast; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SHORT</samp></pre></figure></div></div></div>
+<p>The pulse of 10 nanoseconds is a <em>glitch</em>. On an oscilloscope, one easily overlooks it among thousands of good periods. A program does not get tired. It can be noise, or two parts of the program that set the same pin.</p>
+</details><p>Save your program as <code>my-work/19-12/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-12 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-12 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-12#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own GDB server</span></h3><p>Write <code class="whole">ex5.c</code>. It understands a small part of the language between GDB and a server. The &quot;chip&quot; has 64 bytes of memory from address <code class="whole">0x20000000</code> on. At the beginning, byte number i contains the value i.</p>
+<p>Each line from standard input is a packet of the form <code class="whole">$content#checksum</code>. For each one, answer with one line:</p>
+<ul>
+<li>If it does not have this form, or the checksum is wrong: <code class="whole">-</code>, which means &quot;please again&quot;.</li>
+<li>Otherwise <code class="whole">+</code>, a blank, and the packet with the answer, also with <code class="whole">$</code>, <code class="whole">#</code> and a checksum.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Content</th>
+  <th>Meaning</th>
+  <th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">mADDRESS,LENGTH</code></td>
+  <td>read</td>
+  <td>two hexadecimal digits per byte</td>
+</tr>
+<tr>
+  <td><code class="whole">MADDRESS,LENGTH:DATA</code></td>
+  <td>write</td>
+  <td><code class="whole">OK</code></td>
+</tr>
+<tr>
+  <td><code class="whole">?</code></td>
+  <td>why have you stopped?</td>
+  <td><code class="whole">S05</code></td>
+</tr>
+<tr>
+  <td><code class="whole">D</code></td>
+  <td>goodbye</td>
+  <td><code class="whole">OK</code>, and the program ends with exit status 0</td>
+</tr>
+<tr>
+  <td>anything else</td>
+  <td></td>
+  <td>empty</td>
+</tr>
+</tbody>
+</table>
+<p>ADDRESS and LENGTH are hexadecimal, without <code class="whole">0x</code>. If the area is not completely in the memory, if LENGTH is 0, or if DATA does not have exactly 2 × LENGTH hexadecimal digits, answer <code class="whole">E01</code>. After the end of the input without <code class="whole">D</code>, the exit status is 1. A line has at most 200 characters. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">$m20000010,4<span class="t-com">#50</span>
+</span><span class="ln" data-n="2">$M20000010,2:beef<span class="t-com">#fa</span>
+</span><span class="ln" data-n="3">$m20000010,4<span class="t-com">#50</span>
+</span><span class="ln" data-n="4">$m20000010,4<span class="t-com">#7b</span>
+</span><span class="ln" data-n="5">$g<span class="t-com">#67</span>
+</span><span class="ln" data-n="6">$D<span class="t-com">#44</span>
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">+ $10111213<span class="t-com">#8a</span>
+</span><span class="ln" data-n="2">+ $OK<span class="t-com">#9a</span>
+</span><span class="ln" data-n="3">+ $beef1213<span class="t-com">#59</span>
+</span><span class="ln" data-n="4">-
+</span><span class="ln" data-n="5">+ $<span class="t-com">#00</span>
+</span><span class="ln" data-n="6">+ $OK<span class="t-com">#9a</span>
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>First write a function that checks a line and cuts out the content, and one that prints an answer. Both need the checksum.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strtoul(text, &amp;end, 16)</code> reads a hexadecimal number and tells you where it ends. Check the area without an overflow: <code>address &gt;= BASE &amp;&amp; address - BASE &lt; SIZE &amp;&amp; length &lt;= SIZE - (address - BASE)</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SIZE = <span class="t-num">64</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> BASE <span class="t-num">0x20000000ul</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> memory[SIZE];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">sum_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="18">        sum += (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> sum &amp; <span class="t-num">0xff</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">answer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *content)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;+ $%s#%02x\n&quot;</span>, content, <span class="t-fn">sum_of</span>(content));
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* Cuts the line down to the content. NULL: not a right packet. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">char</span> *<span class="t-fn">unpack</span>(<span class="t-key">char</span> *line)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> *mark = NULL;
+</span><span class="ln" data-n="32">    <span class="t-key">char</span> wanted[<span class="t-num">3</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="35">    mark = <span class="t-fn">strrchr</span>(line, <span class="t-str">&#x27;#&#x27;</span>);
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (line[<span class="t-num">0</span>] != <span class="t-str">&#x27;$&#x27;</span> || mark == NULL) {
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    *mark = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="40">    <span class="t-fn">snprintf</span>(wanted, <span class="t-key">sizeof</span> wanted, <span class="t-str">&quot;%02x&quot;</span>, <span class="t-fn">sum_of</span>(line + <span class="t-num">1</span>));
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(mark + <span class="t-num">1</span>, wanted) == <span class="t-num">0</span> ? line + <span class="t-num">1</span> : NULL;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-com">/* Reads &quot;ADDRESS,LENGTH&quot;. Returns what comes behind it, or NULL. */</span>
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">parse_area</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">unsigned</span> <span class="t-key">long</span> *place, <span class="t-key">unsigned</span> <span class="t-key">long</span> *length)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="48">    <span class="t-key">unsigned</span> <span class="t-key">long</span> address = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (!<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">0</span>])) {
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    address = <span class="t-fn">strtoul</span>(text, &amp;end, <span class="t-num">16</span>);
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (*end != <span class="t-str">&#x27;,&#x27;</span> || !<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)end[<span class="t-num">1</span>])) {
+</span><span class="ln" data-n="55">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    *length = <span class="t-fn">strtoul</span>(end + <span class="t-num">1</span>, &amp;end, <span class="t-num">16</span>);
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (address &lt; BASE || address - BASE &gt;= SIZE || *length == <span class="t-num">0</span>
+</span><span class="ln" data-n="59">        || *length &gt; SIZE - (address - BASE)) {
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    *place = address - BASE;
+</span><span class="ln" data-n="63">    <span class="t-key">return</span> end;
+</span><span class="ln" data-n="64">}
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_memory</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="67">{
+</span><span class="ln" data-n="68">    <span class="t-key">unsigned</span> <span class="t-key">long</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="69">    <span class="t-key">unsigned</span> <span class="t-key">long</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">    <span class="t-key">const</span> <span class="t-key">char</span> *rest = <span class="t-fn">parse_area</span>(text, &amp;place, &amp;length);
+</span><span class="ln" data-n="71">    <span class="t-key">char</span> digits[<span class="t-num">2</span> * SIZE + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">    <span class="t-key">if</span> (rest == NULL || *rest != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="74">        <span class="t-fn">answer</span>(<span class="t-str">&quot;E01&quot;</span>);
+</span><span class="ln" data-n="75">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="78">        <span class="t-fn">snprintf</span>(digits + <span class="t-num">2</span> * i, <span class="t-num">3</span>, <span class="t-str">&quot;%02x&quot;</span>, memory[place + i]);
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-fn">answer</span>(digits);
+</span><span class="ln" data-n="81">}
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_memory</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="84">{
+</span><span class="ln" data-n="85">    <span class="t-key">unsigned</span> <span class="t-key">long</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">    <span class="t-key">unsigned</span> <span class="t-key">long</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">    <span class="t-key">const</span> <span class="t-key">char</span> *rest = <span class="t-fn">parse_area</span>(text, &amp;place, &amp;length);
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89">    <span class="t-key">if</span> (rest == NULL || *rest != <span class="t-str">&#x27;:&#x27;</span> || <span class="t-fn">strlen</span>(rest + <span class="t-num">1</span>) != <span class="t-num">2</span> * length
+</span><span class="ln" data-n="90">        || <span class="t-fn">strspn</span>(rest + <span class="t-num">1</span>, <span class="t-str">&quot;0123456789abcdefABCDEF&quot;</span>) != <span class="t-num">2</span> * length) {
+</span><span class="ln" data-n="91">        <span class="t-fn">answer</span>(<span class="t-str">&quot;E01&quot;</span>);
+</span><span class="ln" data-n="92">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="93">    }
+</span><span class="ln" data-n="94">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="95">        <span class="t-key">const</span> <span class="t-key">char</span> pair[<span class="t-num">3</span>] = {rest[<span class="t-num">1</span> + <span class="t-num">2</span> * i], rest[<span class="t-num">2</span> + <span class="t-num">2</span> * i], <span class="t-str">&#x27;\0&#x27;</span>};
+</span><span class="ln" data-n="96"> 
+</span><span class="ln" data-n="97">        memory[place + i] = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)<span class="t-fn">strtoul</span>(pair, NULL, <span class="t-num">16</span>);
+</span><span class="ln" data-n="98">    }
+</span><span class="ln" data-n="99">    <span class="t-fn">answer</span>(<span class="t-str">&quot;OK&quot;</span>);
+</span><span class="ln" data-n="100">}
+</span><span class="ln" data-n="101"> 
+</span><span class="ln" data-n="102"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="103">{
+</span><span class="ln" data-n="104">    <span class="t-key">char</span> line[<span class="t-num">220</span>];
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="107">        memory[i] = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)i;
+</span><span class="ln" data-n="108">    }
+</span><span class="ln" data-n="109">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="110">        <span class="t-key">const</span> <span class="t-key">char</span> *content = <span class="t-fn">unpack</span>(line);
+</span><span class="ln" data-n="111"> 
+</span><span class="ln" data-n="112">        <span class="t-key">if</span> (content == NULL) {
+</span><span class="ln" data-n="113">            <span class="t-fn">printf</span>(<span class="t-str">&quot;-\n&quot;</span>);
+</span><span class="ln" data-n="114">        } <span class="t-key">else</span> <span class="t-key">if</span> (content[<span class="t-num">0</span>] == <span class="t-str">&#x27;m&#x27;</span>) {
+</span><span class="ln" data-n="115">            <span class="t-fn">read_memory</span>(content + <span class="t-num">1</span>);
+</span><span class="ln" data-n="116">        } <span class="t-key">else</span> <span class="t-key">if</span> (content[<span class="t-num">0</span>] == <span class="t-str">&#x27;M&#x27;</span>) {
+</span><span class="ln" data-n="117">            <span class="t-fn">write_memory</span>(content + <span class="t-num">1</span>);
+</span><span class="ln" data-n="118">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(content, <span class="t-str">&quot;?&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="119">            <span class="t-fn">answer</span>(<span class="t-str">&quot;S05&quot;</span>);
+</span><span class="ln" data-n="120">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(content, <span class="t-str">&quot;D&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="121">            <span class="t-fn">answer</span>(<span class="t-str">&quot;OK&quot;</span>);
+</span><span class="ln" data-n="122">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="123">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="124">            <span class="t-fn">answer</span>(<span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="125">        }
+</span><span class="ln" data-n="126">    }
+</span><span class="ln" data-n="127">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="128">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>+ $10111213#8a
++ $OK#9a
++ $beef1213#59
+-
++ $#00
++ $OK#9a</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>+ $S05#b8
++ $E01#a6
++ $00#60
+-</samp></pre></figure></div></div></div>
+<p>With the commands for registers, continuing and stopping, this would be a real server. Some devices have one built in. It uses the normal serial port, and then no debug probe is needed at all. (<code class="whole">S05</code> is the number of the signal SIGTRAP: &quot;stopped by a breakpoint&quot;.)</p>
+</details><p>Save your program as <code>my-work/19-12/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-12 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-12 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-12#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the task of OpenOCD?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It translates C into machine code.</span><span class="fb" hidden>The compiler does this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It connects GDB with the debug probe and knows the chip.</span><span class="fb" hidden>Yes. It is a GDB server.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is the part in the chip that stops the core.</span><span class="fb" hidden>This is the debug port.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>GDB knows your source code, the server knows the hardware.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A handler is never called. In the NVIC, the interrupt is waiting, but not permitted. Where is the mistake?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the peripheral</span><span class="fb" hidden>It has reported, or nothing would be waiting.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the program has forgotten to permit the interrupt in the NVIC</span><span class="fb" hidden>Yes. So the report stands at a closed door.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the handler</span><span class="fb" hidden>It has not even been called.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Go from the inside to the outside, register by register.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You want to know who overwrites a variable. What do you take?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a breakpoint in each function that uses it</span><span class="fb" hidden>The guilty one probably does not use it on purpose.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a logic analyser</span><span class="fb" hidden>It sees only pins.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>a watchpoint</span><span class="fb" hidden>Yes. The hardware checks every access at full speed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It stops at the instruction that writes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens to a motor when you stop the core with the debugger?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It stops as well.</span><span class="fb" hidden>The core and the motor are not connected directly.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The PWM timer goes on with the last value, without any control.</span><span class="fb" hidden>Yes. This can become dangerous.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The motor runs backwards.</span><span class="fb" hidden>Nothing changes the direction.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The debugger stops the core, not the world.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A clock signal has a frequency of 1 MHz. Which sampling rate is sensible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>1 MHz</span><span class="fb" hidden>Then you may see a wire that never moves.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>1.5 MHz</span><span class="fb" hidden>This gives a wrong picture that looks right.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>10 MHz</span><span class="fb" hidden>Yes. Four times is the least, ten times is good.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Too few samples do not give an error message, but a wrong picture.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The debug port can read and write everything, and stop the core. SWD needs two wires, JTAG four or five.</li>
+<li>GDB - server (OpenOCD) - probe - chip. In case of trouble: at which link is it?</li>
+<li>One can attach to a running device. Ask from the inside to the outside: clock, setup, flag, NVIC.</li>
+<li><code class="whole">watch</code> on a chip runs at full speed, but there are only a few comparators.</li>
+<li>Stopping the core does not stop the motor, the watchdog or the other side.</li>
+<li>Without stopping: RTT, SWO, a pin, a ring of events.</li>
+<li>Logic analyser: ground first, 4 to 10 times the rate of the signal, a trigger.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You want to know</th>
+  <th>Take</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>where the program is</td>
+  <td>debugger, <code class="whole">backtrace</code></td>
+</tr>
+<tr>
+  <td>who has changed a value</td>
+  <td>watchpoint</td>
+</tr>
+<tr>
+  <td>whether the byte leaves the chip</td>
+  <td>logic analyser</td>
+</tr>
+<tr>
+  <td>whether the level is clean</td>
+  <td>oscilloscope</td>
+</tr>
+<tr>
+  <td>what happened before a crash</td>
+  <td>crash note, ring of events, RTT</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now find mistakes in nearly every device. But the best mistake is the one that is never made. In cars, trains and medical devices, one therefore does not even write certain things that C permits. Which ones, and why, is written in a book with about 200 rules. This is the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-12-hardware-debugging"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-11-trusted-firmware.html"><small>Previous</small>Trusted firmware</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
