@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build a tiny scheduler - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-02" data-slug="19-02-build-a-tiny-scheduler">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Build a tiny scheduler</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-02</p>
+<h1>Build a tiny scheduler</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>This program has two functions. Each of them contains a loop, and neither of them calls the other one:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_a</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    uint32_t rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> (ticks &lt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="6">        rounds++;                       <span class="t-com">/* knows nothing of B */</span>
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    ...
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_b</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="14">        rounds_of_b++;                  <span class="t-com">/* knows nothing of A */</span>
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span></code></pre></figure>
+<p>(<code class="whole">ticks</code> counts the milliseconds, as always, and the three dots stand for a few lines that print the result.) On a PC, two threads could do this, because the operating system helps. But a chip without an operating system has only <code class="whole">main</code>. There, only one of the two can run. If <code class="whole">task_b</code> begins, it never ends, and <code class="whole">task_a</code> never gets a turn. If <code class="whole">task_a</code> begins, <code class="whole">task_b</code> has to wait until it is finished.</p>
+<p>But this is what our chip says after 100 milliseconds:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">A has counted
+</span><span class="ln" data-n="2">B has counted
+</span></code></pre></figure>
+<p>Both have counted to more than 10,000, on a processor with a single core. There is no operating system on this chip. The part that makes this possible has about 60 lines, and in this chapter, you write it. At the end, it is a small scheduler with priorities, and it runs the three jobs from the <a href="19-01-what-real-time-means.html">last chapter</a>: valve, buttons and display.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what belongs to a task, and what has to be saved when tasks change</li>
+<li>Explain a context switch with PendSV step by step</li>
+<li>Let a timer interrupt take the processor away from a task</li>
+<li>Build a scheduler with priorities and sleeping tasks</li>
+<li>Recognise a task that lets the others starve</li>
+</ul>
+</section>
+
+<h2 id="what-is-a-task-made-of">What is a task made of?</h2>
+<p>Think of the chess master who plays at many boards. When the master comes back to a board, every piece must stand where it stood before. What are the &quot;pieces&quot; of a program that is stopped in the middle?</p>
+<ul>
+<li><strong>The registers of the core.</strong> The program calculates with them. <code class="whole">r0</code> to <code class="whole">r12</code> contain values, <code class="whole">lr</code> the return address, and <code class="whole">pc</code> the place where the program is at the moment. There is also <code class="whole">xpsr</code>, which contains the results of the last comparison.</li>
+<li><strong>The stack.</strong> There are the local variables that found no room in a register, and the return addresses of all functions that are not finished yet.</li>
+</ul>
+<p>The flash and the global variables belong to all tasks together. Nothing has to be saved there.</p>
+<p>There is only one set of registers. So when the tasks change, all registers of the old task must be written to memory, and those of the new task must be loaded. This is called a <strong>context switch</strong>. (The <em>context</em> is everything in which a task is just working.)</p>
+<p>And the stack? It could be copied, but this would take far too long. It is simpler to give each task a stack of its own. Then nothing has to be copied, and only the <em>stack pointer</em> changes. The price is RAM. So the best place for the saved registers is the stack of the task itself. In the end, one single number is left over for each task: the stack pointer. With it, everything else can be found.</p>
+
+<h3 id="the-core-does-half-of-the-work">The core does half of the work</h3>
+<p>You know from <a href="16-13-interrupt-basics.html">Interrupt basics</a> that the core saves eight registers when an interrupt begins, and loads them again when it ends. In <a href="18-08-privilege-and-two-stacks.html">Privilege and two stacks</a>, you saw where: on the stack of the interrupted program. With PSP, this is the stack of the task.</p>
+<p>So if we change the tasks in an interrupt handler, half of the work is already done. We save the other eight, <code class="whole">r4</code> to <code class="whole">r11</code>, by hand. This is what the stack of a waiting task looks like:</p>
+
+<figure class="diagram layers" role="img" aria-label="The stack of a waiting task, from high to low addresses: first what the task itself has stored, then eight registers saved by the core, then eight registers saved by us. The saved stack pointer points to the lowest one."><div aria-hidden="true"><div class="grid" style="--cols:1"><div class="layer"><b>What the task has stored itself</b><span>local variables, return addresses</span></div><div class="layer"><b>Saved by the core</b><span>xpsr, pc, lr, r12, r3, r2, r1, r0</span></div><div class="layer"><b>Saved by us</b><span>r11, r10, r9, r8, r7, r6, r5, r4</span></div><div class="layer"><b>The saved stack pointer points here</b><span>the address of r4</span></div></div></div></figure>
+<p>The highest address is at the top. The stack grows downwards, so what was saved last is at the bottom.</p>
+<p>And now the trick on which everything is based. If a handler puts a <em>different</em> address into PSP before it ends, the core takes the eight registers from there. It does not notice that they belong to somebody else. With them comes a different <code class="whole">pc</code>, so a different program goes on. The interrupt began in task A, and it ends in task B.</p>
+
+<h2 id="two-tasks-that-take-turns">Two tasks that take turns</h2>
+<p>We begin as small as possible: exactly two tasks, and each one says itself when it is the turn of the other.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">switch.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SWITCH_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SWITCH_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Two tasks that take turns. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">prepare</span>(<span class="t-key">int</span> number, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>), uint32_t *stack, uint32_t words);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">start</span>(<span class="t-key">void</span>);                       <span class="t-com">/* begins with task 0, never returns */</span>
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">change</span>(<span class="t-key">void</span>);                      <span class="t-com">/* now it is the turn of the other one */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">switch.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;switch.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> ICSR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED04</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> PENDSV_PRIORITY (*(<span class="t-key">volatile</span> uint8_t *)<span class="t-num">0xE000ED22</span>)
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PENDSV_SET = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">28</span>, THUMB = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">24</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t *saved[<span class="t-num">2</span>];              <span class="t-com">/* where the registers of each task are */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> current = -<span class="t-num">1</span>;                <span class="t-com">/* nobody is running yet */</span>
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* The function of a task must never end. If it does, we come here. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">ended</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">say</span>(<span class="t-str">&quot;a task has ended\n&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">void</span> <span class="t-fn">prepare</span>(<span class="t-key">int</span> number, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>), uint32_t *stack, uint32_t words)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint32_t *sp = stack + words;               <span class="t-com">/* a stack begins at its upper end */</span>
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    *--sp = THUMB;                              <span class="t-com">/* xpsr */</span>
+</span><span class="ln" data-n="24">    *--sp = (uint32_t)function;                 <span class="t-com">/* pc: here it goes on */</span>
+</span><span class="ln" data-n="25">    *--sp = (uint32_t)ended;                    <span class="t-com">/* lr */</span>
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">13</span>; i++) {
+</span><span class="ln" data-n="27">        *--sp = <span class="t-num">0</span>;                              <span class="t-com">/* r12, r3 to r0, r11 to r4 */</span>
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    saved[number] = sp;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* Is called by pendsv. Notes the old stack pointer, and returns the new one. */</span>
+</span><span class="ln" data-n="33"><span class="t-fn">__attribute__</span>((used)) <span class="t-key">static</span> uint32_t *<span class="t-fn">next_stack</span>(uint32_t *old)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (current &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">        saved[current] = old;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    current = current == <span class="t-num">0</span> ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> saved[current];
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">void</span> <span class="t-fn">pendsv</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="43"><span class="t-fn">__attribute__</span>((naked)) <span class="t-key">void</span> <span class="t-fn">pendsv</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;mrs r0, psp\n\t&quot;</span>
+</span><span class="ln" data-n="46">                      <span class="t-str">&quot;stmdb r0!, {r4-r11}\n\t&quot;</span>     <span class="t-com">/* store the other eight */</span>
+</span><span class="ln" data-n="47">                      <span class="t-str">&quot;bl next_stack\n\t&quot;</span>
+</span><span class="ln" data-n="48">                      <span class="t-str">&quot;ldmia r0!, {r4-r11}\n\t&quot;</span>     <span class="t-com">/* load those of the new task */</span>
+</span><span class="ln" data-n="49">                      <span class="t-str">&quot;msr psp, r0\n\t&quot;</span>
+</span><span class="ln" data-n="50">                      <span class="t-str">&quot;mvn lr, #2\n\t&quot;</span>              <span class="t-com">/* 0xFFFFFFFD: thread mode, PSP */</span>
+</span><span class="ln" data-n="51">                      <span class="t-str">&quot;bx lr&quot;</span>);
+</span><span class="ln" data-n="52">}
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54"><span class="t-key">void</span> <span class="t-fn">change</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    ICSR = PENDSV_SET;
+</span><span class="ln" data-n="57">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb\n\tisb&quot;</span>);
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">void</span> <span class="t-fn">start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-com">/* The very first time, there is no old task. pendsv stores eight</span>
+</span><span class="ln" data-n="63"><span class="t-com">       registers all the same, so give it a place for them. */</span>
+</span><span class="ln" data-n="64">    <span class="t-key">static</span> uint32_t nowhere[<span class="t-num">8</span>];
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    PENDSV_PRIORITY = <span class="t-num">255</span>;
+</span><span class="ln" data-n="67">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr psp, %0&quot;</span> : : <span class="t-str">&quot;r&quot;</span> (nowhere + <span class="t-num">8</span>));
+</span><span class="ln" data-n="68">    <span class="t-fn">change</span>();
+</span><span class="ln" data-n="69">}
+</span></code></pre></figure>
+<p>This is the most difficult program of this chapter. We go through it in the order in which it happens.</p>
+
+<h3 id="1-prepare-a-frame-by-hand"><ol>
+<li>prepare: a frame by hand</li>
+</ol></h3>
+<p>The words that are saved on the stack at an interrupt are called a <strong>frame</strong>. A task that has never run has no frame yet. But the handler wants to load one. So <code class="whole">prepare</code> writes all 16 words onto the empty stack, as if the task had been interrupted just before its first instruction:</p>
+<ul>
+<li><code class="whole">xpsr</code> contains only bit 24. It says that the core reads its instructions in the Thumb format. On a Cortex-M, it must always be 1.</li>
+<li><code class="whole">pc</code> is the address of the function. There, the task &quot;goes on&quot;.</li>
+<li><code class="whole">lr</code> is the return address. If the function of the task ever ends, it returns to <code class="whole">ended</code>, and we get a message.</li>
+<li>The other 13 may contain anything. We take 0.</li>
+</ul>
+<p><code class="whole">*--sp = x</code> first makes the pointer smaller by one word, and then stores. This is the way in which the core itself fills a stack.</p>
+
+<h3 id="2-pendsv-change-the-stack"><ol start="2">
+<li>pendsv: change the stack</li>
+</ol></h3>
+<p><code class="whole">pendsv</code> is <code class="whole">naked</code>, so the compiler adds nothing. Here are the seven instructions:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">mrs r0, psp</code></td>
+  <td>get the stack pointer of the old task. The core has already saved its eight registers there</td>
+</tr>
+<tr>
+  <td><code class="whole">stmdb r0!, {r4-r11}</code></td>
+  <td>store the other eight below them (&quot;store multiple, decrement before&quot;). The <code class="whole">!</code> means that <code class="whole">r0</code> moves along, and points to the last word afterwards</td>
+</tr>
+<tr>
+  <td><code class="whole">bl next_stack</code></td>
+  <td>call our C function. <code class="whole">r0</code> is its parameter, and its result is in <code class="whole">r0</code> again</td>
+</tr>
+<tr>
+  <td><code class="whole">ldmia r0!, {r4-r11}</code></td>
+  <td>load the eight registers of the <em>new</em> task from its stack (&quot;load multiple, increment after&quot;)</td>
+</tr>
+<tr>
+  <td><code class="whole">msr psp, r0</code></td>
+  <td>what remains is the frame of the new task. The core will find it here</td>
+</tr>
+<tr>
+  <td><code class="whole">mvn lr, #2</code></td>
+  <td><code class="whole">lr</code> becomes 0xFFFFFFFD: &quot;back to a task, with PSP&quot;. <code class="whole">mvn</code> flips all bits of the number: 2 is <code class="whole">...0010</code>, and it becomes <code class="whole">...1101</code></td>
+</tr>
+<tr>
+  <td><code class="whole">bx lr</code></td>
+  <td>end of the interrupt. The core loads the last eight registers, and the new task goes on</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">next_stack</code> is normal C. It notes the old stack pointer, chooses the other task, and returns its stack pointer. <code class="whole">used</code> tells the compiler that somebody calls this function, although it cannot see it: the call is hidden in the assembly text.</p>
+<p>Why do we write <code class="whole">lr</code> ourselves? At the beginning of a handler, the core has put a suitable value there. But <code class="whole">bl next_stack</code> has overwritten it with its own return address. And at the very first change, the value would have been wrong anyway: it would have led back to <code class="whole">main</code>.</p>
+
+<h3 id="3-change-and-start"><ol start="3">
+<li>change and start</li>
+</ol></h3>
+<p><code class="whole">change</code> triggers PendSV, by writing bit 28 of the register <code class="whole">ICSR</code>, as in chapter 18-08. <code class="whole">PENDSV_PRIORITY</code> is the byte with its priority. With 255, the least important one, it waits until no other handler is running. If a <em>task</em> calls <code class="whole">change</code>, no handler is running, so PendSV comes at once. The two instructions <code class="whole">dsb</code> and <code class="whole">isb</code> make sure that this happens before the next line of the task.</p>
+<p>The first change is special, because there is no old task. <code class="whole">main</code> is running, and it uses the main stack, MSP. So the core saves its eight registers there. But our <code class="whole">pendsv</code> always stores the other eight where PSP points to. At this moment, PSP contains nothing useful. So <code class="whole">start</code> lets it point to the end of a small array, <code class="whole">nowhere</code>. It has eight places, exactly enough, and nobody ever looks at it again. <code class="whole">main</code> is not a task. It is left behind here, and never comes back.</p>
+
+<h3 id="does-it-work">Does it work?</h3>
+
+<figure class="code"><figcaption><span class="file">two.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;switch.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t stack_a[WORDS];
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t stack_b[WORDS];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_a</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">1</span>; i &lt;= <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="12">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;A&quot;</span>, i);
+</span><span class="ln" data-n="13">        <span class="t-fn">change</span>();
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_b</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">100</span>;; i += <span class="t-num">100</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;  B&quot;</span>, i);
+</span><span class="ln" data-n="22">        <span class="t-fn">change</span>();
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-fn">prepare</span>(<span class="t-num">0</span>, task_a, stack_a, WORDS);
+</span><span class="ln" data-n="29">    <span class="t-fn">prepare</span>(<span class="t-num">1</span>, task_b, stack_b, WORDS);
+</span><span class="ln" data-n="30">    <span class="t-fn">start</span>();
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build two.c switch.c -o two.elf</kbd>
+<kbd>$ board -kernel two.elf</kbd>
+A 1
+  B 100
+A 2
+  B 200
+A 3
+  B 300</samp></pre></figure>
+<p>Look at <code class="whole">i</code> in both tasks. Each task has its own <code class="whole">i</code>, and it is a normal local variable. Task A counts 1, 2, 3, and B counts 100, 200, 300. While B is running, the <code class="whole">i</code> of A is waiting in a saved register or on the stack of A.</p>
+<p>And look at how the tasks are written: each has its own loop, from top to bottom. In a super loop, both would have to be state machines with <code class="whole">static</code> variables. This is the great advantage of tasks.</p>
+
+<figure class="diagram timeline" role="img" aria-label="Task A runs from 0 to 2, then pendsv changes, task B runs from 3 to 5, pendsv changes, and task A goes on from 6 to 8."><div aria-hidden="true"><div class="lane"><b>task A</b><div class="track"><span class="bar" style="left:0.00%;width:18.18%">prints 1</span><span class="bar" style="left:54.55%;width:18.18%">prints 2</span></div></div><div class="lane"><b>pendsv</b><div class="track"><span class="bar" style="left:18.18%;width:9.09%">A to B</span><span class="bar" style="left:45.45%;width:9.09%">B to A</span><span class="bar" style="left:72.73%;width:9.09%">A to B</span></div></div><div class="lane"><b>task B</b><div class="track"><span class="bar" style="left:27.27%;width:18.18%">prints 100</span><span class="bar" style="left:81.82%;width:18.18%">prints 200</span></div></div><div class="lane ticks"><b>Time (steps)</b><div class="track"><span style="left:0.00%">0</span><span style="left:18.18%">2</span><span style="left:27.27%">3</span><span style="left:45.45%">5</span><span style="left:54.55%">6</span><span style="left:72.73%">8</span><span style="left:81.82%">9</span><span style="left:100.00%">11</span></div></div></div></figure>
+
+<h2 id="take-the-processor-away">Take the processor away</h2>
+<p>The two tasks above were polite. They called <code class="whole">change</code> themselves. This is a <strong>cooperative</strong> scheduler. If one of them forgets it, the other one never runs again.</p>
+<p>For a <strong>preemptive</strong> one, only one thing is missing: somebody who calls <code class="whole">change</code> without asking the task. SysTick interrupts the program every millisecond anyway:</p>
+
+<figure class="code"><figcaption><span class="file">slices.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;switch.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t stack_a[WORDS];
+</span><span class="ln" data-n="8"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t stack_b[WORDS];
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t rounds_of_b;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    ticks++;
+</span><span class="ln" data-n="16">    <span class="t-fn">change</span>();                           <span class="t-com">/* pendsv follows directly after this */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_a</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint32_t rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (ticks &lt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="24">        rounds++;                       <span class="t-com">/* knows nothing of B */</span>
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">say</span>(rounds &gt; <span class="t-num">10000</span> ? <span class="t-str">&quot;A has counted\n&quot;</span> : <span class="t-str">&quot;A has hardly counted\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">say</span>(rounds_of_b &gt; <span class="t-num">10000</span> ? <span class="t-str">&quot;B has counted\n&quot;</span> : <span class="t-str">&quot;B has hardly counted\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">task_b</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="34">        rounds_of_b++;                  <span class="t-com">/* knows nothing of A */</span>
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-fn">prepare</span>(<span class="t-num">0</span>, task_a, stack_a, WORDS);
+</span><span class="ln" data-n="41">    <span class="t-fn">prepare</span>(<span class="t-num">1</span>, task_b, stack_b, WORDS);
+</span><span class="ln" data-n="42">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">start</span>();
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build slices.c switch.c -o slices.elf</kbd>
+<kbd>$ board -kernel slices.elf</kbd>
+A has counted
+B has counted</samp></pre></figure>
+<p>This is the program from the beginning of the chapter. Neither of the two tasks contains a call of <code class="whole">change</code>. In every millisecond, SysTick interrupts the task that is running. The handler asks for PendSV, and PendSV changes to the other task. This regular interrupt is called the <strong>tick</strong> of the system. The piece of time that a task gets until the next tick is called a <strong>time slice</strong>. If equal tasks get one slice after the other, this is called <strong>round robin</strong>.</p>
+<p>Why does SysTick not change the tasks itself? In this program, it has priority 0, as after every reset. So it could have interrupted another, less important handler. Then the last frame would belong to this handler, not to a task, and going on with a task would leave the handler half finished. PendSV comes last, when all other handlers are finished. Then it is certain that a task was interrupted.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">AAAABBBB</span></p><p>In 1991, a student in Helsinki, Linus Torvalds, had a new computer with an Intel 386 processor. This processor could switch between tasks in hardware, and he wanted to find out how this works. So he wrote a program with two tasks. One of them printed the letter A again and again, the other one the letter B. A timer interrupt switched between them.</p>
+<p>On the screen, there were rows of A and B in turn. For anybody else, it would have been boring. He was proud of it, as he wrote later, because the letters proved that the switching worked.</p>
+<p>He then changed the two tasks: one of them read from the modem and wrote to the screen, the other one read from the keyboard and wrote to the modem. So he could reach the computer of his university. Step by step, more was added, first a driver for the disk, then a file system. A few months later, the program had a name: Linux.</p>
+<p>You have just written the same beginning.</p>
+</section>
+
+<h2 id="a-scheduler-with-priorities">A scheduler with priorities</h2>
+<p>Two equal tasks are not yet useful. For our device, we need three more things:</p>
+<ol>
+<li>more than two tasks,</li>
+<li>a priority for each one,</li>
+<li>a possibility to say: &quot;I have nothing to do until time 200&quot;.</li>
+</ol>
+<p>The third point is the most important one. A task that waits should not use any time. It is marked as asleep, and the scheduler does not choose it any more until its time has come.</p>
+
+<figure class="code"><figcaption><span class="file">mini.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> MINI_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> MINI_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    uint32_t *sp;                       <span class="t-com">/* where its registers are, while it waits */</span>
+</span><span class="ln" data-n="9">    uint32_t priority;                  <span class="t-com">/* a larger number is more important */</span>
+</span><span class="ln" data-n="10">    uint32_t wake;                      <span class="t-com">/* until when it sleeps */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> asleep;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The stack must be aligned to 8 bytes. priority: 1 or more. Call it before</span>
+</span><span class="ln" data-n="15"><span class="t-com">   tasks_start. false: too many tasks. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">bool</span> <span class="t-fn">task_create</span>(<span class="t-key">struct</span> task *t, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>), uint32_t *stack, uint32_t words,
+</span><span class="ln" data-n="17">                 uint32_t priority);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Starts SysTick and the most important task. Never returns. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">void</span> <span class="t-fn">tasks_start</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">uint32_t <span class="t-fn">ticks_now</span>(<span class="t-key">void</span>);               <span class="t-com">/* milliseconds since the start */</span>
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-com">/* Only for tasks: sleep until this time, or for so long. */</span>
+</span><span class="ln" data-n="25"><span class="t-key">void</span> <span class="t-fn">task_sleep_until</span>(uint32_t wake);
+</span><span class="ln" data-n="26"><span class="t-key">void</span> <span class="t-fn">task_sleep</span>(uint32_t ms);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">mini.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;critical.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;mini.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> ICSR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED04</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> PENDSV_PRIORITY (*(<span class="t-key">volatile</span> uint8_t *)<span class="t-num">0xE000ED22</span>)
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> SYSTICK_PRIORITY (*(<span class="t-key">volatile</span> uint8_t *)<span class="t-num">0xE000ED23</span>)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">enum</span> { MOST = <span class="t-num">8</span>, IDLE_WORDS = <span class="t-num">64</span>, PENDSV_SET = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">28</span>, THUMB = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">24</span> };
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> task *tasks[MOST];
+</span><span class="ln" data-n="13"><span class="t-key">static</span> uint32_t count;
+</span><span class="ln" data-n="14"><span class="t-key">static</span> uint32_t current;                <span class="t-com">/* index in tasks */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> running;                    <span class="t-com">/* false until the first task runs */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">struct</span> task idle_task;
+</span><span class="ln" data-n="19"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t idle_stack[IDLE_WORDS];
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">ended</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-fn">say</span>(<span class="t-str">&quot;a task has ended\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">idle</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="30">        __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;wfi&quot;</span>);       <span class="t-com">/* sleep until the next interrupt */</span>
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">struct</span> task *t, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>), uint32_t *stack, uint32_t words,
+</span><span class="ln" data-n="35">                uint32_t priority)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    uint32_t *sp = stack + words;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    *--sp = THUMB;                              <span class="t-com">/* xpsr */</span>
+</span><span class="ln" data-n="40">    *--sp = (uint32_t)function;                 <span class="t-com">/* pc */</span>
+</span><span class="ln" data-n="41">    *--sp = (uint32_t)ended;                    <span class="t-com">/* lr */</span>
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">13</span>; i++) {
+</span><span class="ln" data-n="43">        *--sp = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    t-&gt;sp = sp;
+</span><span class="ln" data-n="46">    t-&gt;priority = priority;
+</span><span class="ln" data-n="47">    t-&gt;asleep = <span class="t-key">false</span>;
+</span><span class="ln" data-n="48">    tasks[count] = t;
+</span><span class="ln" data-n="49">    count++;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">bool</span> <span class="t-fn">task_create</span>(<span class="t-key">struct</span> task *t, <span class="t-key">void</span> (*function)(<span class="t-key">void</span>), uint32_t *stack, uint32_t words,
+</span><span class="ln" data-n="53">                 uint32_t priority)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {                           <span class="t-com">/* place 0 is for the idle task */</span>
+</span><span class="ln" data-n="56">        <span class="t-fn">add</span>(&amp;idle_task, idle, idle_stack, IDLE_WORDS, <span class="t-num">0</span>);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (count == MOST) {
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-fn">add</span>(t, function, stack, words, priority);
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="63">}
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65"><span class="t-com">/* The most important task that is awake. With equal priorities, take turns:</span>
+</span><span class="ln" data-n="66"><span class="t-com">   the search begins behind the current one. */</span>
+</span><span class="ln" data-n="67"><span class="t-key">static</span> uint32_t <span class="t-fn">choose</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="68">{
+</span><span class="ln" data-n="69">    uint32_t best = <span class="t-num">0</span>;                          <span class="t-com">/* the idle task, always awake */</span>
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">1</span>; i &lt;= count; i++) {
+</span><span class="ln" data-n="72">        uint32_t k = (current + i) % count;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (!tasks[k]-&gt;asleep &amp;&amp; tasks[k]-&gt;priority &gt; tasks[best]-&gt;priority) {
+</span><span class="ln" data-n="75">            best = k;
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="79">}
+</span><span class="ln" data-n="80"> 
+</span><span class="ln" data-n="81"><span class="t-fn">__attribute__</span>((used)) <span class="t-key">static</span> uint32_t *<span class="t-fn">next_stack</span>(uint32_t *old)
+</span><span class="ln" data-n="82">{
+</span><span class="ln" data-n="83">    uint32_t state = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">    <span class="t-key">if</span> (running) {
+</span><span class="ln" data-n="86">        tasks[current]-&gt;sp = old;
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    running = <span class="t-key">true</span>;
+</span><span class="ln" data-n="89">    current = <span class="t-fn">choose</span>();
+</span><span class="ln" data-n="90">    <span class="t-fn">critical_end</span>(state);
+</span><span class="ln" data-n="91">    <span class="t-key">return</span> tasks[current]-&gt;sp;
+</span><span class="ln" data-n="92">}
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94"><span class="t-key">void</span> <span class="t-fn">pendsv</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="95"><span class="t-fn">__attribute__</span>((naked)) <span class="t-key">void</span> <span class="t-fn">pendsv</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="96">{
+</span><span class="ln" data-n="97">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;mrs r0, psp\n\t&quot;</span>
+</span><span class="ln" data-n="98">                      <span class="t-str">&quot;stmdb r0!, {r4-r11}\n\t&quot;</span>
+</span><span class="ln" data-n="99">                      <span class="t-str">&quot;bl next_stack\n\t&quot;</span>
+</span><span class="ln" data-n="100">                      <span class="t-str">&quot;ldmia r0!, {r4-r11}\n\t&quot;</span>
+</span><span class="ln" data-n="101">                      <span class="t-str">&quot;msr psp, r0\n\t&quot;</span>
+</span><span class="ln" data-n="102">                      <span class="t-str">&quot;mvn lr, #2\n\t&quot;</span>
+</span><span class="ln" data-n="103">                      <span class="t-str">&quot;bx lr&quot;</span>);
+</span><span class="ln" data-n="104">}
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="107"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="108">{
+</span><span class="ln" data-n="109">    ticks++;
+</span><span class="ln" data-n="110">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="111">        <span class="t-key">if</span> (tasks[i]-&gt;asleep &amp;&amp; ticks - tasks[i]-&gt;wake &lt; <span class="t-num">0x80000000u</span>) {
+</span><span class="ln" data-n="112">            tasks[i]-&gt;asleep = <span class="t-key">false</span>;
+</span><span class="ln" data-n="113">        }
+</span><span class="ln" data-n="114">    }
+</span><span class="ln" data-n="115">    ICSR = PENDSV_SET;                          <span class="t-com">/* perhaps somebody else&#x27;s turn */</span>
+</span><span class="ln" data-n="116">}
+</span><span class="ln" data-n="117"> 
+</span><span class="ln" data-n="118">uint32_t <span class="t-fn">ticks_now</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="119">{
+</span><span class="ln" data-n="120">    <span class="t-key">return</span> ticks;
+</span><span class="ln" data-n="121">}
+</span><span class="ln" data-n="122"> 
+</span><span class="ln" data-n="123"><span class="t-key">void</span> <span class="t-fn">task_sleep_until</span>(uint32_t wake)
+</span><span class="ln" data-n="124">{
+</span><span class="ln" data-n="125">    uint32_t state = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="126"> 
+</span><span class="ln" data-n="127">    <span class="t-key">if</span> (ticks - wake &gt;= <span class="t-num">0x80000000u</span>) {          <span class="t-com">/* still in the future */</span>
+</span><span class="ln" data-n="128">        tasks[current]-&gt;wake = wake;
+</span><span class="ln" data-n="129">        tasks[current]-&gt;asleep = <span class="t-key">true</span>;
+</span><span class="ln" data-n="130">        ICSR = PENDSV_SET;
+</span><span class="ln" data-n="131">    }
+</span><span class="ln" data-n="132">    <span class="t-fn">critical_end</span>(state);                        <span class="t-com">/* here, pendsv takes over */</span>
+</span><span class="ln" data-n="133">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;isb&quot;</span>);
+</span><span class="ln" data-n="134">}
+</span><span class="ln" data-n="135"> 
+</span><span class="ln" data-n="136"><span class="t-key">void</span> <span class="t-fn">task_sleep</span>(uint32_t ms)
+</span><span class="ln" data-n="137">{
+</span><span class="ln" data-n="138">    <span class="t-fn">task_sleep_until</span>(ticks + ms);
+</span><span class="ln" data-n="139">}
+</span><span class="ln" data-n="140"> 
+</span><span class="ln" data-n="141"><span class="t-key">void</span> <span class="t-fn">tasks_start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="142">{
+</span><span class="ln" data-n="143">    <span class="t-key">static</span> uint32_t nowhere[<span class="t-num">8</span>];
+</span><span class="ln" data-n="144"> 
+</span><span class="ln" data-n="145">    PENDSV_PRIORITY = <span class="t-num">255</span>;
+</span><span class="ln" data-n="146">    SYSTICK_PRIORITY = <span class="t-num">255</span>;
+</span><span class="ln" data-n="147">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr psp, %0&quot;</span> : : <span class="t-str">&quot;r&quot;</span> (nowhere + <span class="t-num">8</span>));
+</span><span class="ln" data-n="148">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="149">    ICSR = PENDSV_SET;
+</span><span class="ln" data-n="150">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="151">        <span class="t-com">/* never reached again after the first change */</span>
+</span><span class="ln" data-n="152">    }
+</span><span class="ln" data-n="153">}
+</span></code></pre></figure>
+<p>The switching itself has not changed. <code class="whole">pendsv</code> is the same as before. New are only the decisions around it. (SysTick now also has the priority 255, so that our scheduler never makes another handler wait. And <code class="whole">next_stack</code> locks the interrupts for a moment. At present, this would not be necessary. But as soon as any other handler wakes a task, it must not happen in the middle of the search.) Three functions work together:</p>
+<ul>
+<li><strong><code class="whole">task_sleep_until</code></strong> notes the time and sets <code class="whole">asleep</code>. Then it asks for PendSV. While the interrupts are locked, PendSV has to wait. At <code class="whole">critical_end</code>, it comes, and another task goes on. For the sleeping task, the function simply takes a long time. When it returns, the time has come.</li>
+<li><strong><code class="whole">systick</code></strong> looks through all tasks in every millisecond, and wakes those whose time has come. The comparison is the same as in the last chapter: smaller than half of all numbers means &quot;already past&quot;.</li>
+<li><strong><code class="whole">choose</code></strong> takes the task with the largest priority that is not asleep. It begins its search <em>behind</em> the current task. So if two tasks have the same priority, the other one is found first, and they take turns.</li>
+</ul>
+<p>What if all tasks are asleep? The processor cannot run &quot;nothing&quot;. Therefore, there is one more task that nobody has asked for: the <strong>idle task</strong> in place 0, with priority 0. It is never asleep, and it only executes <code class="whole">wfi</code>, which stops the core until the next interrupt. This saves power. Every RTOS has such a task.</p>
+
+<figure class="diagram flow" role="img" aria-label="How choose decides. Is a task asleep? Then skip it. Is its priority larger than that of the best one so far? Then it is the new best one. At the end, the best one runs. If nobody was awake, it is the idle task."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Begin with the idle task as the best one</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is the next task asleep?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Skip it</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is its priority larger than the best?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>It is the new best one</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>Keep the old best one</span></span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The master and the assistant</span></p><p>The chess master (the processor) does not decide where to go next. An assistant (the scheduler) stands beside the master. A clock rings every millisecond, and the assistant looks at the list: who is waiting for a move, and which of them is the most important opponent? If it is another board, the assistant writes down where the hand of the master was, and leads the master to the other board.</p>
+<p>An opponent who needs time to think says: &quot;come back at 200&quot;. The assistant writes this down, and does not go there before.</p>
+<p><strong>Where this breaks down:</strong> the assistant needs time, too. In our program, the <em>same</em> processor does the work of the assistant. In every millisecond, it stops playing for a moment.</p>
+</section>
+
+<h3 id="the-valve-the-buttons-and-the-display">The valve, the buttons and the display</h3>
+<p>Now we take the three jobs from the last chapter. There, the display made the valve late, first in a simulation, and then on the chip. This time, each job is a task. The display works for 30 milliseconds in one piece:</p>
+
+<figure class="code"><figcaption><span class="file">three.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;deadline.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;mini.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t valve_stack[WORDS];
+</span><span class="ln" data-n="8"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t buttons_stack[WORDS];
+</span><span class="ln" data-n="9"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t display_stack[WORDS];
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> task valve_task;
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> task buttons_task;
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> task display_task;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> deadline valve = {.limit = <span class="t-num">5</span>};
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> deadline buttons = {.limit = <span class="t-num">50</span>};
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> deadline display = {.limit = <span class="t-num">200</span>};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Busy for about so many milliseconds of its own time. Measured in QEMU. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t ms)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">volatile</span> uint32_t i = <span class="t-num">0</span>; i &lt; ms * <span class="t-num">4600</span>; i++) {
+</span><span class="ln" data-n="22">        <span class="t-com">/* busy */</span>
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_valve</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (uint32_t due = <span class="t-num">10</span>;; due += <span class="t-num">10</span>) {
+</span><span class="ln" data-n="29">        <span class="t-fn">task_sleep_until</span>(due);
+</span><span class="ln" data-n="30">        <span class="t-fn">work</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="31">        <span class="t-fn">deadline_done</span>(&amp;valve, due, <span class="t-fn">ticks_now</span>());
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_buttons</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (uint32_t due = <span class="t-num">50</span>;; due += <span class="t-num">50</span>) {
+</span><span class="ln" data-n="38">        <span class="t-fn">task_sleep_until</span>(due);
+</span><span class="ln" data-n="39">        <span class="t-fn">work</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="40">        <span class="t-fn">deadline_done</span>(&amp;buttons, due, <span class="t-fn">ticks_now</span>());
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_display</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (uint32_t due = <span class="t-num">200</span>; due &lt;= <span class="t-num">1000</span>; due += <span class="t-num">200</span>) {
+</span><span class="ln" data-n="47">        <span class="t-fn">task_sleep_until</span>(due);
+</span><span class="ln" data-n="48">        <span class="t-fn">work</span>(<span class="t-num">30</span>);                            <span class="t-com">/* in one piece */</span>
+</span><span class="ln" data-n="49">        <span class="t-fn">deadline_done</span>(&amp;display, due, <span class="t-fn">ticks_now</span>());
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;valve: worst&quot;</span>, valve.worst);
+</span><span class="ln" data-n="52">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;       late&quot;</span>, valve.late);
+</span><span class="ln" data-n="53">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;buttons: worst&quot;</span>, buttons.worst);
+</span><span class="ln" data-n="54">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;         late&quot;</span>, buttons.late);
+</span><span class="ln" data-n="55">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;display: worst&quot;</span>, display.worst);
+</span><span class="ln" data-n="56">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;         late&quot;</span>, display.late);
+</span><span class="ln" data-n="57">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (!<span class="t-fn">task_create</span>(&amp;valve_task, run_valve, valve_stack, WORDS, <span class="t-num">3</span>)
+</span><span class="ln" data-n="63">        || !<span class="t-fn">task_create</span>(&amp;buttons_task, run_buttons, buttons_stack, WORDS, <span class="t-num">2</span>)
+</span><span class="ln" data-n="64">        || !<span class="t-fn">task_create</span>(&amp;display_task, run_display, display_stack, WORDS, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="65">        <span class="t-fn">say</span>(<span class="t-str">&quot;too many tasks\n&quot;</span>);
+</span><span class="ln" data-n="66">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-fn">tasks_start</span>();
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">}
+</span></code></pre></figure>
+<p>(<code class="whole">work</code> counts in a loop. In the emulator, 4600 rounds take about one millisecond. On a real chip, one would have to measure this number again.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build three.c mini.c -o three.elf</kbd>
+<kbd>$ board -kernel three.elf</kbd>
+valve: worst 1
+       late 0
+buttons: worst 3
+         late 0
+display: worst 37
+         late 0</samp></pre></figure>
+<p>Compare this with the last chapter:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Simulation: loop</th>
+  <th>Simulation: tasks</th>
+  <th>Our scheduler on the chip</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>valve</td>
+  <td>24 ms</td>
+  <td>1 ms</td>
+  <td>1 ms</td>
+</tr>
+<tr>
+  <td>buttons</td>
+  <td>3 ms</td>
+  <td>3 ms</td>
+  <td>3 ms</td>
+</tr>
+<tr>
+  <td>display</td>
+  <td>33 ms</td>
+  <td>36 ms</td>
+  <td>37 ms</td>
+</tr>
+</tbody>
+</table>
+<p>The simulation was right, nearly to the millisecond. (The display needs one more, because the scheduler itself also takes a little time in every millisecond.) The valve is never late, although the display does not know anything about it, and was not cut into pieces.</p>
+<p>Look at <code class="whole">due</code> in the loops of the tasks. Each task calculates its next time from the <em>last planned</em> time, not from the present one. With <code class="whole">task_sleep(10)</code> at the end of the loop, the period would be 10 milliseconds <em>plus</em> the time for the work, and the valve would become later and later.</p>
+
+<h3 id="what-does-it-cost">What does it cost?</h3>
+<p>The whole program, with the scheduler and three tasks, needs about 1.6 KB of flash. The RAM is more expensive: each of the three stacks has 128 words, so 512 bytes. Together with the 256 bytes of the idle task, these are 1792 bytes for stacks alone. The size was only a guess. How to find the right size is a chapter of its own later in this part.</p>
+<p>A change stores 16 words and loads 16 others, and in between, <code class="whole">choose</code> runs. On a real Cortex-M3, this takes roughly 100 to 200 cycles, a few microseconds at 25 MHz. (This is an estimate. QEMU does not count cycles.) With 1000 ticks per second, these are at most 200,000 of 25 million cycles, so less than one percent of the time.</p>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The important task that never sleeps</span></p><p>A task waits for a value from the sensor. The author has thought: &quot;this is important, so it gets a high priority&quot;.</p>
+
+<figure class="code"><figcaption><span class="file">starve.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;mini.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t waiter_stack[WORDS];
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t sensor_stack[WORDS];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> task waiter_task;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> task sensor_task;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">bool</span> ready;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* BROKEN - do not copy: waits without sleeping. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_waiter</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    uint32_t start = <span class="t-fn">ticks_now</span>();
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (!ready &amp;&amp; <span class="t-fn">ticks_now</span>() - start &lt; <span class="t-num">500</span>) {
+</span><span class="ln" data-n="18">        <span class="t-com">/* look again and again */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">say</span>(ready ? <span class="t-str">&quot;waiter: here it is\n&quot;</span> : <span class="t-str">&quot;waiter: nothing after 500 ms\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_sensor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-fn">task_sleep</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="27">    ready = <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">    <span class="t-fn">task_sleep</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (!<span class="t-fn">task_create</span>(&amp;waiter_task, run_waiter, waiter_stack, WORDS, <span class="t-num">2</span>)
+</span><span class="ln" data-n="34">        || !<span class="t-fn">task_create</span>(&amp;sensor_task, run_sensor, sensor_stack, WORDS, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">tasks_start</span>();
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build starve.c mini.c -o starve.elf</kbd>
+<kbd>$ board -kernel starve.elf</kbd>
+waiter: nothing after 500 ms</samp></pre></figure>
+<p><strong>What you see:</strong> the value never comes, although <code class="whole">run_sensor</code> is correct.</p>
+<p><strong>Why:</strong> the waiting loop is never asleep. So the scheduler always finds a task with priority 2 that is awake, and it never chooses the sensor with priority 1. One says that the sensor <strong>starves</strong>. The waiter is waiting for something that can only happen if it stops waiting.</p>
+<p>It is cured by a single line. The task sleeps between two looks:</p>
+
+<figure class="code"><figcaption><span class="file">patient.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;mini.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t waiter_stack[WORDS];
+</span><span class="ln" data-n="7"><span class="t-fn">__attribute__</span>((<span class="t-fn">aligned</span>(<span class="t-num">8</span>))) <span class="t-key">static</span> uint32_t sensor_stack[WORDS];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> task waiter_task;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> task sensor_task;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">bool</span> ready;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Between two looks, others may run. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_waiter</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    uint32_t start = <span class="t-fn">ticks_now</span>();
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (!ready &amp;&amp; <span class="t-fn">ticks_now</span>() - start &lt; <span class="t-num">500</span>) {
+</span><span class="ln" data-n="18">        <span class="t-fn">task_sleep</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">say</span>(ready ? <span class="t-str">&quot;waiter: here it is\n&quot;</span> : <span class="t-str">&quot;waiter: nothing after 500 ms\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_sensor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-fn">task_sleep</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="27">    ready = <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">    <span class="t-fn">task_sleep</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (!<span class="t-fn">task_create</span>(&amp;waiter_task, run_waiter, waiter_stack, WORDS, <span class="t-num">2</span>)
+</span><span class="ln" data-n="34">        || !<span class="t-fn">task_create</span>(&amp;sensor_task, run_sensor, sensor_stack, WORDS, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">tasks_start</span>();
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build patient.c mini.c -o patient.elf</kbd>
+<kbd>$ board -kernel patient.elf</kbd>
+waiter: here it is</samp></pre></figure>
+<p>(<code class="whole">run_sensor</code> contains no endless loop, only because the waiter ends the whole program before. Normally, this would be the next mistake.)</p>
+<p><strong>How to avoid it:</strong> every task must sleep or wait for something again and again, through the scheduler. The more important it is, the shorter it should work. Even better than looking every millisecond is to be woken up exactly when the value is there. For this, an RTOS has queues and other tools. They come in the next chapters.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The function of a task ends</span></p><p>In C, it is normal that a function ends. But who has called the function of a task? Nobody. There is no caller to which it could return.</p>
+<p><strong>What you see:</strong> with our <code class="whole">prepare</code>, the message &quot;a task has ended&quot;. Without this precaution, <code class="whole">lr</code> would contain 0 or some old number. The core jumps there, and usually, a HardFault follows.</p>
+<p><strong>Why:</strong> at its end, every function jumps to its return address. For a normal function, <code class="whole">bl</code> has put it into <code class="whole">lr</code> when the function was called. For the function of a task, nobody has done this. <code class="whole">lr</code> contains only what <code class="whole">prepare</code> has written there.</p>
+<p><strong>How to avoid it:</strong> the function of a task has the form <code class="whole">for (;;) { ... }</code>. If a task has really finished its work, an RTOS offers a function to delete it.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>The stack of the task is a local variable of <code class="whole">main</code>. <code class="whole">main</code> is left behind at the start, and handlers use the same memory. Task stacks are <code class="whole">static</code>.</li>
+<li>The array for the stack is not aligned to 8 bytes. The calling convention promises this alignment to every function, and some of them rely on it, for example when they read a <code class="whole">double</code> from the stack.</li>
+<li>PendSV has a more important priority than other handlers. Then it changes the tasks in the middle of a handler.</li>
+<li>Two tasks write to the same serial port. The scheduler can change in the middle of a word, and the texts are mixed. See <span class="soon" title="This chapter is not written yet">Locks and priority inversion</span>.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look at it with the debugger</span></p><p>If you want to see a change with your own eyes, let GDB stop in <code class="whole">next_stack</code>, as in <a href="16-12-images-and-flashing.html">chapter 16-12</a>, and look at the 16 words with <code class="whole">x/16xw</code> at the address in <code class="whole">r0</code>. The 15th word is the <code class="whole">pc</code> of the task that has just been stopped. <code class="whole">info symbol</code> tells you in which function this is.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Should I use my own scheduler?</span></p><p>For learning, yes. For a product, rather not. What is missing here is all that a real RTOS has: queues, locks, checks for the stack, deleting tasks, and above all many years in which other people have found the mistakes. But you now know what happens inside. When a debugger shows you <code class="whole">pendsv</code> and a strange stack pointer, you know what you are looking at.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why are only 8 registers saved by the core, and not all 16?</strong> The other ones are only needed by few handlers. A C function that uses <code class="whole">r4</code> to <code class="whole">r11</code> saves them itself, as the calling convention demands. For a normal interrupt, this is enough and faster. Only the change of a task needs all of them.</p>
+<p><strong>What happens to a task that is interrupted in the middle of <code class="whole">x = x + 1</code>?</strong> It goes on in the middle, and does not notice. But if another task has changed the same <code class="whole">x</code> in the meantime, this change is lost. It is the same danger as with interrupts, and the same remedies help.</p>
+<p><strong>Does the tick not interrupt an important task without need?</strong> Yes, for a moment. SysTick and PendSV run, and <code class="whole">choose</code> finds the same task again. PendSV then stores and loads the same registers. A larger RTOS asks for PendSV only if another task is really to run.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-floating-point-unit-makes-it-larger">The floating-point unit makes it larger</h2><span class="tag">Deeper</span></summary><p>A Cortex-M4F or M7 with a floating-point unit has 32 more registers, <code class="whole">s0</code> to <code class="whole">s31</code>. If a task calculates with <code class="whole">float</code>, they belong to its context. The core saves 16 of them itself (or only reserves the place, see lazy stacking in <a href="18-02-fast-and-safe-handlers.html">chapter 18-02</a>), and the scheduler must save the other 16.</p>
+<p>But not every task uses them. The value of <code class="whole">lr</code> at the beginning of the handler shows it: if its bit 4 is 0, the task has used floating-point numbers. So the scheduler checks this bit, and saves <code class="whole">s16</code> to <code class="whole">s31</code> only if necessary. And it must save <code class="whole">lr</code> for each task, too, so that it knows later what it has to load. Our fixed <code class="whole">mvn lr, #2</code> would no longer be enough.</p>
+<p>A practical consequence: a single <code class="whole">float</code> in a task costs it up to 136 bytes more of its stack: 32 registers with 4 bytes each, one status word, and one empty word for the alignment.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="tasks-without-a-tick">Tasks without a tick</h2><span class="tag">Expert</span></summary><p>In our scheduler, SysTick rings 1000 times per second, even if all tasks sleep for an hour. For a device with a battery, this is bad, because the core must wake up each time.</p>
+<p>So many RTOS have a <em>tickless</em> mode. When only the idle task is left, the scheduler looks for the earliest <code class="whole">wake</code> of all tasks, sets a timer to this moment, and switches SysTick off. After waking up, it asks another clock how much time has passed, and adds it to <code class="whole">ticks</code>. You have calculated how much this saves in <a href="18-12-staying-alive.html">Staying alive</a>.</p>
+<p>There are also systems that do without a tick completely. Each call of a function such as <code class="whole">task_sleep_until</code> programs the timer for the next event. Then the times can be finer than a millisecond.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC, without a chip. Save your answers in <code class="whole">my-work/19-02/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Who gets the next turn?</span></h3><p>This is <code class="whole">choose</code> from our scheduler, with a small list. All tasks are awake. What does the program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { COUNT = <span class="t-num">4</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> task tasks[COUNT] = {
+</span><span class="ln" data-n="11">    {<span class="t-str">&quot;idle&quot;</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;net&quot;</span>, <span class="t-num">2</span>}, {<span class="t-str">&quot;log&quot;</span>, <span class="t-num">1</span>}, {<span class="t-str">&quot;disk&quot;</span>, <span class="t-num">2</span>}
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">int</span> current)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> best = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= COUNT; i++) {
+</span><span class="ln" data-n="19">        <span class="t-key">int</span> k = (current + i) % COUNT;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (tasks[k].priority &gt; tasks[best].priority) {
+</span><span class="ln" data-n="22">            best = k;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> current = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> tick = <span class="t-num">0</span>; tick &lt; <span class="t-num">5</span>; tick++) {
+</span><span class="ln" data-n="33">        current = <span class="t-fn">choose</span>(current);
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, tasks[current].name);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then change one number, so that all three tasks except <code class="whole">idle</code> take turns.</p>
+
+<details class="hint"><summary>Hint</summary><p>The search begins behind the current task. A task with the <em>same</em> priority as the best one so far does not replace it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>net
+disk
+net
+disk
+net</samp></pre></figure>
+<p><code class="whole">net</code> and <code class="whole">disk</code> have the same priority and take turns. After <code class="whole">net</code> (place 1), the search goes through 2, 3, 0, 1. <code class="whole">log</code> is found first, but <code class="whole">disk</code> is larger. Then comes <code class="whole">net</code> at the very end, but it is only equal to <code class="whole">disk</code>. After <code class="whole">disk</code>, the search begins with 0 and finds <code class="whole">net</code> first.</p>
+<p><code class="whole">log</code> never gets a turn, as long as the other two are awake. If its priority is also 2, the order is <code class="whole">net</code>, <code class="whole">log</code>, <code class="whole">disk</code>, <code class="whole">net</code>, <code class="whole">log</code>.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The first frame</span></h3><p>Complete <code class="whole">prepare</code>. It fills the upper end of the stack with 16 words, as in this chapter, and returns the index of the lowest one. The three important words are at the very top: <code class="whole">xpsr</code> (0x01000000) highest, then <code class="whole">pc</code>, then <code class="whole">lr</code>. The other 13 are 0.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">20</span>, THUMB = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">24</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Returns the index of the saved stack pointer. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t <span class="t-fn">prepare</span>(uint32_t stack[], uint32_t words, uint32_t pc, uint32_t lr)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)stack;
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)pc;
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)lr;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> words;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    uint32_t stack[WORDS];
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="21">        stack[i] = <span class="t-num">0xAAAAAAAA</span>;                  <span class="t-com">/* so that we see what is written */</span>
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    uint32_t sp = <span class="t-fn">prepare</span>(stack, WORDS, <span class="t-num">0x1234</span>, <span class="t-num">0x5678</span>);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sp is %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)sp);
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%2u: %08x\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)i, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)stack[i]);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Begin with <code class="whole">sp = words</code>. For each word, first make <code class="whole">sp</code> smaller by 1, and then store: <code class="whole">stack[--sp] = ...</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">20</span>, THUMB = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">24</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Returns the index of the saved stack pointer. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t <span class="t-fn">prepare</span>(uint32_t stack[], uint32_t words, uint32_t pc, uint32_t lr)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint32_t sp = words;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    stack[--sp] = THUMB;
+</span><span class="ln" data-n="12">    stack[--sp] = pc;
+</span><span class="ln" data-n="13">    stack[--sp] = lr;
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">13</span>; i++) {
+</span><span class="ln" data-n="15">        stack[--sp] = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> sp;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    uint32_t stack[WORDS];
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="25">        stack[i] = <span class="t-num">0xAAAAAAAA</span>;                  <span class="t-com">/* so that we see what is written */</span>
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    uint32_t sp = <span class="t-fn">prepare</span>(stack, WORDS, <span class="t-num">0x1234</span>, <span class="t-num">0x5678</span>);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sp is %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)sp);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%2u: %08x\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)i, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)stack[i]);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sp is 4
+ 0: aaaaaaaa
+ 1: aaaaaaaa
+ 2: aaaaaaaa
+ 3: aaaaaaaa
+ 4: 00000000
+ 5: 00000000
+ 6: 00000000
+ 7: 00000000
+ 8: 00000000
+ 9: 00000000
+10: 00000000
+11: 00000000
+12: 00000000
+13: 00000000
+14: 00000000
+15: 00000000
+16: 00000000
+17: 00005678
+18: 00001234
+19: 01000000</samp></pre></figure></div></div></div>
+<p>The four words with <code class="whole">aaaaaaaa</code> are still free. This is where the stack of the task will grow.</p>
+</details><p>Save your program as <code>my-work/19-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">After 49.7 days</span></h3><p>A colleague has written a scheduler, too, but compares the times in a different way than ours. The device runs well for weeks. But shortly before 49.7 days have passed, tasks no longer sleep at all, although they ask for it. The counter of milliseconds has 32 bits, and starts again at 0. Correct <code class="whole">is_over</code>. Do not change <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Has the time wake been reached? */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_over</span>(uint32_t now, uint32_t wake)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> now &gt;= wake;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> uint32_t start = UINT32_MAX - <span class="t-num">3</span>;      <span class="t-com">/* shortly before the overflow */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> uint32_t wake = start + <span class="t-num">6</span>;            <span class="t-com">/* a small number again */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;after %u ms: %s\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)i, <span class="t-fn">is_over</span>(start + i, wake) ? <span class="t-str">&quot;awake&quot;</span> : <span class="t-str">&quot;asleep&quot;</span>);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<p>It should be asleep after 0 to 5 milliseconds, and awake after 6 and 7.</p>
+
+<details class="hint"><summary>Hint</summary><p>Look at the difference <code class="whole">now - wake</code>, as in <code class="whole">systick</code> of our scheduler.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Has the time wake been reached? */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_over</span>(uint32_t now, uint32_t wake)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> now - wake &lt; <span class="t-num">0x80000000u</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> uint32_t start = UINT32_MAX - <span class="t-num">3</span>;      <span class="t-com">/* shortly before the overflow */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> uint32_t wake = start + <span class="t-num">6</span>;            <span class="t-com">/* a small number again */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;after %u ms: %s\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)i, <span class="t-fn">is_over</span>(start + i, wake) ? <span class="t-str">&quot;awake&quot;</span> : <span class="t-str">&quot;asleep&quot;</span>);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>after 0 ms: asleep
+after 1 ms: asleep
+after 2 ms: asleep
+after 3 ms: asleep
+after 4 ms: asleep
+after 5 ms: asleep
+after 6 ms: awake
+after 7 ms: awake</samp></pre></figure></div></div></div>
+<p><code class="whole">wake</code> is 2, because the counter has started again. The wrong version compares 4294967292 with 2, and thinks that the time has long been reached. The difference is right in both cases. The price: a task can sleep at most for half of the range, about 24.8 days.</p>
+</details><p>Save your program as <code>my-work/19-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The scheduler on paper</span></h3><p>Write <code class="whole">ex4.c</code>, a simulation of our scheduler. <code class="whole">./ex4 TICKS</code> reads one task per line from standard input: <code>LETTER PRIORITY RUN SLEEP</code>. Such a task works for RUN ticks, then sleeps for SLEEP ticks, then works again, and so on. The program prints one line with TICKS characters: for each tick the letter of the task that runs, or <code class="whole">-</code> if nobody runs. For <code class="whole">./ex4 20</code> and the lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">v 3 1 4
+</span><span class="ln" data-n="2">d 1 6 2
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">vddddvdd--vddddvdd--
+</span></code></pre></figure>
+<p>The rules for each tick, in this order:</p>
+<ol>
+<li>All tasks whose sleeping time is over wake up.</li>
+<li>The awake task with the largest priority is chosen. The search begins behind the task that ran last. (A tick with <code class="whole">-</code> does not count for this.) At the very beginning, it begins with the first task.</li>
+<li>The chosen task works for this tick. If its RUN ticks are finished with this, it sleeps for the next SLEEP ticks.</li>
+</ol>
+<p>LETTER is one character. PRIORITY is from 1 to 100, RUN from 1 to 1000, SLEEP from 0 to 1000, TICKS from 1 to 200. There are at most 10 tasks. Without any task, only <code class="whole">-</code> is printed. A wrong line, or an 11th task: <code class="whole">line N: wrong</code> on stderr and exit status 2. A wrong TICKS: <code class="whole">Usage: ex4 TICKS</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Each task needs: <code class="whole">left</code>, the ticks that it still has to work, and <code class="whole">wake</code>, the tick from which on it may run again.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If a task finishes in tick <code class="whole">now</code>, then <code class="whole">wake = now + 1 + sleep</code>, and <code class="whole">left</code> is set to <code class="whole">run</code> again.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> letter;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> run;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> sleep;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> left;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> wake;                           <span class="t-com">/* from this tick on, it may run */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot; %c %d %d %d %1s&quot;</span>, &amp;t-&gt;letter, &amp;t-&gt;priority, &amp;t-&gt;run, &amp;t-&gt;sleep, rest) != <span class="t-num">4</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    t-&gt;left = t-&gt;run;
+</span><span class="ln" data-n="24">    t-&gt;wake = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> t-&gt;priority &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;priority &lt;= <span class="t-num">100</span> &amp;&amp; t-&gt;run &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;run &lt;= <span class="t-num">1000</span>
+</span><span class="ln" data-n="26">           &amp;&amp; t-&gt;sleep &gt;= <span class="t-num">0</span> &amp;&amp; t-&gt;sleep &lt;= <span class="t-num">1000</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-com">/* The index of the task that runs in this tick, or -1. */</span>
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> count, <span class="t-key">int</span> last, <span class="t-key">int</span> now)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> best = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= count; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">int</span> k = (last + i) % count;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (tasks[k].wake &lt;= now &amp;&amp; (best &lt; <span class="t-num">0</span> || tasks[k].priority &gt; tasks[best].priority)) {
+</span><span class="ln" data-n="38">            best = k;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="47">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="48">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="49">    <span class="t-key">long</span> ticks = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || ticks &lt; <span class="t-num">1</span> || ticks &gt; <span class="t-num">200</span>) {
+</span><span class="ln" data-n="53">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 TICKS\n&quot;</span>);
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="57">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;tasks[count])) {
+</span><span class="ln" data-n="58">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="59">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">        count++;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">int</span> last = count - <span class="t-num">1</span>;                       <span class="t-com">/* so the search begins with 0 */</span>
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    <span class="t-key">for</span> (<span class="t-key">int</span> now = <span class="t-num">0</span>; now &lt; ticks; now++) {
+</span><span class="ln" data-n="67">        <span class="t-key">int</span> k = <span class="t-fn">choose</span>(tasks, count, last, now);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (k &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="70">            <span class="t-fn">putchar</span>(<span class="t-str">&#x27;-&#x27;</span>);
+</span><span class="ln" data-n="71">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="72">        }
+</span><span class="ln" data-n="73">        <span class="t-fn">putchar</span>(tasks[k].letter);
+</span><span class="ln" data-n="74">        last = k;
+</span><span class="ln" data-n="75">        tasks[k].left--;
+</span><span class="ln" data-n="76">        <span class="t-key">if</span> (tasks[k].left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="77">            tasks[k].left = tasks[k].run;
+</span><span class="ln" data-n="78">            tasks[k].wake = now + <span class="t-num">1</span> + tasks[k].sleep;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="83">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 20</code><button type="button" class="copy" data-copy="./ex4 20">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 20)</span></figcaption><pre tabindex="0"><samp>vddddvdd--vddddvdd--</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 12)</span></figcaption><pre tabindex="0"><samp>abcababcabab</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5)</span></figcaption><pre tabindex="0"><samp>-----</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5; exit status 2)</span></figcaption><pre tabindex="0"><samp>v 3 1 4
+d 0 6 2
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 TICKS</samp></pre></figure></div></div></div>
+<p>In the second example, all three have the same priority. So they change in every tick, even if a task has not finished its work. This is round robin.</p>
+</details><p>Save your program as <code>my-work/19-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Real tasks on the PC</span></h3><p>The C library of Linux can change stacks, too. Its header <code class="whole">&lt;ucontext.h&gt;</code> offers a type <code class="whole">ucontext_t</code>, which holds the saved registers of one task, and four functions:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">getcontext(&amp;c)</code></td>
+  <td>fills <code class="whole">c</code> with useful starting values. 0 if it worked</td>
+</tr>
+<tr>
+  <td><code>makecontext(&amp;c, function, 0)</code></td>
+  <td>prepares <code class="whole">c</code>, so that it begins with <code class="whole">function</code>. This is our <code class="whole">prepare</code></td>
+</tr>
+<tr>
+  <td><code class="whole">swapcontext(&amp;old, &amp;new)</code></td>
+  <td>saves the registers in <code class="whole">old</code>, and goes on with <code class="whole">new</code>. This is our <code class="whole">pendsv</code></td>
+</tr>
+<tr>
+  <td><code class="whole">setcontext(&amp;c)</code></td>
+  <td>goes on with <code class="whole">c</code>, without saving anything</td>
+</tr>
+</tbody>
+</table>
+<p>Between <code class="whole">getcontext</code> and <code class="whole">makecontext</code>, three members of <code class="whole">c</code> have to be set: <code class="whole">c.uc_stack.ss_sp</code> (the beginning of the stack, for example from <code class="whole">malloc</code>), <code class="whole">c.uc_stack.ss_size</code> (its size in bytes, take 65536), and <code class="whole">c.uc_link</code> (a pointer to the context that goes on when <code class="whole">function</code> ends).</p>
+<p>Write <code class="whole">ex5.c</code>, a cooperative scheduler for up to 9 tasks. <code class="whole">./ex5 3 1 2</code> starts three tasks: the first one counts to 3, the second one to 1, the third one to 2. After each number, the task gives the processor back, and the next one that is not finished yet goes on. When a task has counted to its end, it prints <code class="whole">ends</code> itself, the next time it is its turn:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">task 1: 1
+</span><span class="ln" data-n="2">task 2: 1
+</span><span class="ln" data-n="3">task 3: 1
+</span><span class="ln" data-n="4">task 1: 2
+</span><span class="ln" data-n="5">task 2 ends
+</span><span class="ln" data-n="6">task 3: 2
+</span><span class="ln" data-n="7">task 1: 3
+</span><span class="ln" data-n="8">task 3 ends
+</span><span class="ln" data-n="9">task 1 ends
+</span></code></pre></figure>
+<p>All tasks run the <em>same</em> function with a normal <code class="whole">for</code> loop and a local variable. The counts are from 1 to 1000. For anything else, print <code class="whole">Usage: ex5 COUNT...</code> on stderr, and end with 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Have one <code class="whole">ucontext_t</code> for the scheduler (in <code class="whole">main</code>) and one per task. A task calls <code>swapcontext(&amp;my_own, &amp;scheduler)</code>. The scheduler calls <code>swapcontext(&amp;scheduler, &amp;the_task)</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The function has no parameter. So that it knows which task it is, let it read a global variable <code class="whole">current</code> at its beginning, and keep the pointer to its task in a local variable.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;ucontext.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">9</span>, STACK = <span class="t-num">64</span> * <span class="t-num">1024</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="9">    ucontext_t saved;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *stack;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> last;
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> finished;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="17"><span class="t-key">static</span> ucontext_t scheduler;
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> current;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">yield</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">swapcontext</span>(&amp;tasks[current].saved, &amp;scheduler);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">count</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> task *t = &amp;tasks[current];
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= t-&gt;last; i++) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;task %d: %d\n&quot;</span>, t-&gt;number, i);
+</span><span class="ln" data-n="31">        <span class="t-fn">yield</span>();
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;task %d ends\n&quot;</span>, t-&gt;number);
+</span><span class="ln" data-n="34">    t-&gt;finished = <span class="t-key">true</span>;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">prepare</span>(<span class="t-key">struct</span> task *t, <span class="t-key">int</span> number, <span class="t-key">int</span> last)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    t-&gt;stack = <span class="t-fn">malloc</span>(STACK);
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (t-&gt;stack == NULL || <span class="t-fn">getcontext</span>(&amp;t-&gt;saved) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    t-&gt;number = number;
+</span><span class="ln" data-n="44">    t-&gt;last = last;
+</span><span class="ln" data-n="45">    t-&gt;saved.uc_stack.ss_sp = t-&gt;stack;
+</span><span class="ln" data-n="46">    t-&gt;saved.uc_stack.ss_size = STACK;
+</span><span class="ln" data-n="47">    t-&gt;saved.uc_link = &amp;scheduler;              <span class="t-com">/* go there when the function ends */</span>
+</span><span class="ln" data-n="48">    <span class="t-fn">makecontext</span>(&amp;t-&gt;saved, count, <span class="t-num">0</span>);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">int</span> n = argc - <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">    <span class="t-key">int</span> left = n;
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (n &lt; <span class="t-num">1</span> || n &gt; MOST) {
+</span><span class="ln" data-n="58">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 COUNT...\n&quot;</span>);
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="62">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="63">        <span class="t-key">long</span> last = <span class="t-fn">strtol</span>(argv[i + <span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (end == argv[i + <span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || last &lt; <span class="t-num">1</span> || last &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="66">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 COUNT...\n&quot;</span>);
+</span><span class="ln" data-n="67">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="68">        }
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (!<span class="t-fn">prepare</span>(&amp;tasks[i], i + <span class="t-num">1</span>, (<span class="t-key">int</span>)last)) {
+</span><span class="ln" data-n="70">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no memory\n&quot;</span>);
+</span><span class="ln" data-n="71">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="72">        }
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    <span class="t-key">while</span> (left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="75">        <span class="t-key">for</span> (current = <span class="t-num">0</span>; current &lt; n; current++) {
+</span><span class="ln" data-n="76">            <span class="t-key">if</span> (!tasks[current].finished) {
+</span><span class="ln" data-n="77">                <span class="t-fn">swapcontext</span>(&amp;scheduler, &amp;tasks[current].saved);
+</span><span class="ln" data-n="78">                left -= tasks[current].finished;
+</span><span class="ln" data-n="79">            }
+</span><span class="ln" data-n="80">        }
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="83">        <span class="t-fn">free</span>(tasks[i].stack);
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 3 1 2</code><button type="button" class="copy" data-copy="./ex5 3 1 2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 3 1 2)</span></figcaption><pre tabindex="0"><samp>task 1: 1
+task 2: 1
+task 3: 1
+task 1: 2
+task 2 ends
+task 3: 2
+task 1: 3
+task 3 ends
+task 1 ends</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 1)</span></figcaption><pre tabindex="0"><samp>task 1: 1
+task 1 ends</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 2 x; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 COUNT...</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 COUNT...</samp></pre></figure></div></div></div>
+<p>Why is <code class="whole">current</code> not used directly after <code class="whole">yield</code>? When the task goes on, <code class="whole">current</code> is right again, because the scheduler sets it before each change. But a local copy cannot be wrong in the first place.</p>
+<p>Libraries for thousands of network connections in one process use this trick, under names such as &quot;coroutines&quot; or &quot;fibers&quot;. There, the change happens only at places that the program has chosen itself, so no locks are needed.</p>
+</details><p>Save your program as <code>my-work/19-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What must be saved when the scheduler changes from task A to task B?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>all global variables</span><span class="fb" hidden>They belong to all tasks together, and stay where they are.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the whole stack of A</span><span class="fb" hidden>It stays in its place. Only the stack pointer changes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>the registers of the core, and the stack pointer of A</span><span class="fb" hidden>Yes. Everything else can be found with the stack pointer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>There is only one set of registers, but each task has its own stack.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the change happen in PendSV, and not directly in SysTick?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>PendSV comes when all other handlers are finished, so a task was interrupted for certain</span><span class="fb" hidden>Yes. SysTick may have interrupted another handler.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>SysTick is too slow</span><span class="fb" hidden>Its speed does not matter here.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>Only PendSV can use PSP</span><span class="fb" hidden>Every handler can read and write it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Changing the stack in the middle of a nested handler would destroy its frame.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the scheduler write to a new stack in the place for <code class="whole">pc</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>0</span><span class="fb" hidden>Then the task would begin at the vector table.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>the address of <code class="whole">main</code></span><span class="fb" hidden><code class="whole">main</code> has been left behind.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>the address of the function of the task</span><span class="fb" hidden>Yes. So the core &quot;returns&quot; to a function that has never run.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The frame looks as if the task had been interrupted before its first instruction.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Two tasks have the same priority, and neither of them ever sleeps. A third one has a lower priority. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>All three take turns.</span><span class="fb" hidden>The third one is less important, and is not chosen as long as another one is awake.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The two take turns, and the third one never runs.</span><span class="fb" hidden>Yes. It starves.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Only the first one runs.</span><span class="fb" hidden>With equal priorities, the search begins behind the current one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Important tasks must sleep again and again.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What runs when all tasks are asleep?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>nothing, the processor is switched off</span><span class="fb" hidden>It must always have something to execute, and be it <code class="whole">wfi</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">main</code></span><span class="fb" hidden>It has been left behind at the start.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>the idle task</span><span class="fb" hidden>Yes. It has the lowest priority and is always ready.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In the idle task, the chip can save power.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Context of a task: the registers and its own stack. In the end, one number is enough: the stack pointer.</li>
+<li>In an interrupt, the core saves 8 registers. PendSV saves the other 8, exchanges PSP, and loads the 8 of the new task.</li>
+<li>A new task gets a frame made by hand, with its function as <code class="whole">pc</code>.</li>
+<li>Cooperative: the task calls the change. Preemptive: the tick does it.</li>
+<li>The scheduler chooses the most important task that is awake. Equal ones take turns.</li>
+<li>The idle task runs when nobody else wants to.</li>
+<li>Every task must sleep or wait through the scheduler again and again.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>tick</td>
+  <td>regular interrupt of the scheduler, often 1 ms</td>
+</tr>
+<tr>
+  <td>time slice</td>
+  <td>the time until the next tick</td>
+</tr>
+<tr>
+  <td>round robin</td>
+  <td>equal tasks, one after the other</td>
+</tr>
+<tr>
+  <td>starve</td>
+  <td>ready, but never chosen</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Your scheduler can run tasks and let them sleep. But the tasks cannot talk to each other yet, and nobody has looked for its mistakes for twenty years. So in the next chapter, we take one that is used in billions of devices. You will recognise nearly everything.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-02-build-a-tiny-scheduler"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-01-what-real-time-means.html"><small>Previous</small>What real time means</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

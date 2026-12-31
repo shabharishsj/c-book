@@ -836,8 +836,8 @@ Before finishing a chapter, check its text against its lines here and update the
 19-01 | reviewed | hard vs soft real time
 19-01 | reviewed | deadlines
 19-01 | reviewed | tasks
-19-02 | todo | tick and context switch
-19-02 | todo | switching two tasks with PendSV
+19-02 | reviewed | tick and context switch
+19-02 | reviewed | switching two tasks with PendSV
 19-03 | todo | a FreeRTOS example
 19-03 | todo | task states
 19-03 | todo | Zephyr mention
