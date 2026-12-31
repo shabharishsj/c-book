@@ -12,7 +12,7 @@ struct can_frame {
 
 /* The message 0x0B4. */
 struct speed {
-    unsigned int centi_kmh;             /* 0 to 65535 */
+    unsigned int centi_kmh;             /* hundredths of a km/h, 0 to 65535 */
     bool brake;
     unsigned int counter;               /* 0 to 15 */
 };

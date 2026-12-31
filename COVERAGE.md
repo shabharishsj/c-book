@@ -777,8 +777,8 @@ Before finishing a chapter, check its text against its lines here and update the
 17-11 | reviewed | I2C
 17-11 | reviewed | clock stretching
 17-11 | reviewed | bus recovery
-17-12 | todo | CAN overview
-17-12 | todo | frames and arbitration
+17-12 | reviewed | CAN overview
+17-12 | reviewed | frames and arbitration
 17-13 | todo | DMA
 17-13 | todo | transfer, half and complete events
 17-14 | todo | internal flash/EEPROM

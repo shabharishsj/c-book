@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash and EEPROM - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-14" data-slug="17-14-flash-and-eeprom">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>Flash and EEPROM</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-14</p>
+<h1>Flash and EEPROM</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>In February 2021, the car maker Tesla recalled 134,951 cars. Nothing was wrong with the brakes or the motor. The large touchscreen in the middle was failing, and with it the picture of the camera for driving backwards, and the switches for the heating of the windscreen.</p>
+<p>The reason was a memory chip of 8 gigabytes, soldered into the computer behind the screen. The software wrote its log files onto it, day and night, whenever the car was awake. Nobody had made a mistake in these files. But flash memory does not last for ever. Each cell can be erased and written only a certain number of times. After some years, more and more cells were worn out, and one day, the computer could not start any more.</p>
+<p>The cars were not old. The memory was used up. And one could have calculated this in advance, with a few multiplications, before the first car was built.</p>
+<p>In this chapter, you learn this calculation. And you build a small store for settings that treats the flash gently, and that survives even if the power fails in the worst possible moment.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what flash, EEPROM and FRAM are good for</li>
+<li>Calculate how long a memory lasts</li>
+<li>Store a changing value without wearing out the flash (wear levelling)</li>
+<li>Survive a power failure during writing</li>
+<li>Avoid writing altogether, where possible</li>
+</ul>
+</section>
+
+<h2 id="memories-that-do-not-forget">Memories that do not forget</h2>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Flash in the chip</th>
+  <th>EEPROM</th>
+  <th>FRAM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>erase</td>
+  <td>whole pages, 1 to 128 KB</td>
+  <td>not necessary, or done by itself</td>
+  <td>not necessary</td>
+</tr>
+<tr>
+  <td>write</td>
+  <td>2 to 16 bytes, only 1 to 0</td>
+  <td>single bytes</td>
+  <td>single bytes</td>
+</tr>
+<tr>
+  <td>lasts for (each cell)</td>
+  <td>10,000 to 100,000 erases</td>
+  <td>100,000 to 1,000,000 writes</td>
+  <td>practically without a limit</td>
+</tr>
+<tr>
+  <td>time for one write</td>
+  <td>20 to 100 µs, erasing 1 ms to 1 s</td>
+  <td>about 5 ms</td>
+  <td>as fast as RAM</td>
+</tr>
+<tr>
+  <td>price</td>
+  <td>already there</td>
+  <td>a small additional chip</td>
+  <td>expensive</td>
+</tr>
+</tbody>
+</table>
+<p>You know flash from <a href="16-12-images-and-flashing.html">Images and flashing</a>: erased means all ones, writing only makes zeros, erasing works only by pages. <strong>EEPROM</strong> (<em>electrically erasable programmable read-only memory</em>) is its older relative. One can change single bytes in it. Inside, the old content of the cell is erased first, and this is why it takes so long. Many small chips have a few hundred bytes of it, and there are separate ones with I2C, as you have seen in <a href="17-11-i2c.html">I2C</a>.</p>
+<p>Why do they wear out at all? In each cell, a tiny group of electrons sits behind an insulating layer, as thin as some dozens of atoms. For writing and erasing, they are pressed through this layer with a high voltage. Each time, a little remains stuck in it. At some time, a cell can no longer be distinguished: is it a 0 or a 1? Reading, on the other hand, costs nothing.</p>
+
+<h3 id="the-calculation">The calculation</h3>
+<p>How long does a memory last? <code>cycles x places / writes per day</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">lifetime.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">double</span> cycles, <span class="t-key">double</span> places, <span class="t-key">double</span> per_day)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> years = cycles * places / per_day / <span class="t-num">365</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-34s %9.2f years\n&quot;</span>, what, years);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">show</span>(<span class="t-str">&quot;flash, 1 place, once per minute&quot;</span>, <span class="t-num">10000</span>, <span class="t-num">1</span>, <span class="t-num">24</span> * <span class="t-num">60</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">show</span>(<span class="t-str">&quot;EEPROM, 1 place, once per minute&quot;</span>, <span class="t-num">100000</span>, <span class="t-num">1</span>, <span class="t-num">24</span> * <span class="t-num">60</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">show</span>(<span class="t-str">&quot;flash, 1 place, 5 times per day&quot;</span>, <span class="t-num">10000</span>, <span class="t-num">1</span>, <span class="t-num">5</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show</span>(<span class="t-str">&quot;flash, 100 places, once per minute&quot;</span>, <span class="t-num">10000</span>, <span class="t-num">100</span>, <span class="t-num">24</span> * <span class="t-num">60</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic lifetime.c -o lifetime</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic lifetime.c -o lifetime">Copy</button></div><div class="cmd"><code>./lifetime</code><button type="button" class="copy" data-copy="./lifetime">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>flash, 1 place, once per minute         0.02 years
+EEPROM, 1 place, once per minute        0.19 years
+flash, 1 place, 5 times per day         5.48 years
+flash, 100 places, once per minute      1.90 years</samp></pre></figure></div></div></div>
+<p>The first line is a week. A device that notes its operating time each minute in the same flash page is dead after a week. The last line shows the way out: spread the writes over many places.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The visitors' book</span></p><p>A visitors' book lies at the entrance of a museum. If everybody wrote in the first line and rubbed out the name before with an eraser, the paper would have a hole after a few hundred visitors. So everybody writes in the next free line. Only when the page is full does one take a new sheet. If you want to know who was the last one here, look for the last line that is filled in.</p>
+<p><strong>Where this breaks down:</strong> a book has an end. In the flash, one goes back to the first page after the last one, and erases it. But by then, it has been used only once for hundreds of names.</p>
+</section>
+
+<h2 id="a-store-that-treats-the-flash-gently">A store that treats the flash gently</h2>
+<p>This is the plan. We take two pages. Each save writes a new <strong>entry</strong> behind the last one, and nothing is erased. Only when the page is full do we erase the <em>other</em> page, and go on there. This is called <strong>wear levelling</strong>.</p>
+<p>An entry consists of three numbers: a <strong>sequence number</strong> that goes up with each save, the value, and a check number. When loading, the entry with the highest sequence number among all <em>valid</em> ones counts.</p>
+
+<figure class="diagram layers" role="img" aria-label="Page 0 with entries 1 to 4, full. Page 1 with entries 5 and 6, then two free places. The newest is entry 6."><div aria-hidden="true"><div class="grid" style="--cols:4"><div class="layer"><b><strong>Page 0</strong></b><span>1: 200</span><span>2: 205</span><span>3: 210</span><span>4: 215</span></div><div class="layer"><b><strong>Page 1</strong></b><span>5: 220</span><span>6: 215 (newest)</span><span>free</span><span>free</span></div></div></div></figure>
+
+<figure class="code"><figcaption><span class="file">flash.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> FLASH_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> FLASH_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PAGES = <span class="t-num">2</span>, WORDS = <span class="t-num">32</span> };         <span class="t-com">/* so many words of 4 bytes in a page */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* On the chip, these are register accesses. On the PC, fake-flash.c answers. */</span>
+</span><span class="ln" data-n="10">uint32_t <span class="t-fn">flash_read</span>(<span class="t-key">int</span> page, <span class="t-key">int</span> word);
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">flash_write</span>(<span class="t-key">int</span> page, <span class="t-key">int</span> word, uint32_t value);
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">flash_erase</span>(<span class="t-key">int</span> page);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">store.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> STORE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> STORE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The value that was saved last. false: there is none yet. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">bool</span> <span class="t-fn">store_load</span>(uint32_t *value);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Does nothing if this value is already there. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">store_save</span>(uint32_t value);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">store.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;flash.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;store.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* An entry: three words, one behind the other. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { SEQUENCE, VALUE, CHECK, ENTRY };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { ENTRIES = WORDS / ENTRY };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> ERASED <span class="t-num">0xFFFFFFFFu</span>
+</span><span class="ln" data-n="10"><span class="t-pre">#define</span> SECRET <span class="t-num">0x5A5A1234u</span>              <span class="t-com">/* so that all zeros are not valid */</span>
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> place {
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> page;
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> entry;
+</span><span class="ln" data-n="15">    uint32_t sequence;
+</span><span class="ln" data-n="16">    uint32_t value;
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> uint32_t <span class="t-fn">check_of</span>(uint32_t sequence, uint32_t value)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> (sequence * <span class="t-num">31</span> + value) * <span class="t-num">31</span> ^ SECRET;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-com">/* Looks for the newest valid entry in all pages. */</span>
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">find_newest</span>(<span class="t-key">struct</span> place *newest)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">bool</span> found = <span class="t-key">false</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> page = <span class="t-num">0</span>; page &lt; PAGES; page++) {
+</span><span class="ln" data-n="30">        <span class="t-key">for</span> (<span class="t-key">int</span> entry = <span class="t-num">0</span>; entry &lt; ENTRIES; entry++) {
+</span><span class="ln" data-n="31">            uint32_t sequence = <span class="t-fn">flash_read</span>(page, entry * ENTRY + SEQUENCE);
+</span><span class="ln" data-n="32">            uint32_t value = <span class="t-fn">flash_read</span>(page, entry * ENTRY + VALUE);
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">            <span class="t-key">if</span> (<span class="t-fn">flash_read</span>(page, entry * ENTRY + CHECK) == <span class="t-fn">check_of</span>(sequence, value)
+</span><span class="ln" data-n="35">                &amp;&amp; (!found || sequence &gt; newest-&gt;sequence)) {
+</span><span class="ln" data-n="36">                *newest = (<span class="t-key">struct</span> place){page, entry, sequence, value};
+</span><span class="ln" data-n="37">                found = <span class="t-key">true</span>;
+</span><span class="ln" data-n="38">            }
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> found;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_free</span>(<span class="t-key">int</span> page, <span class="t-key">int</span> entry)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ENTRY; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">flash_read</span>(page, entry * ENTRY + i) != ERASED) {
+</span><span class="ln" data-n="48">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="52">}
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54"><span class="t-key">bool</span> <span class="t-fn">store_load</span>(uint32_t *value)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    <span class="t-key">struct</span> place newest = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (!<span class="t-fn">find_newest</span>(&amp;newest)) {
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    *value = newest.value;
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="63">}
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65"><span class="t-key">void</span> <span class="t-fn">store_save</span>(uint32_t value)
+</span><span class="ln" data-n="66">{
+</span><span class="ln" data-n="67">    <span class="t-key">struct</span> place newest = {.page = <span class="t-num">0</span>, .entry = -<span class="t-num">1</span>};
+</span><span class="ln" data-n="68">    <span class="t-key">bool</span> found = <span class="t-fn">find_newest</span>(&amp;newest);
+</span><span class="ln" data-n="69">    <span class="t-key">int</span> page = newest.page;
+</span><span class="ln" data-n="70">    <span class="t-key">int</span> entry = newest.entry + <span class="t-num">1</span>;
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">if</span> (found &amp;&amp; newest.value == value) {
+</span><span class="ln" data-n="73">        <span class="t-key">return</span>;                                 <span class="t-com">/* the best write is none at all */</span>
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-key">while</span> (entry &lt; ENTRIES &amp;&amp; !<span class="t-fn">is_free</span>(page, entry)) {
+</span><span class="ln" data-n="76">        entry++;                                <span class="t-com">/* damaged by a power failure */</span>
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">if</span> (entry == ENTRIES) {
+</span><span class="ln" data-n="79">        page = (page + <span class="t-num">1</span>) % PAGES;
+</span><span class="ln" data-n="80">        <span class="t-fn">flash_erase</span>(page);
+</span><span class="ln" data-n="81">        entry = <span class="t-num">0</span>;
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    <span class="t-fn">flash_write</span>(page, entry * ENTRY + SEQUENCE, newest.sequence + <span class="t-num">1</span>);
+</span><span class="ln" data-n="84">    <span class="t-fn">flash_write</span>(page, entry * ENTRY + VALUE, value);
+</span><span class="ln" data-n="85">    <span class="t-fn">flash_write</span>(page, entry * ENTRY + CHECK, <span class="t-fn">check_of</span>(newest.sequence + <span class="t-num">1</span>, value));
+</span><span class="ln" data-n="86">}
+</span></code></pre></figure>
+<p>Go through <code class="whole">store_save</code> slowly, and ask at each line: <em>what if the power fails exactly now?</em></p>
+<ul>
+<li>After writing the sequence number or the value: the check number is still <code class="whole">FFFFFFFF</code>. The entry is not valid, and loading finds the old one. Nothing is lost except the new value.</li>
+<li>During erasing: it is the <em>other</em> page that is being erased. The newest entry is safe in the page that has just become full.</li>
+<li>After writing the check number: the new entry is valid. Everything is done.</li>
+</ul>
+<p>So there is no moment in which both are lost. This is the most important property of this store. The rule behind it: <strong>never destroy the old one before the new one is complete.</strong> You know it from files, where one writes a new file first, and then renames it.</p>
+
+<h2 id="pulling-the-plug-at-every-moment">Pulling the plug at every moment</h2>
+<p>This sounds good. But is it true? On a real device, one would have to pull the plug at the right microsecond. With a fake flash, it is easy. It counts every action, and at the wished one, the &quot;power fails&quot;: the action is only half done, and nothing works after that until the restart.</p>
+
+<figure class="code"><figcaption><span class="file">fake-flash.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> FAKE_FLASH_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> FAKE_FLASH_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">extern</span> <span class="t-key">int</span> fake_erases[<span class="t-num">2</span>];              <span class="t-com">/* how many times for each page */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">fake_new_chip</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">fake_fail_after</span>(<span class="t-key">int</span> actions);      <span class="t-com">/* -1: never */</span>
+</span><span class="ln" data-n="10"><span class="t-key">bool</span> <span class="t-fn">fake_power_is_off</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">fake_restart</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">fake-flash.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;fake-flash.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;flash.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> fake_erases[PAGES];
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t cells[PAGES][WORDS];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> left = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> off;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">fake_new_chip</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">memset</span>(cells, <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> cells);
+</span><span class="ln" data-n="14">    <span class="t-fn">memset</span>(fake_erases, <span class="t-num">0</span>, <span class="t-key">sizeof</span> fake_erases);
+</span><span class="ln" data-n="15">    left = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    off = <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">void</span> <span class="t-fn">fake_fail_after</span>(<span class="t-key">int</span> actions)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    left = actions;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">bool</span> <span class="t-fn">fake_power_is_off</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> off;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">void</span> <span class="t-fn">fake_restart</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    left = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    off = <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-com">/* true: the power fails during this action. */</span>
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fails_now</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">        left--;
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> <span class="t-key">if</span> (left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="41">        off = <span class="t-key">true</span>;
+</span><span class="ln" data-n="42">        left = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="43">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">uint32_t <span class="t-fn">flash_read</span>(<span class="t-key">int</span> page, <span class="t-key">int</span> word)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> cells[page][word];
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">void</span> <span class="t-fn">flash_write</span>(<span class="t-key">int</span> page, <span class="t-key">int</span> word, uint32_t value)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (off) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (<span class="t-fn">fails_now</span>()) {
+</span><span class="ln" data-n="59">        value |= <span class="t-num">0x0000FFFF</span>;                    <span class="t-com">/* only half of the bits arrive */</span>
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    cells[page][word] &amp;= value;
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">void</span> <span class="t-fn">flash_erase</span>(<span class="t-key">int</span> page)
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (off) {
+</span><span class="ln" data-n="67">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    fake_erases[page]++;
+</span><span class="ln" data-n="70">    <span class="t-key">if</span> (<span class="t-fn">fails_now</span>()) {
+</span><span class="ln" data-n="71">        <span class="t-fn">memset</span>(cells[page], <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> cells[page] / <span class="t-num">2</span>);      <span class="t-com">/* only half of it */</span>
+</span><span class="ln" data-n="72">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    <span class="t-fn">memset</span>(cells[page], <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> cells[page]);
+</span><span class="ln" data-n="75">}
+</span></code></pre></figure>
+<p>The test saves 50 values. In the first run, the power fails at the first action, in the second run at the second one, and so on, until all have been tried. After the restart, <em>either</em> the old <em>or</em> the new value must be there, and the store must go on working:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test-store.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;fake-flash.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;store.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* false: there were fewer actions, so the power did not fail at all. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">test_power_failure</span>(<span class="t-key">int</span> after)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint32_t value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    uint32_t i = <span class="t-num">1</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-fn">fake_new_chip</span>();
+</span><span class="ln" data-n="13">    <span class="t-fn">fake_fail_after</span>(after);
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (; i &lt;= <span class="t-num">50</span> &amp;&amp; !<span class="t-fn">fake_power_is_off</span>(); i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">store_save</span>(i * <span class="t-num">100</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (!<span class="t-fn">fake_power_is_off</span>()) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    i--;                                        <span class="t-com">/* during this one, it failed */</span>
+</span><span class="ln" data-n="21">    <span class="t-fn">fake_restart</span>();
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (<span class="t-fn">store_load</span>(&amp;value)) {
+</span><span class="ln" data-n="23">        <span class="t-fn">assert</span>(value == i * <span class="t-num">100</span> || value == (i - <span class="t-num">1</span>) * <span class="t-num">100</span>);
+</span><span class="ln" data-n="24">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">        <span class="t-fn">assert</span>(i == <span class="t-num">1</span>);                         <span class="t-com">/* there was nothing before */</span>
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">store_save</span>(<span class="t-num">7777</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(<span class="t-fn">store_load</span>(&amp;value) &amp;&amp; value == <span class="t-num">7777</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> failures = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">while</span> (<span class="t-fn">test_power_failure</span>(failures)) {
+</span><span class="ln" data-n="37">        failures++;                             <span class="t-com">/* the next time, one action later */</span>
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d power failures survived\n&quot;</span>, failures);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-fn">fake_new_chip</span>();
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000</span>; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">store_save</span>(i);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;1000 saves, erased %d and %d times\n&quot;</span>, fake_erases[<span class="t-num">0</span>], fake_erases[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic test-store.c store.c fake-flash.c -o test-store</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic test-store.c store.c fake-flash.c -o test-store">Copy</button></div><div class="cmd"><code>./test-store</code><button type="button" class="copy" data-copy="./test-store">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>154 power failures survived
+1000 saves, erased 49 and 50 times</samp></pre></figure></div></div></div>
+<p>So the power has failed once at every single action of these 50 saves, and never was anything lost. And then: 1000 saves, and each page was erased only about 50 times. With one place that is erased each time, it would have been 1000 times. Here, the pages are tiny. With real pages of 2 KB, 170 entries fit into one. So a flash with 10,000 cycles then lasts for 2 x 170 x 10,000 = 3.4 million saves.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The power fails while <code class="whole">store_save</code> is erasing the other page. What does <code class="whole">store_load</code> find after the restart?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nothing, both pages are damaged</span><span class="fb" hidden>Only the other one was being erased.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>the last value that was saved</span><span class="fb" hidden>Yes. It is still in the full page.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the new value</span><span class="fb" hidden>It has not been written yet.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First make room somewhere else, then write, and never touch the old one in between.</p></details></fieldset>
+
+<h2 id="the-best-write-is-none-at-all">The best write is none at all</h2>
+<p>Wear levelling makes the memory last longer. But often, one can write much less in the first place:</p>
+<ul>
+<li><strong>Compare.</strong> If the value is already there, do not write. <code class="whole">store_save</code> does this.</li>
+<li><strong>Wait.</strong> Somebody turns the knob from 20 to 23 degrees, in 30 small steps. Save only when nothing has changed for 5 seconds. So one write remains out of 30.</li>
+<li><strong>Collect.</strong> Do not write each log line by itself, but keep them in the RAM, and write 4 KB at once. The price: in a power failure, the last ones are lost.</li>
+<li><strong>Write at the last moment.</strong> Some devices notice the power failure early enough (the voltage drops, and a large capacitor still delivers current for 20 milliseconds). Then they write once, quickly. The page must already have been erased for this, because erasing would take too long.</li>
+<li><strong>Leave it out.</strong> Does anybody ever read this log?</li>
+</ul>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Saved a million times on the first day</span></p><p><strong>What you see:</strong> a device works for three days. Then it forgets its settings at every start.</p>
+<p><strong>Why:</strong> <code class="whole">store_save(&amp;settings)</code> is in the main loop, &quot;to be on the safe side&quot;. It comes by 1000 times per second. Without the comparison with the old value, or with a value that changes all the time (such as a time stamp in the same structure), a page is worn out within hours.</p>
+<p><strong>How to avoid it:</strong> never save because of the <em>time</em>, but because of an <em>event</em>. In the test, count the erases, as our fake does. After a simulated day, the number must be what you have calculated.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The settings of the old version</span></p><p><strong>What you see:</strong> after a software update, the device has completely absurd settings: a target of 16,777 degrees.</p>
+<p><strong>Why:</strong> the new version has one more member in <code class="whole">struct settings</code>. The bytes in the flash are from the old one, and their check number is right. But now, each of them means something different.</p>
+<p><strong>How to avoid it:</strong> put a <strong>version number</strong> into each entry. If it is an unknown one, take the start values. If it is a known older one, convert it. And check each value for whether it makes sense, even if the check number is right.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Think of the last day</span></p><p>Write down the expected lifetime where everybody finds it: &quot;5 saves per day, 340 places, 10,000 cycles: 1800 years.&quot; If somebody changes this later to &quot;every minute&quot;, the comment is in the way, and that is what it is for.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The core stands still</span></p><p>If your program runs from the same flash that is being erased, the core cannot fetch any instructions in the meantime. Depending on the chip, it stands still for up to a second. No interrupt is served, and characters at the UART are lost. So one saves at a moment when nothing important is happening, or puts the function and all necessary interrupts into the RAM, as in <a href="16-10-attributes-and-placement.html">Attributes and placement</a>. Some chips have two <em>banks</em>: one can be erased while the program runs from the other.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>What does an SSD or a memory card do?</strong> The same, only much larger. In each of them, there is a small computer that spreads the writes over all cells. It tells the PC &quot;place 5&quot;, but in truth, this is somewhere else each time. That is why such cards can also break if one pulls them out while they are being written: then this computer loses its table of what is where.</p>
+<p><strong>How does one know that a cell is worn out?</strong> One reads back after writing. If it is not what was written, one marks this page as bad, and never uses it again (<em>bad block management</em>). Large flash chips (NAND) even come out of the factory with a few bad pages.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="several-values">Several values</h2><span class="tag">Deeper</span></summary><p>For one number, <code class="whole">store.c</code> is enough. For ten different settings, there are two ways. Either one stores the whole structure each time. This is simple, and with a few dozen bytes, it is the best way. Or each entry gets a <strong>key</strong> in addition: &quot;setting 3 is now 215&quot;. When loading, the last entry for each key counts.</p>
+<p>Then there is one more task. When the page is full, the <em>newest entry of each key</em> has to be copied into the new page, before the old one is erased. This is called <strong>compaction</strong> or <em>garbage collection</em>. And the order is again decisive: first copy everything, then write a sign &quot;this page is complete&quot;, and only then erase the old one. You will build this in exercise 5.</p>
+<p>There are ready-made libraries for this, and they have been tested by many people: <em>LittleFS</em> is a small file system that survives power failures. The makers of chips offer &quot;EEPROM emulation&quot;. And Zephyr has <em>NVS</em>. After this chapter, you can read their documentation, and you know what they must be able to do.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-14/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">How many days?</span></h3><p>What does this program print? Calculate it on paper, and say which of the three you would build.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">long</span> cycles = <span class="t-num">10000</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld days\n&quot;</span>, cycles / (<span class="t-num">24</span> * <span class="t-num">60</span>));
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld days\n&quot;</span>, cycles / <span class="t-num">24</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld days\n&quot;</span>, cycles * <span class="t-num">2</span> * <span class="t-num">100</span> / (<span class="t-num">24</span> * <span class="t-num">60</span>));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>The three are: once per minute in one place, once per hour in one place, and once per minute with two pages of 100 entries each.</p>
+
+<details class="hint"><summary>Hint</summary><p>A day has 1440 minutes.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>6 days
+416 days
+1388 days</samp></pre></figure>
+<p>Six days, a good year, and nearly four years. For a device that is to last for ten years, none of them is enough. Once per hour with two pages of 100 entries would be 83,333 days, more than 200 years.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Only when it is quiet</span></h3><p>Complete <code class="whole">saver_update</code>. It is called once per second with the present value. It must call <code class="whole">save</code> only if the value is different from the one saved last <em>and</em> has not changed for <code class="whole">QUIET</code> seconds. (So at the fifth call in a row with the same new value, if QUIET is 5.) At the beginning, 200 is saved.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { QUIET = <span class="t-num">5</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> saver {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> saved;                                  <span class="t-com">/* what is in the flash */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> seen;                                   <span class="t-com">/* the value of the last call */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> same;                                   <span class="t-com">/* so many calls in a row */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save</span>(<span class="t-key">struct</span> saver *s, <span class="t-key">int</span> second, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;second %d: saved %d\n&quot;</span>, second, value);
+</span><span class="ln" data-n="14">    s-&gt;saved = value;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">saver_update</span>(<span class="t-key">struct</span> saver *s, <span class="t-key">int</span> second, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)s;
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)second;
+</span><span class="ln" data-n="22">    (<span class="t-key">void</span>)value;
+</span><span class="ln" data-n="23">    (<span class="t-key">void</span>)save;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">200</span>, <span class="t-num">200</span>, <span class="t-num">205</span>, <span class="t-num">210</span>, <span class="t-num">215</span>, <span class="t-num">215</span>, <span class="t-num">215</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>,
+</span><span class="ln" data-n="29">                          <span class="t-num">200</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>};
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> saver s = {.saved = <span class="t-num">200</span>, .seen = <span class="t-num">200</span>};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-fn">saver_update</span>(&amp;s, i, values[i]);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>This is the debouncer from <a href="17-02-button-debounce.html">Button debounce</a>, in seconds instead of milliseconds.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { QUIET = <span class="t-num">5</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> saver {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> saved;                                  <span class="t-com">/* what is in the flash */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> seen;                                   <span class="t-com">/* the value of the last call */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> same;                                   <span class="t-com">/* so many calls in a row */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save</span>(<span class="t-key">struct</span> saver *s, <span class="t-key">int</span> second, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;second %d: saved %d\n&quot;</span>, second, value);
+</span><span class="ln" data-n="14">    s-&gt;saved = value;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">saver_update</span>(<span class="t-key">struct</span> saver *s, <span class="t-key">int</span> second, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (value == s-&gt;seen) {
+</span><span class="ln" data-n="20">        s-&gt;same++;
+</span><span class="ln" data-n="21">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="22">        s-&gt;seen = value;
+</span><span class="ln" data-n="23">        s-&gt;same = <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (value != s-&gt;saved &amp;&amp; s-&gt;same &gt;= QUIET) {
+</span><span class="ln" data-n="26">        <span class="t-fn">save</span>(s, second, value);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">200</span>, <span class="t-num">200</span>, <span class="t-num">205</span>, <span class="t-num">210</span>, <span class="t-num">215</span>, <span class="t-num">215</span>, <span class="t-num">215</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>,
+</span><span class="ln" data-n="33">                          <span class="t-num">200</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>, <span class="t-num">220</span>};
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> saver s = {.saved = <span class="t-num">200</span>, .seen = <span class="t-num">200</span>};
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="37">        <span class="t-fn">saver_update</span>(&amp;s, i, values[i]);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>second 11: saved 220</samp></pre></figure></div></div></div>
+<p>Six changes, and one write. The short jump to 200 and back does not cost anything, because the value is the saved one again in the end.</p>
+</details><p>Save your program as <code>my-work/17-14/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-14 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-14 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-14#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong order</span></h3><p>This store has only one place in each of two pages, and saves alternately. But if the power fails at a bad moment, <em>both</em> values are gone. Repair <code class="whole">save</code>. The program tries all four moments, and should print <code class="whole">survived 4 of 4</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number;                                 <span class="t-com">/* 0: erased */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> valid;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> entry pages[<span class="t-num">2</span>];
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> steps_left;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* false: the power has failed. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> steps_left-- &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">newest</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> pages[<span class="t-num">1</span>].valid &amp;&amp; (!pages[<span class="t-num">0</span>].valid || pages[<span class="t-num">1</span>].number &gt; pages[<span class="t-num">0</span>].number);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save</span>(<span class="t-key">int</span> value)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> old = <span class="t-fn">newest</span>();
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> next = !old;
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> number = pages[old].number + <span class="t-num">1</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    pages[old].valid = <span class="t-key">false</span>;                   <span class="t-com">/* the old one is out of date */</span>
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    pages[next] = (<span class="t-key">struct</span> entry){<span class="t-num">0</span>};            <span class="t-com">/* erase */</span>
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    pages[next].number = number;
+</span><span class="ln" data-n="42">    pages[next].value = value;
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    pages[next].valid = <span class="t-key">true</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> survived = <span class="t-num">0</span>;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> moment = <span class="t-num">0</span>; moment &lt; <span class="t-num">4</span>; moment++) {
+</span><span class="ln" data-n="54">        pages[<span class="t-num">0</span>] = (<span class="t-key">struct</span> entry){.number = <span class="t-num">7</span>, .value = <span class="t-num">200</span>, .valid = <span class="t-key">true</span>};
+</span><span class="ln" data-n="55">        pages[<span class="t-num">1</span>] = (<span class="t-key">struct</span> entry){.number = <span class="t-num">6</span>, .value = <span class="t-num">195</span>, .valid = <span class="t-key">true</span>};
+</span><span class="ln" data-n="56">        steps_left = moment;
+</span><span class="ln" data-n="57">        <span class="t-fn">save</span>(<span class="t-num">210</span>);
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">        <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = &amp;pages[<span class="t-fn">newest</span>()];
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">        survived += e-&gt;valid &amp;&amp; (e-&gt;value == <span class="t-num">200</span> || e-&gt;value == <span class="t-num">210</span>);
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-fn">printf</span>(<span class="t-str">&quot;survived %d of 4\n&quot;</span>, survived);
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Is it necessary at all to mark the old one as invalid?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number;                                 <span class="t-com">/* 0: erased */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> valid;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> entry pages[<span class="t-num">2</span>];
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> steps_left;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* false: the power has failed. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> steps_left-- &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">newest</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> pages[<span class="t-num">1</span>].valid &amp;&amp; (!pages[<span class="t-num">0</span>].valid || pages[<span class="t-num">1</span>].number &gt; pages[<span class="t-num">0</span>].number);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save</span>(<span class="t-key">int</span> value)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> old = <span class="t-fn">newest</span>();
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> next = !old;
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> number = pages[old].number + <span class="t-num">1</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    pages[next] = (<span class="t-key">struct</span> entry){<span class="t-num">0</span>};            <span class="t-com">/* erase */</span>
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    pages[next].number = number;
+</span><span class="ln" data-n="38">    pages[next].value = value;
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (!<span class="t-fn">step</span>()) {
+</span><span class="ln" data-n="40">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    pages[next].valid = <span class="t-key">true</span>;                   <span class="t-com">/* the higher number wins */</span>
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">int</span> survived = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> moment = <span class="t-num">0</span>; moment &lt; <span class="t-num">4</span>; moment++) {
+</span><span class="ln" data-n="50">        pages[<span class="t-num">0</span>] = (<span class="t-key">struct</span> entry){.number = <span class="t-num">7</span>, .value = <span class="t-num">200</span>, .valid = <span class="t-key">true</span>};
+</span><span class="ln" data-n="51">        pages[<span class="t-num">1</span>] = (<span class="t-key">struct</span> entry){.number = <span class="t-num">6</span>, .value = <span class="t-num">195</span>, .valid = <span class="t-key">true</span>};
+</span><span class="ln" data-n="52">        steps_left = moment;
+</span><span class="ln" data-n="53">        <span class="t-fn">save</span>(<span class="t-num">210</span>);
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = &amp;pages[<span class="t-fn">newest</span>()];
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">        survived += e-&gt;valid &amp;&amp; (e-&gt;value == <span class="t-num">200</span> || e-&gt;value == <span class="t-num">210</span>);
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">printf</span>(<span class="t-str">&quot;survived %d of 4\n&quot;</span>, survived);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>survived 4 of 4</samp></pre></figure></div></div></div>
+<p>The old entry need not be touched at all. As soon as the new one is valid, its higher number makes the old one out of date. The marking was meant to be tidy, and was just what made it dangerous.</p>
+</details><p>Save your program as <code>my-work/17-14/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-14 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-14 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-14#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Will it last?</span></h3><p>Write <code class="whole">ex4.c</code>, a planner. <code>./ex4 CYCLES PAGES PAGE_BYTES YEARS</code> gets the data of the flash (cycles for each page, number of pages that are used in turn, bytes for each page) and the wished lifetime in years. Standard input contains one line for each kind of entry: <code class="whole">NAME BYTES PER_DAY</code>, for example <code class="whole">target 12 5</code>. (PER_DAY may have decimals.) All entries are written one after the other into the same log.</p>
+<p>For each line, print which part of the writing it causes: <code>target: 60 bytes per day (3%)</code>, in the order of the input, rounded to whole numbers. Then <code class="whole">lasts N.N years</code>, and as the last line <code class="whole">ok</code> or <code class="whole">too short</code>. The lifetime is <code>CYCLES x PAGES x PAGE_BYTES / bytes per day / 365</code>. If nothing is written: <code class="whole">lasts for ever</code> and <code class="whole">ok</code>.</p>
+<p>It returns 0 for <code class="whole">ok</code> and 1 for <code class="whole">too short</code>. All four arguments are whole numbers from 1 to 1,000,000,000, NAME has at most 15 characters, BYTES is from 1 to 1,000,000, PER_DAY from 0 to 100,000,000, and there are at most 50 lines. Wrong use: <code>Usage: ex4 CYCLES PAGES PAGE_BYTES YEARS</code> on stderr and 2. A wrong line, or too many: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the percentages, one needs the sum first. So store all lines, and print them afterwards.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">50</span>, NAME = <span class="t-num">16</span>, NUMBERS = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> kind {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">double</span> per_day;                             <span class="t-com">/* in bytes */</span>
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">double</span> *n)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="15">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    *n = (<span class="t-key">double</span>)value;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; value &gt;= <span class="t-num">1</span> &amp;&amp; value &lt;= <span class="t-num">1000000000</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">static</span> <span class="t-key">struct</span> kind kinds[MOST];
+</span><span class="ln" data-n="24">    <span class="t-key">double</span> n[NUMBERS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">double</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    <span class="t-key">bool</span> usage_ok = argc == <span class="t-num">1</span> + NUMBERS;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; usage_ok &amp;&amp; i &lt; NUMBERS; i++) {
+</span><span class="ln" data-n="31">        usage_ok = <span class="t-fn">parse</span>(argv[<span class="t-num">1</span> + i], &amp;n[i]);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (!usage_ok) {
+</span><span class="ln" data-n="34">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 CYCLES PAGES PAGE_BYTES YEARS\n&quot;</span>);
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="38">        <span class="t-key">long</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">        <span class="t-key">double</span> times = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (count == MOST
+</span><span class="ln" data-n="43">            || <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%15s %ld %lf %1s&quot;</span>, kinds[count].name, &amp;bytes, &amp;times, rest) != <span class="t-num">3</span>
+</span><span class="ln" data-n="44">            || bytes &lt; <span class="t-num">1</span> || bytes &gt; <span class="t-num">1000000</span> || !(times &gt;= <span class="t-num">0</span> &amp;&amp; times &lt;= <span class="t-num">1e8</span>)) {
+</span><span class="ln" data-n="45">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="46">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        kinds[count].per_day = (<span class="t-key">double</span>)bytes * times;
+</span><span class="ln" data-n="49">        total += kinds[count].per_day;
+</span><span class="ln" data-n="50">        count++;
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %.0f bytes per day (%.0f%%)\n&quot;</span>, kinds[i].name, kinds[i].per_day,
+</span><span class="ln" data-n="54">               total &gt; <span class="t-num">0</span> ? kinds[i].per_day / total * <span class="t-num">100</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (total &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="57">        <span class="t-fn">printf</span>(<span class="t-str">&quot;lasts for ever\nok\n&quot;</span>);
+</span><span class="ln" data-n="58">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">double</span> years = n[<span class="t-num">0</span>] * n[<span class="t-num">1</span>] * n[<span class="t-num">2</span>] / total / <span class="t-num">365</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">bool</span> ok = years &gt;= n[<span class="t-num">3</span>];
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-fn">printf</span>(<span class="t-str">&quot;lasts %.1f years\n%s\n&quot;</span>, years, ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;too short&quot;</span>);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 10000 2 2048 10</code><button type="button" class="copy" data-copy="./ex4 10000 2 2048 10">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10000 2 2048 10; exit status 1)</span></figcaption><pre tabindex="0"><samp>target: 60 bytes per day (0%)
+hours: 288 bytes per day (0%)
+log: 57600 bytes per day (99%)
+lasts 1.9 years
+too short</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10000 2 2048 10)</span></figcaption><pre tabindex="0"><samp>target: 60 bytes per day (17%)
+hours: 288 bytes per day (83%)
+lasts 322.5 years
+ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10000 2; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 CYCLES PAGES PAGE_BYTES YEARS</samp></pre></figure></div></div></div>
+<p>The log alone causes 99 percent of the wear. Without it, the same flash lasts for centuries. This is what somebody should have calculated for the screens in the cars.</p>
+</details><p>Save your program as <code>my-work/17-14/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-14 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-14 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-14#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A store with keys</span></h3><p>Write <code class="whole">ex5.c</code>, a store for several settings, with compaction. The simulated flash has 2 pages with SLOTS entries each. <code class="whole">./ex5 SLOTS</code> (2 to 100) reads commands from standard input:</p>
+<ul>
+<li><code class="whole">set KEY VALUE</code> (KEY 0 to 99, VALUE 0 to 9999): if the key already has this value, nothing happens. Otherwise, a new entry is written into the active page. If it is full, a compaction comes first: the newest value of each key (in the order of the keys) is copied into the other page. From then on, this one is active, and the old one is erased. If the page is still full after that, print <code class="whole">full</code>, and the value is not stored. (The value that is to be set is <em>not</em> yet considered in the compaction.)</li>
+<li><code class="whole">get KEY</code>: prints <code class="whole">KEY = VALUE</code> or <code class="whole">KEY is not set</code></li>
+<li><code class="whole">stats</code>: prints <code>used N of SLOTS, erased N</code>: how many entries there are in the active page, and how many times a page has been erased all in all.</li>
+</ul>
+<p>At the beginning, both pages are erased, and page 0 is active. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2. Wrong use: <code class="whole">Usage: ex5 SLOTS</code> on stderr and 2.</p>
+<p>Then answer: what happens if the number of different keys is nearly as large as SLOTS?</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">find(page, key)</code> goes through the page from the back to the front. The first hit is the newest one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { PAGES = <span class="t-num">2</span>, MOST_SLOTS = <span class="t-num">100</span>, KEYS = <span class="t-num">100</span>, LARGEST = <span class="t-num">9999</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> key;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">struct</span> store {
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> entry pages[PAGES][MOST_SLOTS];
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> used;                                   <span class="t-com">/* entries in the active page */</span>
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> active;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> slots;
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> erased;
+</span><span class="ln" data-n="19">};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* The newest entry for this key, or NULL. */</span>
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> entry *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">struct</span> store *s, <span class="t-key">int</span> key)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = s-&gt;used - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (s-&gt;pages[s-&gt;active][i].key == key) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> &amp;s-&gt;pages[s-&gt;active][i];
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">compact</span>(<span class="t-key">struct</span> store *s)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> other = (s-&gt;active + <span class="t-num">1</span>) % PAGES;
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> key = <span class="t-num">0</span>; key &lt; KEYS; key++) {
+</span><span class="ln" data-n="38">        <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = <span class="t-fn">find</span>(s, key);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">if</span> (e != NULL) {
+</span><span class="ln" data-n="41">            s-&gt;pages[other][count] = *e;
+</span><span class="ln" data-n="42">            count++;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-com">/* Only now is the new page complete. The old one may go. */</span>
+</span><span class="ln" data-n="46">    s-&gt;active = other;
+</span><span class="ln" data-n="47">    s-&gt;used = count;
+</span><span class="ln" data-n="48">    s-&gt;erased++;
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">set</span>(<span class="t-key">struct</span> store *s, <span class="t-key">int</span> key, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">const</span> <span class="t-key">struct</span> entry *old = <span class="t-fn">find</span>(s, key);
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (old != NULL &amp;&amp; old-&gt;value == value) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (s-&gt;used == s-&gt;slots) {
+</span><span class="ln" data-n="59">        <span class="t-fn">compact</span>(s);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (s-&gt;used == s-&gt;slots) {
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    s-&gt;pages[s-&gt;active][s-&gt;used] = (<span class="t-key">struct</span> entry){key, value};
+</span><span class="ln" data-n="65">    s-&gt;used++;
+</span><span class="ln" data-n="66">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="67">}
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    <span class="t-key">static</span> <span class="t-key">struct</span> store s;
+</span><span class="ln" data-n="72">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="73">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="74">    <span class="t-key">long</span> slots = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="75">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || slots &lt; <span class="t-num">2</span> || slots &gt; MOST_SLOTS) {
+</span><span class="ln" data-n="78">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 SLOTS\n&quot;</span>);
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    s.slots = (<span class="t-key">int</span>)slots;
+</span><span class="ln" data-n="82">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="83">        <span class="t-key">int</span> key = <span class="t-num">0</span>;
+</span><span class="ln" data-n="84">        <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87">        number++;
+</span><span class="ln" data-n="88">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;set %d %d %1s&quot;</span>, &amp;key, &amp;value, rest) == <span class="t-num">2</span> &amp;&amp; key &gt;= <span class="t-num">0</span> &amp;&amp; key &lt; KEYS
+</span><span class="ln" data-n="89">            &amp;&amp; value &gt;= <span class="t-num">0</span> &amp;&amp; value &lt;= LARGEST) {
+</span><span class="ln" data-n="90">            <span class="t-key">if</span> (!<span class="t-fn">set</span>(&amp;s, key, value)) {
+</span><span class="ln" data-n="91">                <span class="t-fn">printf</span>(<span class="t-str">&quot;full\n&quot;</span>);
+</span><span class="ln" data-n="92">            }
+</span><span class="ln" data-n="93">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;get %d %1s&quot;</span>, &amp;key, rest) == <span class="t-num">1</span> &amp;&amp; key &gt;= <span class="t-num">0</span> &amp;&amp; key &lt; KEYS) {
+</span><span class="ln" data-n="94">            <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = <span class="t-fn">find</span>(&amp;s, key);
+</span><span class="ln" data-n="95"> 
+</span><span class="ln" data-n="96">            <span class="t-key">if</span> (e != NULL) {
+</span><span class="ln" data-n="97">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d = %d\n&quot;</span>, key, e-&gt;value);
+</span><span class="ln" data-n="98">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="99">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d is not set\n&quot;</span>, key);
+</span><span class="ln" data-n="100">            }
+</span><span class="ln" data-n="101">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;stats\n&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="102">            <span class="t-fn">printf</span>(<span class="t-str">&quot;used %d of %d, erased %d\n&quot;</span>, s.used, s.slots, s.erased);
+</span><span class="ln" data-n="103">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="104">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="105">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="106">        }
+</span><span class="ln" data-n="107">    }
+</span><span class="ln" data-n="108">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="109">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 4</code><button type="button" class="copy" data-copy="./ex5 4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 4)</span></figcaption><pre tabindex="0"><samp>used 3 of 4, erased 0
+used 4 of 4, erased 0
+used 3 of 4, erased 1
+1 = 12
+2 = 20
+9 is not set
+full
+full
+used 4 of 4, erased 3
+6 is not set
+3 = 30</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 SLOTS</samp></pre></figure></div></div></div>
+<p>If nearly every place is occupied by a different key, each compaction makes room for only one or two new entries. Then nearly every save leads to an erase, and the wear levelling is gone. So the rule is: at most half of a page should be occupied after a compaction. SSDs have the same problem. That is why they become slow, and wear out faster, when they are almost full.</p>
+</details><p>Save your program as <code>my-work/17-14/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-14 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-14 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-14#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A flash page lasts for 10,000 erases. You save once per hour, and erase the page each time. How long does it last?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>10,000 days</span><span class="fb" hidden>This would be with one save per day.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>a little more than a year</span><span class="fb" hidden>Yes. 10,000 hours are 417 days.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>for ever, reading costs nothing</span><span class="fb" hidden>But you are writing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Calculate before you build. With 100 entries for each page, it would be more than 100 years.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the task of the check number in an entry?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It makes the flash last longer</span><span class="fb" hidden>It even needs more room.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>It says whether the entry was written completely</span><span class="fb" hidden>Yes. It is written last.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It keeps the settings secret</span><span class="fb" hidden>Everybody can read them.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After a power failure, there may be half an entry. It must be recognised, and ignored.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which order does one save safely?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>erase the old value, then write the new one</span><span class="fb" hidden>If the power fails in between, both are gone.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>mark the old one as invalid, then write the new one</span><span class="fb" hidden>This is the same mistake in another form.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>write the new one completely, and only then touch the old one</span><span class="fb" hidden>Yes. At each moment, one of them is valid.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The same rule applies to files and to updates of the whole program.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A user turns a knob quickly from 50 to 80. When do you save?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>at each step, so that nothing is lost</span><span class="fb" hidden>These would be 30 writes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>once per second</span><span class="fb" hidden>Then also when nobody touches anything.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>when the value has not changed for a few seconds, and only if it is a new one</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An event, and quiet after it. Like debouncing.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>After an update, the check number of the settings is right, but their content is nonsense. What was forgotten?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>a version number for the format</span><span class="fb" hidden>Yes. The bytes are intact, but now they mean something different.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>wear levelling</span><span class="fb" hidden>This has nothing to do with the meaning.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">volatile</code></span><span class="fb" hidden>The values are read correctly.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A check number only proves that nothing has been damaged.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Flash and EEPROM keep their content without power, but each cell wears out through writing. Reading costs nothing.</li>
+<li>Lifetime = cycles x places / writes. Calculate it before you build.</li>
+<li>Wear levelling: write new entries behind the old ones, and erase only when everything is full.</li>
+<li>First write the new one completely, with a check number at the end. Only then may the old one go.</li>
+<li>Write only for an event, only if something has changed, and wait until it is quiet.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a few settings, rarely changed</td>
+  <td>a store with two pages, or EEPROM</td>
+</tr>
+<tr>
+  <td>many small values</td>
+  <td>with keys and compaction, or a ready library</td>
+</tr>
+<tr>
+  <td>changes every second</td>
+  <td>FRAM, or RAM with a battery (backup registers)</td>
+</tr>
+<tr>
+  <td>large log files</td>
+  <td>collect, write in blocks, file system for flash</td>
+</tr>
+<tr>
+  <td>format changed</td>
+  <td>version number</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You now know the most important peripherals. There are more: for sound, for memory cards, for networks, for radio, and the one with which you plug everything into your PC. Nobody knows all of them in detail. But one should know what they can do, and what they are made of. This is the subject of <span class="soon" title="This chapter is not written yet">Other buses</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-14-flash-and-eeprom"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-13-dma.html"><small>Previous</small>DMA</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
