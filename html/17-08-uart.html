@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UART - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-08" data-slug="17-08-uart">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>UART</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-08</p>
+<h1>UART</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>Somebody connects a new device to the PC, opens a terminal, and expects <code class="whole">Hello</code>. Instead, this appears:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Hello  -&gt;  0xF9 0xE6 0x9E 0x86 0xF9
+</span></code></pre></figure>
+<p>The cable is all right. The program in the device is all right. All five characters have been sent, and something has arrived for each of them. And yet, nobody can read it.</p>
+<p>Whoever has worked with chips for some time looks at this for a second and says: &quot;wrong speed&quot;. How do they know? And how did an <code class="whole">H</code> become an <code class="whole">0xF9</code>? At the end of this chapter, you can calculate it by hand. For this, one needs to know what is really on the wire while a character is on its way.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Draw what is on the wire when a character is sent</li>
+<li>Calculate the divider for a baud rate, and decide whether the error is small enough</li>
+<li>Write a driver that sends and receives by asking (polling), without waiting for ever</li>
+<li>Recognise framing, parity and overrun errors</li>
+<li>Connect two devices correctly</li>
+</ul>
+</section>
+
+<h2 id="one-character-on-the-wire">One character on the wire</h2>
+<p><strong>UART</strong> means <em>universal asynchronous receiver/transmitter</em>. &quot;Asynchronous&quot; says the most important thing: there is no wire for a clock. Sender and receiver have only agreed on how long a bit lasts. The number of bits per second is called <strong>baud rate</strong>. 115,200 is common today, so a bit lasts 8.7 microseconds.</p>
+<p>When nothing is sent, the wire is high. How does the receiver notice that something begins, if there is no clock? Each character is packed into a <strong>frame</strong>:</p>
+<ol>
+<li>One <strong>start bit</strong>, always 0. The wire falls from high to low, and this edge says: &quot;now!&quot;</li>
+<li>The 8 data bits, the <em>lowest</em> one first.</li>
+<li>One <strong>stop bit</strong>, always 1. It makes sure that the wire is high again before the next start bit.</li>
+</ol>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">frame.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* The frame of a character, as a text of 10 bits. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">frame</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> c, <span class="t-key">char</span> bits[<span class="t-num">11</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    bits[<span class="t-num">0</span>] = <span class="t-str">&#x27;0&#x27;</span>;                              <span class="t-com">/* start */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="8">        bits[<span class="t-num">1</span> + i] = c &gt;&gt; i &amp; <span class="t-num">1</span> ? <span class="t-str">&#x27;1&#x27;</span> : <span class="t-str">&#x27;0&#x27;</span>;   <span class="t-com">/* the lowest one first */</span>
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    bits[<span class="t-num">9</span>] = <span class="t-str">&#x27;1&#x27;</span>;                              <span class="t-com">/* stop */</span>
+</span><span class="ln" data-n="11">    bits[<span class="t-num">10</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;Hi&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="19">        <span class="t-key">char</span> bits[<span class="t-num">11</span>];
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-fn">frame</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text, bits);
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c = 0x%02X: %s\n&quot;</span>, *text, (<span class="t-key">unsigned</span>)*text, bits);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic frame.c -o frame</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic frame.c -o frame">Copy</button></div><div class="cmd"><code>./frame</code><button type="button" class="copy" data-copy="./frame">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>H = 0x48: 0000100101
+i = 0x69: 0100101101</samp></pre></figure></div></div></div>
+<p><code class="whole">H</code> is <code class="whole">0x48</code>, in binary 0100 1000. On the wire, it stands the other way round: 0001 0010, between a 0 and a 1.</p>
+<p>So 8 useful bits need 10 on the wire. At 115,200 baud, at most 11,520 characters per second can be sent. This is why a line of 40 characters takes 3.5 milliseconds.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Clapping without a conductor</span></p><p>Two people have agreed: &quot;After the first clap, I clap or do not clap once per second, eight times.&quot; The second one starts a stopwatch at the first clap, and listens at 1.5 seconds, 2.5 seconds, and so on, always in the middle. If their watches do not go equally fast, it still works, as long as the error has not added up to half a second by the end. At the next first clap, everything begins anew.</p>
+<p><strong>Where this breaks down:</strong> a person notices when the rhythm is wrong. The receiver simply writes down what it hears at its own moments, and believes it.</p>
+</section>
+
+<h3 id="the-receiver-looks-in-the-middle">The receiver looks in the middle</h3>
+<p>The receiver waits for the falling edge. Then it waits for one and a half bits, and looks. This is the middle of the first data bit. Then it looks seven more times, always one bit later, and finally at the stop bit. If this is not 1, something is wrong. This is called a <strong>framing error</strong>.</p>
+<p>Now we can explain the nonsense from the beginning. This program lets a sender and a receiver have different speeds:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">speed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* The level of the wire at this time, in microseconds. One character at 0. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">wire</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> c, <span class="t-key">double</span> t, <span class="t-key">double</span> bit)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> number = (<span class="t-key">int</span>)(t / bit);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (t &lt; <span class="t-num">0</span> || number &gt; <span class="t-num">8</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">1</span>;                               <span class="t-com">/* quiet, or the stop bit */</span>
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> number == <span class="t-num">0</span> ? <span class="t-num">0</span> : c &gt;&gt; (number - <span class="t-num">1</span>) &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">receive</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> c, <span class="t-key">double</span> sender, <span class="t-key">double</span> receiver)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">double</span> sent = <span class="t-num">1e6</span> / sender;                 <span class="t-com">/* length of a bit */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">double</span> read = <span class="t-num">1e6</span> / receiver;
+</span><span class="ln" data-n="18">    <span class="t-key">unsigned</span> <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="21">        result |= (<span class="t-key">unsigned</span>)<span class="t-fn">wire</span>(c, (i + <span class="t-num">1.5</span>) * read, sent) &lt;&lt; i;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sent at %6.0f, read at %6.0f: 0x%02X%s\n&quot;</span>, sender, receiver, result,
+</span><span class="ln" data-n="24">           <span class="t-fn">wire</span>(c, <span class="t-num">9.5</span> * read, sent) ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot;  framing error&quot;</span>);
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">receive</span>(<span class="t-str">&#x27;H&#x27;</span>, <span class="t-num">9600</span>, <span class="t-num">9600</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">receive</span>(<span class="t-str">&#x27;H&#x27;</span>, <span class="t-num">9600</span>, <span class="t-num">9800</span>);                   <span class="t-com">/* 2 percent */</span>
+</span><span class="ln" data-n="31">    <span class="t-fn">receive</span>(<span class="t-str">&#x27;H&#x27;</span>, <span class="t-num">9600</span>, <span class="t-num">10300</span>);                  <span class="t-com">/* 7 percent */</span>
+</span><span class="ln" data-n="32">    <span class="t-fn">receive</span>(<span class="t-str">&#x27;H&#x27;</span>, <span class="t-num">9600</span>, <span class="t-num">4800</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">receive</span>(<span class="t-str">&#x27;H&#x27;</span>, <span class="t-num">4800</span>, <span class="t-num">9600</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic speed.c -o speed</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic speed.c -o speed">Copy</button></div><div class="cmd"><code>./speed</code><button type="button" class="copy" data-copy="./speed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sent at   9600, read at   9600: 0x48
+sent at   9600, read at   9800: 0x48
+sent at   9600, read at  10300: 0x88  framing error
+sent at   9600, read at   4800: 0xFC
+sent at   4800, read at   9600: 0x80</samp></pre></figure></div></div></div>
+<p>2 percent of difference do no harm at all. With 7 percent, the receiver looks at the stop bit too early, and finds a data bit there. And at half or double the speed, something completely different comes out, sometimes even without an error message.</p>
+<p>So the first thing to check when there is nonsense: the baud rate. If only <em>some</em> characters are wrong, the speed is nearly right, but not quite.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The five fingers of Émile Baudot</span></p><p>The word <em>baud</em> comes from a person: Émile Baudot, who worked at the French telegraph office in the 1870s. Until then, a telegraph operator sent Morse signals, long and short ones, and each letter took a different time. Baudot invented a code in which each letter has exactly five signals of the same length. It was typed on a small keyboard with five keys, two for the left and three for the right hand. His machine let several operators share a single wire, each in turn.</p>
+<p>So the idea of cutting time into equal pieces is older than every computer.</p>
+</section>
+
+<h2 id="the-divider">The divider</h2>
+<p>The UART gets its beat from the clock of the chip. A divider makes the baud rate out of it. With our board, it is <code>divider = clock / baud rate</code>. This rarely comes out even, so one rounds:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">error.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">double</span> clocks[] = {<span class="t-num">25e6</span>, <span class="t-num">8e6</span>, <span class="t-num">1e6</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">double</span> rates[] = {<span class="t-num">9600</span>, <span class="t-num">115200</span>, <span class="t-num">921600</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> c = <span class="t-num">0</span>; c &lt; <span class="t-num">3</span>; c++) {
+</span><span class="ln" data-n="9">        <span class="t-key">for</span> (<span class="t-key">int</span> r = <span class="t-num">0</span>; r &lt; <span class="t-num">3</span>; r++) {
+</span><span class="ln" data-n="10">            <span class="t-key">int</span> divider = (<span class="t-key">int</span>)(clocks[c] / rates[r] + <span class="t-num">0.5</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">            <span class="t-key">if</span> (divider == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%8.0f Hz, %6.0f baud: impossible\n&quot;</span>, clocks[c], rates[r]);
+</span><span class="ln" data-n="14">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="15">            }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">            <span class="t-key">double</span> real = clocks[c] / divider;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%8.0f Hz, %6.0f baud: divider %4d, error %+.2f %%\n&quot;</span>, clocks[c],
+</span><span class="ln" data-n="20">                   rates[r], divider, (real / rates[r] - <span class="t-num">1</span>) * <span class="t-num">100</span>);
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic error.c -o error</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic error.c -o error">Copy</button></div><div class="cmd"><code>./error</code><button type="button" class="copy" data-copy="./error">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>25000000 Hz,   9600 baud: divider 2604, error +0.01 %
+25000000 Hz, 115200 baud: divider  217, error +0.01 %
+25000000 Hz, 921600 baud: divider   27, error +0.47 %
+ 8000000 Hz,   9600 baud: divider  833, error +0.04 %
+ 8000000 Hz, 115200 baud: divider   69, error +0.64 %
+ 8000000 Hz, 921600 baud: divider    9, error -3.55 %
+ 1000000 Hz,   9600 baud: divider  104, error +0.16 %
+ 1000000 Hz, 115200 baud: divider    9, error -3.55 %
+ 1000000 Hz, 921600 baud: divider    1, error +8.51 %</samp></pre></figure></div></div></div>
+<p>How much is permitted? At the stop bit, 9.5 bits have passed. If the error adds up to half a bit there, the receiver looks at the wrong place: 0.5 / 9.5 is about 5 percent. But both sides have errors, the edges are not perfectly steep, and the receiver recognises the start edge only roughly. So the rule of thumb is: <strong>at most 2 percent for each side.</strong></p>
+<p>This is the reason for strange crystals such as 11.0592 MHz: divided by 96, they give exactly 115,200. And it is the reason why a device without a crystal, with an inner oscillator that is wrong by 1 to 3 percent, sometimes stops talking in winter.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The divider would have to be 8.68, and you take 9. How large is the error?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>0.32 percent</span><span class="fb" hidden>This is the difference of the dividers, not in percent.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>about 3.6 percent</span><span class="fb" hidden>Yes. 8.68 / 9 is 0.964. This is too much.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>9 percent</span><span class="fb" hidden>The error is the ratio of both numbers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The smaller the divider, the rougher the steps. High baud rates need a fast clock.</p></details></fieldset>
+
+<h2 id="a-driver-that-asks">A driver that asks</h2>
+<p>The simplest driver asks: is there room? Has something arrived? You have been using half of it as <code class="whole">say</code> for a long time. Now a complete one, with input, and with time limits:</p>
+
+<figure class="code"><figcaption><span class="file">uart.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> UART_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> UART_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* false if the error of the baud rate would be more than 2 percent. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">bool</span> <span class="t-fn">uart_start</span>(uint32_t clock, uint32_t baud);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Waits until everything is handed over to the UART. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">uart_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> uart_result { UART_OK, UART_TIMEOUT, UART_OVERRUN };
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Waits for one character, at most so many milliseconds.</span>
+</span><span class="ln" data-n="17"><span class="t-com">   UART_OVERRUN: *c is valid, but at least one before it was lost. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">enum</span> uart_result <span class="t-fn">uart_read</span>(<span class="t-key">char</span> *c, uint32_t milliseconds);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>The registers of the UART on our board, from <code class="whole">0x40004000</code> on:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Offset</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">DATA</code></td>
+  <td><code class="whole">0x00</code></td>
+  <td>writing sends a byte, reading takes out the received one</td>
+</tr>
+<tr>
+  <td><code class="whole">STATE</code></td>
+  <td><code class="whole">0x04</code></td>
+  <td>bit 0: sender full. Bit 1: a byte has arrived. Bit 3: overrun when receiving (write 1 to clear)</td>
+</tr>
+<tr>
+  <td><code class="whole">CONTROL</code></td>
+  <td><code class="whole">0x08</code></td>
+  <td>bit 0: sender on. Bit 1: receiver on</td>
+</tr>
+<tr>
+  <td><code class="whole">DIVIDER</code></td>
+  <td><code class="whole">0x10</code></td>
+  <td>clock / baud rate, at least 16</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">uart.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;uart.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> uart {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t data;
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> uint32_t state;
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t interrupts;
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t divider;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> UART0 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">enum</span> { FULL = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, ARRIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, OVERRUN = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span> };
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> { SENDER_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, RECEIVER_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };
+</span><span class="ln" data-n="15"><span class="t-key">enum</span> { SMALLEST = <span class="t-num">16</span>, PERCENT = <span class="t-num">2</span> };
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">extern</span> uint32_t <span class="t-fn">now_ms</span>(<span class="t-key">void</span>);                   <span class="t-com">/* from the program */</span>
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">bool</span> <span class="t-fn">uart_start</span>(uint32_t clock, uint32_t baud)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint32_t divider = baud == <span class="t-num">0</span> ? <span class="t-num">0</span> : (clock + baud / <span class="t-num">2</span>) / baud;
+</span><span class="ln" data-n="22">    uint32_t real = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    uint32_t error = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (divider &lt; SMALLEST) {
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    real = clock / divider;
+</span><span class="ln" data-n="29">    error = real &gt; baud ? real - baud : baud - real;
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (error &gt; baud / <span class="t-num">100</span> * PERCENT) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    UART0-&gt;control = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">    UART0-&gt;divider = divider;
+</span><span class="ln" data-n="35">    UART0-&gt;control = SENDER_ON | RECEIVER_ON;
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">void</span> <span class="t-fn">uart_write</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="42">        <span class="t-key">while</span> (UART0-&gt;state &amp; FULL) {
+</span><span class="ln" data-n="43">            <span class="t-com">/* at most as long as one character takes */</span>
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        UART0-&gt;data = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[i];
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">enum</span> uart_result <span class="t-fn">uart_read</span>(<span class="t-key">char</span> *c, uint32_t milliseconds)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    uint32_t start = <span class="t-fn">now_ms</span>();
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-key">while</span> ((UART0-&gt;state &amp; ARRIVED) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (<span class="t-fn">now_ms</span>() - start &gt;= milliseconds) {
+</span><span class="ln" data-n="55">            <span class="t-key">return</span> UART_TIMEOUT;
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">bool</span> lost = (UART0-&gt;state &amp; OVERRUN) != <span class="t-num">0</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (lost) {
+</span><span class="ln" data-n="62">        UART0-&gt;state = OVERRUN;                 <span class="t-com">/* write 1 to clear */</span>
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    *c = (<span class="t-key">char</span>)UART0-&gt;data;
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> lost ? UART_OVERRUN : UART_OK;
+</span><span class="ln" data-n="66">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">talk.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;uart.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ms;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    ms++;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">uint32_t <span class="t-fn">now_ms</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="14">uint32_t <span class="t-fn">now_ms</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> ms;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">enum</span> uart_result r = UART_OK;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (<span class="t-fn">uart_start</span>(CLOCK, <span class="t-num">1000000</span>) &amp;&amp; !<span class="t-fn">uart_start</span>(CLOCK, <span class="t-num">1500000</span>)) {
+</span><span class="ln" data-n="26">        <span class="t-fn">say</span>(<span class="t-str">&quot;1,000,000 baud is possible, 1,500,000 is not\n&quot;</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">uart_start</span>(CLOCK, <span class="t-num">115200</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">uart_write</span>(<span class="t-str">&quot;name? &quot;</span>, <span class="t-num">6</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> ((r = <span class="t-fn">uart_read</span>(&amp;c, <span class="t-num">500</span>)) != UART_TIMEOUT &amp;&amp; c != <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (c &gt;= <span class="t-str">&#x27;a&#x27;</span> &amp;&amp; c &lt;= <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="32">            c = (<span class="t-key">char</span>)(c - <span class="t-str">&#x27;a&#x27;</span> + <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        <span class="t-fn">uart_write</span>(&amp;c, <span class="t-num">1</span>);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">uart_write</span>(<span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="37">    r = <span class="t-fn">uart_read</span>(&amp;c, <span class="t-num">100</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">say</span>(r == UART_TIMEOUT ? <span class="t-str">&quot;then nothing for 100 ms\n&quot;</span> : <span class="t-str">&quot;still something\n&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build talk.c uart.c -o talk.elf</kbd>
+<kbd>$ echo wilma | board -kernel talk.elf</kbd>
+name? WILMA
+then nothing for 100 ms</samp></pre></figure>
+<p>Notice how <code class="whole">uart_read</code> deals with time. It does not count loops, but asks a clock. So a time limit of 500 milliseconds is really 500 milliseconds, no matter how fast the core is.</p>
+<p><strong>Overrun</strong> means: a byte has arrived, and before anybody fetched it, the next one came. Our UART has room for only <em>one</em>. At 115,200 baud, <code class="whole">main</code> has 87 microseconds to fetch it. If it draws on the display in the meantime, the byte is gone. A driver that asks cannot prevent this, but at least it should <em>report</em> it. The <span class="soon" title="This chapter is not written yet">next chapter</span> solves the problem.</p>
+<p>(In QEMU, you will not see an overrun, because it waits until the last byte has been fetched. A real cable does not.)</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Nothing arrives at all</span></p><p><strong>What you see:</strong> both devices send, both look all right, and neither receives anything.</p>
+<p><strong>Why:</strong> TX (<em>transmit</em>) is connected to TX, and RX (<em>receive</em>) to RX. So two are talking to each other, and nobody is listening.</p>
+<p><strong>How to avoid it:</strong> cross them. The TX of the one goes to the RX of the other. And do not forget the third wire: both need a common ground, otherwise &quot;high&quot; and &quot;low&quot; have no meaning for the other side.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The first characters are missing</span></p><p><strong>What you see:</strong> after switching on, the terminal shows <code class="whole">llo</code> in place of <code class="whole">Hello</code>, or there is a strange character in front of it.</p>
+<p><strong>Why:</strong> before the program sets up the pin, it is an open input, and the wire is low or undefined. For the receiver, a falling edge is a start bit. It begins to read, and is then in the middle of a frame when the real text comes.</p>
+<p><strong>How to avoid it:</strong> a pull-up at the wire, so that it is high from the beginning. And let the protocol begin with a new line, or something else at which the receiver can find its place again.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">8N1</span></p><p>In manuals and terminal programs, you find <code class="whole">115200 8N1</code>. This means: 115,200 baud, 8 data bits, no parity (N), 1 stop bit. Nearly everybody uses this today. If somebody writes 7E1, it is 7 data bits, <em>even</em> parity, and one stop bit.</p>
+</section>
+
+<h3 id="parity">Parity</h3>
+<p>Some devices put one more bit between data and stop bit, the <strong>parity bit</strong>. With even parity, it is chosen so that the number of ones is even all in all. If a single bit is damaged on the way, the number is odd, and the receiver notices it. But two wrong bits cancel each other out. That is why one usually leaves parity out today, and puts a real checksum behind each <em>message</em> instead (Part 18).</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Which voltage?</span></p><p>On the pins of a chip, 1 means 3.3 volts and 0 means 0 volts. The old round or nine-pin plugs of PCs use the same frames, but with completely different voltages (<strong>RS-232</strong>): 1 is about -3 to -15 volts, and 0 is +3 to +15 volts. If one connects such a plug directly to a chip, the chip is destroyed. One needs a converter in between, a small chip for about a euro. Cables with &quot;USB to serial&quot; exist for 5 volts, for 3.3 volts, and for RS-232. Look twice before you plug it in.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why is the lowest bit sent first?</strong> It has remained from mechanical teleprinters. There is no technical advantage today. But everybody does it in this way, and so it stays.</p>
+<p><strong>Is baud the same as bits per second?</strong> With a UART, yes. In general, baud counts the <em>changes</em> per second, and modern radio connections send several bits with each change. There, the two numbers are different.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="sixteen-looks-per-bit">Sixteen looks per bit</h2><span class="tag">Deeper</span></summary><p>How does the receiver find the middle of a bit? Many UARTs look 16 times per bit (<em>oversampling</em>). After the falling edge, they count 8 beats. If the wire is still low, it was really a start bit, and not just a short disturbance. From there on, they look every 16 beats. Often, they look three times in the middle (beats 7, 8, 9), and let the majority decide. If the three are not equal, they set a flag for noise.</p>
+<p>This is why, for many chips, the formula is <code class="whole">clock / (16 x baud)</code>. And because a divider of, for example, 6.78 would be much too rough, they allow fractions: the lower 4 bits of the divider register then are sixteenths. For 6.78, one writes 6 and 12.5/16, so 13: <code class="whole">0x6D</code>. One looks at the manual, writes a small function for it, and tests it with the examples from the table there.</p>
+<p>Some devices find out the baud rate by themselves (<strong>auto baud</strong>). They wait for a known character, for example <code class="whole">U</code>. It is <code class="whole">0x55</code>, and with start and stop bit, the wire changes at every single bit: 0101010101. If one measures the time between two edges with <a href="17-04-input-capture-and-encoders.html">input capture</a>, one has the length of a bit.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/17-08/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Read the wire</span></h3><p>This program prints the frame of a character. Which one is it? Decode it by hand before you look: remove start and stop bit, turn the rest round, and read it as a hexadecimal number.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;0110000101&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="9">        c |= (<span class="t-key">unsigned</span>)(wire[<span class="t-num">1</span> + i] - <span class="t-str">&#x27;0&#x27;</span>) &lt;&lt; i;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%02X %c\n&quot;</span>, c, (<span class="t-key">int</span>)c);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What does the frame of <code class="whole">a</code> look like? Change the program so that it reads your answer.</p>
+
+<details class="hint"><summary>Hint</summary><p>The data bits on the wire are 1100 0010. Turned round, this is 0100 0011.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0x43 C</samp></pre></figure>
+<p><code class="whole">a</code> is <code class="whole">0x61</code>, so 0110 0001. Turned round, it is 1000 0110, and with start and stop bit <code class="whole">0100001101</code>.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The best divider</span></h3><p>Complete <code class="whole">calculate</code>. It returns the divider (rounded to the nearest number, at least 1), and stores the error in tenths of a percent, rounded to the nearest number, with a sign: positive if the real speed is too high.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">calculate</span>(uint32_t clock, uint32_t baud, <span class="t-key">int</span> *error)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)clock;
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)baud;
+</span><span class="ln" data-n="9">    *error = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> uint32_t tests[][<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="16">        {<span class="t-num">25000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">8000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">1000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">11059200</span>, <span class="t-num">115200</span>},
+</span><span class="ln" data-n="17">        {<span class="t-num">1000000</span>, <span class="t-num">3000000</span>}
+</span><span class="ln" data-n="18">    };
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">int</span> error = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">        uint32_t divider = <span class="t-fn">calculate</span>(tests[i][<span class="t-num">0</span>], tests[i][<span class="t-num">1</span>], &amp;error);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u: %d\n&quot;</span>, (<span class="t-key">unsigned</span>)divider, error);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The error is <code>(clock / divider / baud - 1) * 1000</code>. With <code class="whole">double</code> and <code class="whole">lround</code>, this is one line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint32_t <span class="t-fn">calculate</span>(uint32_t clock, uint32_t baud, <span class="t-key">int</span> *error)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    uint32_t divider = (clock + baud / <span class="t-num">2</span>) / baud;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (divider == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        divider = <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    *error = (<span class="t-key">int</span>)<span class="t-fn">lround</span>(((<span class="t-key">double</span>)clock / divider / baud - <span class="t-num">1</span>) * <span class="t-num">1000</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> divider;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> uint32_t tests[][<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="19">        {<span class="t-num">25000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">8000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">1000000</span>, <span class="t-num">115200</span>}, {<span class="t-num">11059200</span>, <span class="t-num">115200</span>},
+</span><span class="ln" data-n="20">        {<span class="t-num">1000000</span>, <span class="t-num">3000000</span>}
+</span><span class="ln" data-n="21">    };
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-key">int</span> error = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">        uint32_t divider = <span class="t-fn">calculate</span>(tests[i][<span class="t-num">0</span>], tests[i][<span class="t-num">1</span>], &amp;error);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u: %d\n&quot;</span>, (<span class="t-key">unsigned</span>)divider, error);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2 -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2 -lm">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>217: 0
+69: 6
+9: -35
+96: 0
+1: -667</samp></pre></figure></div></div></div>
+<p>With 1 MHz, the error at 115,200 baud is 3.5 percent. This is the case in which &quot;some characters are wrong&quot;. The last line is wrong by two thirds. A good driver refuses such a wish.</p>
+</details><p>Save your program as <code>my-work/17-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Mirrored letters</span></h3><p>This receiver turns <code class="whole">Hello</code> into nonsense, although the frames are correct. In addition, it does not notice that the last character has a framing error. Repair <code class="whole">decode</code>: it should return -1 in this case.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* A frame of 10 bits. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">decode</span>(<span class="t-key">const</span> <span class="t-key">char</span> *bits)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="9">        c = c * <span class="t-num">2</span> + (bits[i] - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> c;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> frames[] = {
+</span><span class="ln" data-n="17">        <span class="t-str">&quot;0000100101&quot;</span>, <span class="t-str">&quot;0101001101&quot;</span>, <span class="t-str">&quot;0001101101&quot;</span>, <span class="t-str">&quot;0001101101&quot;</span>, <span class="t-str">&quot;0111101101&quot;</span>, <span class="t-str">&quot;0100000000&quot;</span>
+</span><span class="ln" data-n="18">    };
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">int</span> c = <span class="t-fn">decode</span>(frames[i]);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (c == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="24">            <span class="t-fn">printf</span>(<span class="t-str">&quot; framing error&quot;</span>);
+</span><span class="ln" data-n="25">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, c);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">c * 2 + bit</code> makes the first bit the highest one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* A frame of 10 bits. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">decode</span>(<span class="t-key">const</span> <span class="t-key">char</span> *bits)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (bits[<span class="t-num">0</span>] != <span class="t-str">&#x27;0&#x27;</span> || bits[<span class="t-num">9</span>] != <span class="t-str">&#x27;1&#x27;</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="12">        c |= (bits[<span class="t-num">1</span> + i] - <span class="t-str">&#x27;0&#x27;</span>) &lt;&lt; i;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> c;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> frames[] = {
+</span><span class="ln" data-n="20">        <span class="t-str">&quot;0000100101&quot;</span>, <span class="t-str">&quot;0101001101&quot;</span>, <span class="t-str">&quot;0001101101&quot;</span>, <span class="t-str">&quot;0001101101&quot;</span>, <span class="t-str">&quot;0111101101&quot;</span>, <span class="t-str">&quot;0100000000&quot;</span>
+</span><span class="ln" data-n="21">    };
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-key">int</span> c = <span class="t-fn">decode</span>(frames[i]);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (c == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">            <span class="t-fn">printf</span>(<span class="t-str">&quot; framing error&quot;</span>);
+</span><span class="ln" data-n="28">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="29">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, c);
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello framing error</samp></pre></figure></div></div></div>
+<p>A framing error does not say <em>what</em> is wrong. It is only certain that this byte cannot be trusted. Often, it is the first sign of a wrong baud rate.</p>
+</details><p>Save your program as <code>my-work/17-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">A receiver in software</span></h3><p>Write <code class="whole">ex4.c</code>. A measuring device has recorded a wire: standard input contains one long line (at most 100,000 characters) of <code class="whole">0</code> and <code class="whole">1</code>, one character for each sample. <code class="whole">./ex4 SAMPLES</code> says how many samples a bit lasts (3 to 1000).</p>
+<p>The program looks for the falling edge of a start bit, and then reads each bit in its middle: the start bit at <code class="whole">SAMPLES / 2</code> after the edge (whole-number division), and all others SAMPLES later each time. If the start bit is not 0 there, it was only a disturbance, and the search goes on behind the edge. If the stop bit is wrong, print <code class="whole">&lt;?&gt;</code> in place of the character. After a frame, the search for the next edge begins at the place of the stop bit. If the recording ends in the middle of a frame, this frame is ignored.</p>
+<p>Characters from 32 to 126 are printed as they are, all others as <code class="whole">&lt;0A&gt;</code>. At the end, there is a <code class="whole">\n</code>, and then <code class="whole">frames N, errors N</code>. Wrong use: <code class="whole">Usage: ex4 SAMPLES</code> on stderr and exit status 2. Other characters in the line: <code class="whole">wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>The wire is high before the recording begins. So a 0 at the very first place is an edge, too.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If the edge is at <code class="whole">e</code>, bit number <code class="whole">n</code> (0 is the start bit, 9 the stop bit) is at <code>e + SAMPLES / 2 + n * SAMPLES</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">100000</span>, STOP = <span class="t-num">9</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">static</span> <span class="t-key">char</span> wire[MOST + <span class="t-num">2</span>];
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> samples = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> frames = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> errors = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || samples &lt; <span class="t-num">3</span> || samples &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 SAMPLES\n&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(wire, <span class="t-key">sizeof</span> wire, stdin) != NULL) {
+</span><span class="ln" data-n="20">        wire[<span class="t-fn">strcspn</span>(wire, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">long</span> length = (<span class="t-key">long</span>)<span class="t-fn">strspn</span>(wire, <span class="t-str">&quot;01&quot;</span>);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (wire[length] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="26">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong\n&quot;</span>);
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">long</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> before = <span class="t-str">&#x27;1&#x27;</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">while</span> (place &lt; length) {
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (!(before == <span class="t-str">&#x27;1&#x27;</span> &amp;&amp; wire[place] == <span class="t-str">&#x27;0&#x27;</span>)) {
+</span><span class="ln" data-n="35">            before = wire[place];
+</span><span class="ln" data-n="36">            place++;
+</span><span class="ln" data-n="37">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">long</span> middle = place + samples / <span class="t-num">2</span>;
+</span><span class="ln" data-n="41">        <span class="t-key">long</span> stop = middle + STOP * samples;
+</span><span class="ln" data-n="42">        <span class="t-key">unsigned</span> <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (stop &gt;= length) {
+</span><span class="ln" data-n="45">            <span class="t-key">break</span>;                              <span class="t-com">/* not complete */</span>
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (wire[middle] != <span class="t-str">&#x27;0&#x27;</span>) {
+</span><span class="ln" data-n="48">            before = <span class="t-str">&#x27;0&#x27;</span>;                       <span class="t-com">/* only a disturbance */</span>
+</span><span class="ln" data-n="49">            place++;
+</span><span class="ln" data-n="50">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="53">            c |= (<span class="t-key">unsigned</span>)(wire[middle + (i + <span class="t-num">1</span>) * samples] - <span class="t-str">&#x27;0&#x27;</span>) &lt;&lt; i;
+</span><span class="ln" data-n="54">        }
+</span><span class="ln" data-n="55">        frames++;
+</span><span class="ln" data-n="56">        <span class="t-key">if</span> (wire[stop] != <span class="t-str">&#x27;1&#x27;</span>) {
+</span><span class="ln" data-n="57">            errors++;
+</span><span class="ln" data-n="58">            <span class="t-fn">printf</span>(<span class="t-str">&quot;&lt;?&gt;&quot;</span>);
+</span><span class="ln" data-n="59">        } <span class="t-key">else</span> <span class="t-key">if</span> (c &gt;= <span class="t-num">32</span> &amp;&amp; c &lt;= <span class="t-num">126</span>) {
+</span><span class="ln" data-n="60">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, (<span class="t-key">int</span>)c);
+</span><span class="ln" data-n="61">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="62">            <span class="t-fn">printf</span>(<span class="t-str">&quot;&lt;%02X&gt;&quot;</span>, c);
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">        before = wire[stop];
+</span><span class="ln" data-n="65">        place = stop + <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nframes %d, errors %d\n&quot;</span>, frames, errors);
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="69">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 4</code><button type="button" class="copy" data-copy="./ex4 4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 4)</span></figcaption><pre tabindex="0"><samp>&lt;?&gt;&lt;94&gt;
+frames 2, errors 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3)</span></figcaption><pre tabindex="0"><samp>&lt;00&gt;
+frames 1, errors 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 2; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SAMPLES</samp></pre></figure></div></div></div>
+<p>In the second test, the wire is low for longer than a whole frame. This is called a <em>break</em>. Some devices use it on purpose as a signal: &quot;wake up, a new message begins&quot;. No normal character can look like this.</p>
+<p>Cheap logic analysers do exactly what your program does: they record a wire, and a program on the PC decodes it.</p>
+</details><p>Save your program as <code>my-work/17-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Which speed is it?</span></h3><p>Write <code class="whole">ex5.c</code>. It gets a recording as in exercise 4 from standard input, but does not know how many samples a bit has. The first character that was sent is a <code class="whole">U</code> (<code class="whole">0x55</code>), and all samples before it are high. The clocks of both sides do not fit exactly, so the bits have slightly different lengths, for example 8, 9, 9, 8.</p>
+<p>Find the length of a bit as exactly as possible: the time from the <em>first falling</em> edge of the <code class="whole">U</code> to its <em>last falling</em> edge is exactly 8 bits (from the start bit to the last 0). Print <code class="whole">bit: 8.62 samples</code>, and then decode the whole recording (also the <code class="whole">U</code>) with this length, a decimal number. The places in the frame are calculated as <code>edge + (n + 0.5) * length</code>, and the fraction is cut off. Otherwise, everything is as in exercise 4, with the same last line. The recording was made with 115200 x 8.68 samples per second or something similar, so also print the baud rate if <code class="whole">./ex5 RATE</code> says how many samples per second were taken (1 to 1,000,000,000): <code class="whole">about 116009 baud</code>.</p>
+<p>Fewer than 5 falling edges: <code class="whole">no U found</code> on stderr and 1. Wrong use: <code class="whole">Usage: ex5 RATE</code> on stderr and 2. Wrong characters: <code class="whole">wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>In the frame of <code class="whole">U</code>, 0101010101, there are five falling edges: the start bit and the four zeros among the data bits.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">100000</span>, STOP = <span class="t-num">9</span>, EDGES = <span class="t-num">5</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The place of the next falling edge from here on, or -1. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">next_edge</span>(<span class="t-key">const</span> <span class="t-key">char</span> *wire, <span class="t-key">long</span> place)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (; wire[place] != <span class="t-str">&#x27;\0&#x27;</span>; place++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (wire[place] == <span class="t-str">&#x27;0&#x27;</span> &amp;&amp; (place == <span class="t-num">0</span> || wire[place - <span class="t-num">1</span>] == <span class="t-str">&#x27;1&#x27;</span>)) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> place;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">decode</span>(<span class="t-key">const</span> <span class="t-key">char</span> *wire, <span class="t-key">double</span> bit)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">long</span> length = (<span class="t-key">long</span>)<span class="t-fn">strlen</span>(wire);
+</span><span class="ln" data-n="21">    <span class="t-key">long</span> edge = <span class="t-fn">next_edge</span>(wire, <span class="t-num">0</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> frames = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> errors = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (edge != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="26">        <span class="t-key">long</span> stop = edge + (<span class="t-key">long</span>)((STOP + <span class="t-num">0.5</span>) * bit);
+</span><span class="ln" data-n="27">        <span class="t-key">unsigned</span> <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (stop &gt;= length) {
+</span><span class="ln" data-n="30">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (wire[edge + (<span class="t-key">long</span>)(<span class="t-num">0.5</span> * bit)] != <span class="t-str">&#x27;0&#x27;</span>) {
+</span><span class="ln" data-n="33">            edge = <span class="t-fn">next_edge</span>(wire, edge + <span class="t-num">1</span>);
+</span><span class="ln" data-n="34">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="37">            c |= (<span class="t-key">unsigned</span>)(wire[edge + (<span class="t-key">long</span>)((i + <span class="t-num">1.5</span>) * bit)] - <span class="t-str">&#x27;0&#x27;</span>) &lt;&lt; i;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        frames++;
+</span><span class="ln" data-n="40">        <span class="t-key">if</span> (wire[stop] != <span class="t-str">&#x27;1&#x27;</span>) {
+</span><span class="ln" data-n="41">            errors++;
+</span><span class="ln" data-n="42">            <span class="t-fn">printf</span>(<span class="t-str">&quot;&lt;?&gt;&quot;</span>);
+</span><span class="ln" data-n="43">        } <span class="t-key">else</span> <span class="t-key">if</span> (c &gt;= <span class="t-num">32</span> &amp;&amp; c &lt;= <span class="t-num">126</span>) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, (<span class="t-key">int</span>)c);
+</span><span class="ln" data-n="45">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;&lt;%02X&gt;&quot;</span>, c);
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        edge = <span class="t-fn">next_edge</span>(wire, stop + <span class="t-num">1</span>);
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nframes %d, errors %d\n&quot;</span>, frames, errors);
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">static</span> <span class="t-key">char</span> wire[MOST + <span class="t-num">2</span>];
+</span><span class="ln" data-n="56">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="57">    <span class="t-key">long</span> rate = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || rate &lt; <span class="t-num">1</span> || rate &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="60">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 RATE\n&quot;</span>);
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(wire, <span class="t-key">sizeof</span> wire, stdin) != NULL) {
+</span><span class="ln" data-n="64">        wire[<span class="t-fn">strcspn</span>(wire, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (wire[<span class="t-fn">strspn</span>(wire, <span class="t-str">&quot;01&quot;</span>)] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="67">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong\n&quot;</span>);
+</span><span class="ln" data-n="68">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">    <span class="t-key">long</span> first = <span class="t-fn">next_edge</span>(wire, <span class="t-num">0</span>);
+</span><span class="ln" data-n="72">    <span class="t-key">long</span> last = first;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; EDGES &amp;&amp; last != -<span class="t-num">1</span>; i++) {
+</span><span class="ln" data-n="75">        last = <span class="t-fn">next_edge</span>(wire, last + <span class="t-num">1</span>);
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (last == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="78">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no U found\n&quot;</span>);
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82">    <span class="t-key">double</span> bit = (<span class="t-key">double</span>)(last - first) / <span class="t-num">8</span>;
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84">    <span class="t-fn">printf</span>(<span class="t-str">&quot;bit: %.2f samples, about %.0f baud\n&quot;</span>, bit, (<span class="t-key">double</span>)rate / bit);
+</span><span class="ln" data-n="85">    <span class="t-fn">decode</span>(wire, bit);
+</span><span class="ln" data-n="86">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 1000000</code><button type="button" class="copy" data-copy="./ex5 1000000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 1000000)</span></figcaption><pre tabindex="0"><samp>bit: 8.62 samples, about 115942 baud
+U&lt;?&gt;
+frames 2, errors 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 1000000; exit status 1)</span></figcaption><pre tabindex="0"><samp>1111011110111
+no U found</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 RATE</samp></pre></figure></div></div></div>
+<p>Because 8 bits are measured at once, the error of one sample is divided by 8. Many bootloaders in chips begin in exactly this way: the PC sends a known character first, and the chip adapts to its speed.</p>
+</details><p>Save your program as <code>my-work/17-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does the receiver know when a character begins?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>There is a wire for the clock</span><span class="fb" hidden>A UART has none. This is the difference from SPI and I2C.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>by the falling edge of the start bit</span><span class="fb" hidden>Yes. In between, the wire is high.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>by the time since the last character</span><span class="fb" hidden>Pauses may have any length.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Start bit 0, stop bit 1. So there is always an edge at the beginning.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>100 characters at 9600 baud, 8N1. How long does this take?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>83 ms</span><span class="fb" hidden>This is with 8 bits per character.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>10 ms</span><span class="fb" hidden>This would be with nearly 100,000 baud.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>about 104 ms</span><span class="fb" hidden>Yes. 1000 bits divided by 9600.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each character needs 10 bits on the wire.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Most characters are right, but some are wrong now and then, especially those with ones at the end. What do you suspect?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The baud rates of both sides differ by a few percent</span><span class="fb" hidden>Yes. The error adds up, and hits the last bits first.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>TX and RX are exchanged</span><span class="fb" hidden>Then nothing at all would arrive.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The ground wire is missing</span><span class="fb" hidden>Then most would be wrong.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Calculate the real speed out of clock and divider, on both sides.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is an overrun?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The sender is too fast for the wire</span><span class="fb" hidden>The UART sets the speed itself.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The next byte has come before the last one was fetched</span><span class="fb" hidden>Yes. One of them is lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The stop bit was 0</span><span class="fb" hidden>This is a framing error.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Asking rarely is not enough. The next chapter lets an interrupt fetch the bytes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">uart_read</code> have a time limit?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>so that it is faster</span><span class="fb" hidden>It is not faster.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>because the UART would switch itself off</span><span class="fb" hidden>It does not do this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>If the other side never sends anything, the program would stand still for ever</span><span class="fb" hidden>Yes. A pulled plug is enough for this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whoever waits for something from outside needs a plan for the case that it does not come.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A frame: start bit 0, 8 data bits with the lowest one first, stop bit 1. In between, the wire is high.</li>
+<li>Both sides agree on the baud rate. An error of up to about 2 percent per side is all right.</li>
+<li><code class="whole">divider = clock / baud</code>, rounded. Calculate the error, and refuse if it is too large.</li>
+<li>Framing error: stop bit wrong. Overrun: nobody fetched the last byte in time.</li>
+<li>Cross TX and RX, connect ground, and pay attention to the voltage.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>nothing</td>
+  <td>TX and RX crossed? Clock of the UART? Pin function?</td>
+</tr>
+<tr>
+  <td>only nonsense</td>
+  <td>baud rate, RS-232 voltages</td>
+</tr>
+<tr>
+  <td>some characters wrong</td>
+  <td>error of the divider, oscillator without a crystal</td>
+</tr>
+<tr>
+  <td>the beginning is missing</td>
+  <td>pull-up at the wire</td>
+</tr>
+<tr>
+  <td>gaps in long texts</td>
+  <td>overrun</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The solution of the speed puzzle: the terminal was set to another baud rate than the device, so it looked at the wrong moments. Try it with <code class="whole">speed.c</code> if you like.</p>
+<p>Our driver works, but it has one weakness: it only notices a byte if it happens to be asking. In <span class="soon" title="This chapter is not written yet">UART with interrupts</span>, it can do something else in the meantime, and still loses nothing.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-08-uart"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-07-adc-and-dac.html"><small>Previous</small>ADC and DAC</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
