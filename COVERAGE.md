@@ -727,9 +727,9 @@ Before finishing a chapter, check its text against its lines here and update the
 16-06 | reviewed | pull-ups
 16-06 | reviewed | open-drain
 16-06 | reviewed | pin alternate functions
-16-07 | todo | cross-compiling
-16-07 | todo | first bare-metal program in QEMU
-16-07 | todo | ELF files
+16-07 | reviewed | cross-compiling
+16-07 | reviewed | first bare-metal program in QEMU
+16-07 | reviewed | ELF files
 16-08 | todo | startup code (copy .data, zero .bss)
 16-08 | todo | vector table
 16-08 | todo | boot process

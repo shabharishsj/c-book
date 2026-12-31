@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross compiling - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-07" data-slug="16-07-cross-compiling">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Cross compiling</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-07</p>
+<h1>Cross compiling</h1>
+<p>You have a finished program for the board, <code class="whole">hello.elf</code>. It lies in the folder like any other. So why not simply start it?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./hello.elf</kbd>
+bash: line 3: ./hello.elf: cannot execute binary file: Exec format error
+<kbd>$ file hello.elf | cut -d, -f1-3</kbd>
+hello.elf: ELF 32-bit LSB executable, ARM, EABI5 version 1 (SYSV)</samp></pre></figure>
+<p>&quot;Exec format error.&quot; The file is complete, and there is no mistake in it. But the processor in your PC cannot read it. The instructions are in a different language: they are for ARM, and not for your PC. (If your computer has an ARM processor itself, such as a newer Mac, the message is the same. The file is for a different kind of ARM, with 32 bits, and without any operating system.)</p>
+<p>The compiler that has written it, on the other hand, runs on your PC without any problem. So it runs on one kind of computer, and writes machine code for another one.</p>
+<p>In the last chapters, you have copied a long line with options for this compiler. In this chapter, you get to know each of them, and learn what goes wrong without it. After that, you open the result, and look at what is really inside.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the name <code class="whole">arm-none-eabi-gcc</code> tells you</li>
+<li>Explain each option of the line with which one builds for the chip</li>
+<li>Recognise the typical messages when something is missing</li>
+<li>Look into an ELF file: sections, addresses, sizes, machine code</li>
+<li>Stop the program on the emulated chip with gdb</li>
+</ul>
+</section>
+
+<h2 id="two-machines">Two machines</h2>
+<p>When compiling, there are two roles. Until Part 15, one computer played both:</p>
+<table>
+<thead>
+<tr>
+  <th>Role</th>
+  <th>Here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>host</strong>: on which the compiler runs</td>
+  <td>your PC</td>
+</tr>
+<tr>
+  <td><strong>target</strong>: for which it translates</td>
+  <td>the Cortex-M3</td>
+</tr>
+</tbody>
+</table>
+<p>If the two are different, it is called <strong>cross-compiling</strong>. The tools for it are called a <strong>toolchain</strong>: compiler, assembler, linker, and programs for looking at the results. Their names begin with the same prefix:</p>
+
+<figure class="diagram layers" role="img" aria-label="arm: the processor family. none: no operating system. eabi: the rules for calling functions, for embedded systems. gcc: the tool."><div aria-hidden="true"><div class="grid" style="--cols:3"><div class="layer"><b><strong>arm</strong></b><span><strong>none</strong></span><span><strong>eabi</strong></span><span><strong>gcc</strong></span></div><div class="layer"><b>processor family</b><span>operating system: none</span><span>rules for calls and data</span><span>the tool</span></div></div></div></figure>
+<p>The <em>EABI</em> (<em>embedded application binary interface</em>) lays down, for example, that the first argument travels in <code class="whole">r0</code>, and how large a <code class="whole">long</code> is. Only parts that keep to the same rules can be linked together. A compiler for a Raspberry Pi is called <code class="whole">aarch64-linux-gnu-gcc</code>: a different family, a different system.</p>
+
+<h2 id="the-line-piece-by-piece">The line, piece by piece</h2>
+<p>Our program is a small greeting with three global variables. We will look for them later:</p>
+
+<figure class="code"><figcaption><span class="file">hello.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">const</span> <span class="t-key">char</span> greeting[] = <span class="t-str">&quot;Hello from the chip\n&quot;</span>;
+</span><span class="ln" data-n="4"><span class="t-key">int</span> answer = <span class="t-num">42</span>;
+</span><span class="ln" data-n="5"><span class="t-key">int</span> counter;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">say</span>(greeting);
+</span><span class="ln" data-n="10">    counter++;
+</span><span class="ln" data-n="11">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;answer&quot;</span>, (uint32_t)answer);
+</span><span class="ln" data-n="12">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;counter&quot;</span>, (uint32_t)counter);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -Os -g -Wall
+</span><span class="ln" data-n="2">    -ffreestanding -nostdlib -T chip.ld startup.c say.c hello.c -o hello.elf
+</span></code></pre></figure>
+<p><code class="whole">-std=c17</code>, <code class="whole">-g</code>, <code class="whole">-Wall</code> and <code class="whole">-o</code> are the same as on the PC. These are the new ones:</p>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-mcpu=cortex-m3</code></td>
+  <td>for exactly this core. Otherwise, the compiler assumes a very old one</td>
+</tr>
+<tr>
+  <td><code class="whole">-mthumb</code></td>
+  <td>use the short instructions (<em>Thumb</em>). The Cortex-M understands no others</td>
+</tr>
+<tr>
+  <td><code class="whole">-Os</code></td>
+  <td>small in place of fast. Flash is scarce</td>
+</tr>
+<tr>
+  <td><code class="whole">-ffreestanding</code></td>
+  <td>there is no complete C library, and nothing calls <code class="whole">main</code> automatically</td>
+</tr>
+<tr>
+  <td><code class="whole">-nostdlib</code></td>
+  <td>link neither the C library nor the files that call <code class="whole">main</code> on a PC. We bring our own, <code class="whole">startup.c</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-T chip.ld</code></td>
+  <td>take this linker script: what goes where</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The wrong core</span></p><figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -c hello.c -o old.o</kbd>
+<kbd>$ arm-none-eabi-objdump -d --no-show-raw-insn old.o | sed -n &#x27;/&lt;main&gt;:/,/pop/p&#x27; | head -4</kbd>
+00000000 &lt;main&gt;:
+   0:	push	{r4, lr}
+   4:	ldr	r4, [pc, #56]	@ 44 &lt;main+0x44&gt;
+   8:	ldr	r0, [pc, #56]	@ 48 &lt;main+0x48&gt;
+<kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -O2 -c hello.c -o new.o</kbd>
+<kbd>$ arm-none-eabi-size old.o new.o</kbd>
+   text	   data	    bss	    dec	    hex	filename
+    125	      4	      4	    133	     85	old.o
+     97	      4	      4	    105	     69	new.o</samp></pre></figure>
+<p><strong>What you see:</strong> without <code class="whole">-mcpu</code> and <code class="whole">-mthumb</code>, the code is larger. And on the chip, it crashes at the very first instruction.</p>
+<p><strong>Why:</strong> look at the addresses on the left: 0, 4, 8. Each instruction has 4 bytes. These are the old ARM instructions. The Cortex-M3 only understands Thumb instructions, of which most have 2 bytes.</p>
+<p><strong>How to avoid it:</strong> give the same options for the core to <em>each</em> call, also when linking, because there, they decide which version of libgcc is taken. In a Makefile, there is one single variable for them.</p>
+</section>
+
+<h3 id="what-does-freestanding-mean">What does &quot;freestanding&quot; mean?</h3>
+<p>The C standard knows two kinds of environments. On your PC, it is a <strong>hosted</strong> one: there is a complete library, and the program begins with <code class="whole">main</code>. On the chip, it is a <strong>freestanding</strong> one. There, the standard only guarantees headers that need no library: <code class="whole">&lt;stdint.h&gt;</code>, <code class="whole">&lt;stddef.h&gt;</code>, <code class="whole">&lt;stdbool.h&gt;</code>, <code class="whole">&lt;limits.h&gt;</code>, <code class="whole">&lt;stdarg.h&gt;</code>, <code class="whole">&lt;float.h&gt;</code> and a few more.</p>
+<p>So there is no <code class="whole">printf</code>, no <code class="whole">malloc</code>, no <code class="whole">strlen</code>. At first, this is unusual. But many chips do not need them at all. And in <span class="soon" title="This chapter is not written yet">A small C library</span>, you will get them back, in a small version.</p>
+<p>There is a trap: GCC expects four functions even in a freestanding environment, because it creates calls to them <em>itself</em>: <code class="whole">memcpy</code>, <code class="whole">memmove</code>, <code class="whole">memset</code> and <code class="whole">memcmp</code>. If you initialise a large structure, the linker may suddenly miss <code class="whole">memset</code>, although you have never written the word. Then write the function yourself, with a simple loop, or link a small C library (<code class="whole">-lc_nano</code>, see the chapter just mentioned).</p>
+
+<h2 id="the-library-that-is-needed-all-the-same">The library that is needed all the same</h2>
+<p>This program divides a large number by a small one. Harmless, isn't it?</p>
+
+<figure class="code"><figcaption><span class="file">divide.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> uint64_t big = <span class="t-num">1000000000000</span>;      <span class="t-com">/* a million millions */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    big = big / <span class="t-num">7000000</span>;
+</span><span class="ln" data-n="8">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;result&quot;</span>, (uint32_t)big);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -Os -ffreestanding -nostdlib -T chip.ld startup.c say.c divide.c -o divide.elf 2&gt;&amp;1 | grep -m 1 -o &quot;undefined.*&quot;</kbd>
+undefined reference to `__aeabi_uldivmod&#x27;
+<kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -Os -ffreestanding -nostdlib -T chip.ld startup.c say.c divide.c -lgcc -o divide.elf</kbd>
+<kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -kernel divide.elf</kbd>
+result 142857</samp></pre></figure>
+<p>Nobody has called a function named <code class="whole">__aeabi_uldivmod</code>. It was the compiler. The Cortex-M3 has an instruction for dividing 32-bit numbers, <code class="whole">udiv</code>, but none for 64 bits. So GCC calls a finished function. It is in <strong>libgcc</strong>, a small library that belongs to the compiler itself. <code class="whole">-nostdlib</code> had thrown it out, too. <code class="whole">-lgcc</code>, <em>behind</em> the source files, brings it back.</p>
+<p>It is the same with floating point numbers. The Cortex-M3 has no unit for them at all:</p>
+<table>
+<thead>
+<tr>
+  <th>In C</th>
+  <th>Becomes on the Cortex-M3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">uint32_t</code> divided</td>
+  <td>one instruction, <code class="whole">udiv</code></td>
+</tr>
+<tr>
+  <td><code class="whole">uint64_t</code> divided</td>
+  <td>a call, <code class="whole">__aeabi_uldivmod</code></td>
+</tr>
+<tr>
+  <td><code class="whole">float</code> multiplied</td>
+  <td>a call, <code class="whole">__aeabi_fmul</code>, some dozens of clock cycles</td>
+</tr>
+<tr>
+  <td><code class="whole">double</code> multiplied</td>
+  <td>a call, <code class="whole">__aeabi_dmul</code>, still slower</td>
+</tr>
+</tbody>
+</table>
+<p>So look into the list of symbols from time to time (<code class="whole">arm-none-eabi-nm</code>, see below). If you find names beginning with <code class="whole">__aeabi_d</code> there, somebody calculates with <code class="whole">double</code>, perhaps only because of a constant such as <code class="whole">0.5</code> in place of <code class="whole">0.5f</code>. This can cost several kilobytes and a lot of time.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The linker reports: undefined reference to <code class="whole">memset</code>. You have never called it. Where does it come from?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>from <code class="whole">startup.c</code></span><span class="fb" hidden>There, one copies by hand.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The compiler has inserted the call, for example for a large structure with <code class="whole">= {0}</code></span><span class="fb" hidden>Yes. GCC expects this function, also with <code class="whole">-ffreestanding</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>from the linker script</span><span class="fb" hidden>It calls no functions.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Write a <code class="whole">memset</code> of your own, or link a C library.</p></details></fieldset>
+
+<h2 id="looking-into-the-elf-file">Looking into the ELF file</h2>
+<p>The result of the linker is a file in the format <strong>ELF</strong> (<em>Executable and Linkable Format</em>). Linux uses it, too. It is like a parcel with several compartments and a table of contents. You know the most important compartments, the <strong>sections</strong>, from <a href="09-04-symbols-and-linking.html">Symbols and linking</a>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-size -A hello.elf | grep -E &#x27;section|text|data|bss&#x27;</kbd>
+section           size        addr
+.text              492           0
+.data                4   536870912
+.bss                 4   536870916
+<kbd>$ arm-none-eabi-nm -n hello.elf | grep -E &#x27; [TDBR] &#x27;</kbd>
+00000010 T reset
+00000058 T say
+00000078 T say_hex
+000000d4 T say_number
+00000114 T stop
+00000120 T fault
+00000154 T main
+000001d6 T greeting
+20000000 D answer
+20000000 D data_begin
+20000004 B bss_begin
+20000004 B counter
+20000004 D data_end
+20000008 B bss_end
+20400000 B stack_top</samp></pre></figure>
+<table>
+<thead>
+<tr>
+  <th>Section</th>
+  <th>Contains</th>
+  <th>Lies in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">.text</code></td>
+  <td>machine code and constants</td>
+  <td>flash, from 0 on</td>
+</tr>
+<tr>
+  <td><code class="whole">.data</code></td>
+  <td>variables with a starting value</td>
+  <td>RAM. But the starting values must also be in the flash</td>
+</tr>
+<tr>
+  <td><code class="whole">.bss</code></td>
+  <td>variables that begin with 0</td>
+  <td>RAM. In the file, only the size is noted</td>
+</tr>
+</tbody>
+</table>
+<p>(536870912 is 0x20000000 in decimal, the beginning of the RAM.)</p>
+<p>Look for the three names from our program: <code class="whole">greeting</code> is a constant, and lies in the flash (<code class="whole">T</code>, like the code, because our linker script puts both together). <code class="whole">answer</code> has a value, so <code class="whole">.data</code> (<code class="whole">D</code>). <code class="whole">counter</code> has none, so <code class="whole">.bss</code> (<code class="whole">B</code>).</p>
+<p>And now the question that decides about the price of a chip: how much flash and how much RAM does the program need?</p>
+<ul>
+<li><strong>Flash</strong> = <code class="whole">.text</code> + <code class="whole">.data</code>. The starting values count here.</li>
+<li><strong>RAM</strong> = <code class="whole">.data</code> + <code class="whole">.bss</code> + stack + heap. The stack is in no table. You have to think of it yourself.</li>
+</ul>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-size hello.elf</kbd>
+   text	   data	    bss	    dec	    hex	filename
+    492	      4	      4	    500	    1f4	hello.elf</samp></pre></figure>
+<p>(<code class="whole">dec</code> and <code class="whole">hex</code> are simply the sum of all three.) The debugging information (<code class="whole">-g</code>) makes the <em>file</em> much larger. But it never gets onto the chip. Only the sections with code and data are loaded.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The removal van</span></p><p>An ELF file is a removal van full of boxes. On each box, there is a label: &quot;goes into the kitchen, shelf 3&quot;. The table of contents hangs on the door. There are also papers with it, such as the plan of the old flat, which nobody unpacks at the destination (the debugging information).</p>
+<p>The program that loads it reads the labels, and brings each box to its place.</p>
+<p><strong>Where this breaks down:</strong> the box <code class="whole">.bss</code> is empty. On its label, there is only &quot;leave so much room free, and clean the floor&quot;. Who does the cleaning is a question for <span class="soon" title="This chapter is not written yet">Startup code</span>.</p>
+</section>
+
+<h2 id="tools-for-looking">Tools for looking</h2>
+<table>
+<thead>
+<tr>
+  <th>Tool</th>
+  <th>Shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">arm-none-eabi-size</code></td>
+  <td>how large</td>
+</tr>
+<tr>
+  <td><code class="whole">arm-none-eabi-nm -n</code></td>
+  <td>all names with their addresses, sorted</td>
+</tr>
+<tr>
+  <td><code>arm-none-eabi-nm -S --size-sort</code></td>
+  <td>the largest functions and variables last</td>
+</tr>
+<tr>
+  <td><code class="whole">arm-none-eabi-objdump -d</code></td>
+  <td>the machine code</td>
+</tr>
+<tr>
+  <td><code class="whole">arm-none-eabi-objdump -S</code></td>
+  <td>machine code with the C lines in between (needs <code class="whole">-g</code>)</td>
+</tr>
+<tr>
+  <td><code class="whole">arm-none-eabi-readelf -a</code></td>
+  <td>everything</td>
+</tr>
+<tr>
+  <td><code>arm-none-eabi-addr2line -e x.elf 0x154</code></td>
+  <td>which line in C belongs to this address?</td>
+</tr>
+</tbody>
+</table>
+<p>The last one is worth gold with a device at a customer's. It crashes, and all that you get is a number: &quot;last address 0x0000015A&quot;. With the <em>same</em> ELF file from which it was built, you find the line. So keep the ELF file of each version that you give away.</p>
+
+<h2 id="stopping-the-chip">Stopping the chip</h2>
+<p>With a real board, a small device between USB and the chip lets you use gdb. QEMU can do the same without any device. <code class="whole">-S</code> means &quot;wait at the beginning&quot;, and <code class="whole">-gdb</code> opens a door for the debugger. (<code class="whole">gdb-multiarch</code> is a gdb that knows many processors: <code>sudo apt install gdb-multiarch</code>.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial null -semihosting -kernel hello.elf -S -gdb tcp:127.0.0.1:47310 2&gt; /dev/null &amp; sleep 0.5</kbd>
+<kbd>$ gdb-multiarch -q -batch -ex &#x27;target remote :47310&#x27; -ex &#x27;break main&#x27; -ex &#x27;continue&#x27; -ex &#x27;print answer&#x27; -ex &#x27;print counter&#x27; -ex &#x27;next&#x27; -ex &#x27;next&#x27; -ex &#x27;next&#x27; -ex &#x27;print counter&#x27; -ex &#x27;kill&#x27; hello.elf 2&gt; /dev/null | grep -E &#x27;^\$|^Breakpoint 1,&#x27;</kbd>
+Breakpoint 1, main () at hello.c:9
+$1 = 42
+$2 = 0
+$3 = 1</samp></pre></figure>
+<p>(In real life, one takes two terminals: QEMU in the first one, and <code class="whole">gdb-multiarch hello.elf</code> in the second one, and there one types the commands behind <code class="whole">-ex</code> one after the other. Here, <code class="whole">&amp;</code> starts QEMU in the background, and <code class="whole">-batch</code> lets gdb work off the list and end. 47310 is any free port.)</p>
+<p><code class="whole">target remote</code> connects gdb with the chip. After that, everything is as in <a href="12-02-gdb-in-depth.html">GDB in depth</a>: breakpoints, <code class="whole">next</code>, <code class="whole">print</code>. The program runs on the chip, and the debugger on your PC. The ELF file is the dictionary between the two, because it says which address belongs to which name.</p>
+<p>And registers of the hardware can be read as well: <code class="whole">x/1xw 0x40028000</code> shows the LEDs. (But be careful with registers that change when they are read, such as the data register of a serial port. gdb reads them just like your program.)</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">One Makefile for all</span></p><p>Nobody types these lines every day:</p>
+
+<figure class="code"><figcaption><span class="file">Makefile</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">CC     = arm-none-eabi-gcc
+</span><span class="ln" data-n="2">CORE   = -mcpu=cortex-m3 -mthumb
+</span><span class="ln" data-n="3">CFLAGS = -std=c17 $(CORE) -Os -g -Wall -Wextra -ffreestanding
+</span><span class="ln" data-n="4">OBJ    = startup.o say.o hello.o
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">hello.elf: $(OBJ) chip.ld
+</span><span class="ln" data-n="7">	$(CC) $(CORE) -nostdlib -T chip.ld $(OBJ) -lgcc -o $@
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">%.o: %.c
+</span><span class="ln" data-n="10">	$(CC) $(CFLAGS) -c $&lt; -o $@
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">run: hello.elf
+</span><span class="ln" data-n="13">	qemu-system-arm -M mps2-an385 -display none -monitor none \
+</span><span class="ln" data-n="14">	    -serial stdio -semihosting -kernel hello.elf
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">clean:
+</span><span class="ln" data-n="17">	rm -f *.o *.elf
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ make run 2&gt;&amp;1 | tail -3</kbd>
+Hello from the chip
+answer 42
+counter 1</samp></pre></figure>
+<p>With CMake, one uses a toolchain file for this. You know it from <a href="11-10-cmake-beyond-your-computer.html">CMake beyond your computer</a>.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Two builds, one source</span></p><p>Professional projects build the same source files twice: with <code class="whole">arm-none-eabi-gcc</code> for the chip, and with <code class="whole">gcc</code> for the PC, there with tests and sanitizers. Everything that knows no register runs in both. You have done this with your thermostat since Part 11. The more code lies on this side of the border, the faster you find mistakes.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why does the program begin at an odd address?</span></p><p>If you look at the entry point with <code class="whole">readelf -h</code>, you find <code class="whole">0x11</code>, although <code class="whole">nm</code> says that <code class="whole">reset</code> lies at <code class="whole">0x10</code>. All ARM instructions lie at even addresses. So the lowest bit is free, and is used as a sign: 1 means &quot;Thumb instructions are here&quot;. On a Cortex-M, it must always be 1. Whoever enters an address by hand and forgets it gets a crash with the first instruction.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="types-are-not-the-same-everywhere">Types are not the same everywhere</h2><span class="tag">Deeper</span></summary><p>The same C code can calculate differently on the chip and on the PC, because some types have a different size or behaviour:</p>
+
+<figure class="code"><figcaption><span class="file">types.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;int      &quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">int</span>));
+</span><span class="ln" data-n="7">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;long     &quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">long</span>));
+</span><span class="ln" data-n="8">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;pointer  &quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">void</span> *));
+</span><span class="ln" data-n="9">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;size_t   &quot;</span>, <span class="t-key">sizeof</span>(size_t));
+</span><span class="ln" data-n="10">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;wchar_t  &quot;</span>, <span class="t-key">sizeof</span>(wchar_t));
+</span><span class="ln" data-n="11">    <span class="t-fn">say</span>(((<span class="t-key">char</span>)-<span class="t-num">1</span> &lt; <span class="t-num">0</span>) ? <span class="t-str">&quot;char is signed\n&quot;</span> : <span class="t-str">&quot;char is unsigned\n&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;enum     &quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">enum</span> { SMALL }));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -Os -ffreestanding -nostdlib -T chip.ld startup.c say.c types.c -o types.elf</kbd>
+<kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -kernel types.elf</kbd>
+int       4
+long      4
+pointer   4
+size_t    4
+wchar_t   4
+char is unsigned
+enum      1</samp></pre></figure>
+<p>Two things are surprising for people coming from the PC:</p>
+<ul>
+<li><strong><code class="whole">char</code> is unsigned.</strong> <code class="whole">char c = -1; if (c &lt; 0)</code> is false here. So for small numbers, always use <code class="whole">int8_t</code> or <code class="whole">uint8_t</code>.</li>
+<li><strong>An <code class="whole">enum</code> has only the size it needs</strong>, here one byte. With the rules of <em>arm-none-eabi</em>, this is normal. If you send an <code class="whole">enum</code> in a structure to the PC, the two sides do not fit together.</li>
+</ul>
+<p>And an overflow happens at different places: <code class="whole">int</code> has 32 bits on both, but <code class="whole">long</code> has 64 bits on your PC under Linux, and 32 on the chip. So take the types from <code class="whole">&lt;stdint.h&gt;</code>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="what-the-options-cost">What the options cost</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code>-ffunction-sections -fdata-sections</code></strong> puts each function and each variable into a section of its own. With <code class="whole">-Wl,--gc-sections</code> when linking, all unused ones are then thrown away. This often saves a third. But the vector table is used by nobody in the C code. It must be marked with <code class="whole">KEEP</code> in the linker script (see <span class="soon" title="This chapter is not written yet">Linker scripts</span>).</li>
+<li><strong><code class="whole">-flto</code></strong> optimises across file borders. It saves more, and makes debugging harder.</li>
+<li><strong><code class="whole">-mfloat-abi</code></strong> and <code class="whole">-mfpu</code>: cores such as the Cortex-M4F have a unit for <code class="whole">float</code>. Then <code class="whole">hard</code>, <code class="whole">softfp</code> and <code class="whole">soft</code> decide in which registers the arguments travel. All files <em>and</em> libraries must be built with the same setting, otherwise the linker complains.</li>
+<li><strong><code class="whole">-Wdouble-promotion</code></strong> warns if a <code class="whole">float</code> becomes a <code class="whole">double</code> without being asked. On chips without a unit for <code class="whole">double</code>, it is worth a lot.</li>
+<li><strong><code class="whole">-fshort-enums</code> / <code class="whole">-fno-short-enums</code></strong> changes the size of <code class="whole">enum</code>. Whoever mixes the two in one program gets structures that do not fit together, without any message from the compiler. Only the linker sometimes warns.</li>
+<li><strong>Reproducible builds:</strong> if the same source is to give the same bytes again in five years, keep the version of the toolchain, for example as a container. <code class="whole">__DATE__</code> and <code class="whole">__TIME__</code> in the code prevent it.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The programs of these exercises run on the PC, but deal with files for the chip. For trying them out, build <code class="whole">hello.elf</code> in the folder <code>code/16-07-cross-compiling/</code> with <code class="whole">make</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Where does it go?</span></h3><p>A program for a chip contains these definitions. Say for each name whether it needs flash, RAM or both, and how many bytes. (<code class="whole">int</code> has 4 bytes.) Write down your numbers <em>before</em> you look at the program below. It contains the solution, and adds everything up:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">const</span> <span class="t-key">int</span> table[<span class="t-num">100</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="2"><span class="t-key">int</span> limits[<span class="t-num">10</span>] = {<span class="t-num">5</span>, <span class="t-num">6</span>};
+</span><span class="ln" data-n="3"><span class="t-key">int</span> buffer[<span class="t-num">256</span>];
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> calls;
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">work</span>(<span class="t-key">void</span>) { <span class="t-key">int</span> local[<span class="t-num">8</span>]; ... }
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> text = <span class="t-num">100</span> * <span class="t-num">4</span>;                 <span class="t-com">/* table */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> data = <span class="t-num">10</span> * <span class="t-num">4</span>;                  <span class="t-com">/* limits */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> bss = <span class="t-num">256</span> * <span class="t-num">4</span> + <span class="t-num">4</span>;              <span class="t-com">/* buffer and calls */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flash %d\n&quot;</span>, text + data);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ram %d\n&quot;</span>, data + bss);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What about <code class="whole">local</code>?</p>
+
+<details class="hint"><summary>Hint</summary><p>Variables with a starting value need room in both: in the flash for the value, and in the RAM for the variable.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>flash 440
+ram 1068</samp></pre></figure>
+<ul>
+<li><code class="whole">table</code> is constant: 400 bytes of flash, no RAM. Without <code class="whole">const</code>, it would need 400 bytes of <em>both</em>.</li>
+<li><code class="whole">limits</code> has starting values: 40 bytes in each of them.</li>
+<li><code class="whole">buffer</code> and <code class="whole">calls</code> begin with 0: 1028 bytes of RAM, no flash.</li>
+<li><code class="whole">local</code> lies on the stack. It needs 32 bytes of RAM, but only while the function is running. No tool counts it in the total.</li>
+</ul>
+<p>(The machine code itself comes in addition, in the flash.)</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Is it for our chip?</span></h3><p>Each ELF file begins with a header. (All places are counted from 0.) The first four bytes are always 0x7F, <code class="whole">E</code>, <code class="whole">L</code>, <code class="whole">F</code>. Byte 4 says 1 for 32 bits, 2 for 64 bits. Byte 5 says 1 for the small end first, 2 for the large end first. At place 18, there are two bytes with the number of the processor, in this byte order: 40 is ARM with 32 bits, 62 is x86-64, 183 is ARM with 64 bits.</p>
+<p>Complete <code class="whole">describe</code>. It gets the first 20 bytes, and prints one line, for example <code class="whole">32 bits, little, ARM</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">describe</span>(<span class="t-key">const</span> uint8_t h[<span class="t-num">20</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)h;
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;?\n&quot;</span>);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> uint8_t chip[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">1</span>, [<span class="t-num">18</span>] = <span class="t-num">40</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> uint8_t pc[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">2</span>, <span class="t-num">1</span>, [<span class="t-num">18</span>] = <span class="t-num">62</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> uint8_t big[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, [<span class="t-num">18</span>] = <span class="t-num">0</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint8_t text[<span class="t-num">20</span>] = <span class="t-str">&quot;#include &lt;stdio.h&gt;&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">describe</span>(chip);
+</span><span class="ln" data-n="19">    <span class="t-fn">describe</span>(pc);
+</span><span class="ln" data-n="20">    <span class="t-fn">describe</span>(big);
+</span><span class="ln" data-n="21">    <span class="t-fn">describe</span>(text);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<p>The names of the processors are <code class="whole">ARM</code>, <code class="whole">x86-64</code> and <code class="whole">ARM 64</code>. For unknown ones, it prints <code class="whole">processor N</code>, and for other files <code class="whole">not an ELF file</code>. The third one is <code>32 bits, big, processor 8</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>memcmp(h, &quot;\x7F&quot; &quot;ELF&quot;, 4)</code>. The two texts are separate, because otherwise, <code class="whole">E</code> would be taken as a hexadecimal digit.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">describe</span>(<span class="t-key">const</span> uint8_t h[<span class="t-num">20</span>])
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (<span class="t-fn">memcmp</span>(h, <span class="t-str">&quot;\x7F&quot;</span> <span class="t-str">&quot;ELF&quot;</span>, <span class="t-num">4</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-fn">printf</span>(<span class="t-str">&quot;not an ELF file\n&quot;</span>);
+</span><span class="ln" data-n="9">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> processor = h[<span class="t-num">5</span>] == <span class="t-num">1</span> ? h[<span class="t-num">18</span>] | h[<span class="t-num">19</span>] &lt;&lt; <span class="t-num">8</span> : h[<span class="t-num">18</span>] &lt;&lt; <span class="t-num">8</span> | h[<span class="t-num">19</span>];
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bits, %s, &quot;</span>, h[<span class="t-num">4</span>] == <span class="t-num">1</span> ? <span class="t-num">32</span> : <span class="t-num">64</span>, h[<span class="t-num">5</span>] == <span class="t-num">1</span> ? <span class="t-str">&quot;little&quot;</span> : <span class="t-str">&quot;big&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">switch</span> (processor) {
+</span><span class="ln" data-n="16">    <span class="t-key">case</span> <span class="t-num">40</span>:
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ARM\n&quot;</span>);
+</span><span class="ln" data-n="18">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">case</span> <span class="t-num">62</span>:
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;x86-64\n&quot;</span>);
+</span><span class="ln" data-n="21">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">case</span> <span class="t-num">183</span>:
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ARM 64\n&quot;</span>);
+</span><span class="ln" data-n="24">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;processor %d\n&quot;</span>, processor);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">const</span> uint8_t chip[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">1</span>, [<span class="t-num">18</span>] = <span class="t-num">40</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> uint8_t pc[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">2</span>, <span class="t-num">1</span>, [<span class="t-num">18</span>] = <span class="t-num">62</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="34">    <span class="t-key">const</span> uint8_t big[<span class="t-num">20</span>] = {<span class="t-num">0x7F</span>, <span class="t-str">&#x27;E&#x27;</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;F&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, [<span class="t-num">18</span>] = <span class="t-num">0</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> uint8_t text[<span class="t-num">20</span>] = <span class="t-str">&quot;#include &lt;stdio.h&gt;&quot;</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">describe</span>(chip);
+</span><span class="ln" data-n="38">    <span class="t-fn">describe</span>(pc);
+</span><span class="ln" data-n="39">    <span class="t-fn">describe</span>(big);
+</span><span class="ln" data-n="40">    <span class="t-fn">describe</span>(text);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>32 bits, little, ARM
+64 bits, little, x86-64
+32 bits, big, processor 8
+not an ELF file</samp></pre></figure></div></div></div>
+<p>This is what the kernel does when you type <code class="whole">./hello.elf</code>. It looks at the number of the processor, and says &quot;Exec format error&quot;.</p>
+</details><p>Save your program as <code>my-work/16-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Too large for the chip</span></h3><p>The program calculates whether a build fits onto a chip with 64 KB of flash and 20 KB of RAM. (1 KB = 1024 bytes.) For the second set of numbers, it says &quot;fits&quot;, although this is not true. Two things are calculated wrongly. Repair <code class="whole">fits</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { FLASH = <span class="t-num">64</span> * <span class="t-num">1024</span>, RAM = <span class="t-num">20</span> * <span class="t-num">1024</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> build {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> text;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> data;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> bss;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> stack;                          <span class="t-com">/* the largest depth, measured */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fits</span>(<span class="t-key">const</span> <span class="t-key">struct</span> build *b)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> flash = b-&gt;text;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> ram = b-&gt;data + b-&gt;bss;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flash %d of %d, ram %d of %d: &quot;</span>, flash, FLASH, ram, RAM);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> flash &lt;= FLASH &amp;&amp; ram &lt;= RAM;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">struct</span> build small = {<span class="t-num">30000</span>, <span class="t-num">500</span>, <span class="t-num">9000</span>, <span class="t-num">2000</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> build large = {<span class="t-num">65000</span>, <span class="t-num">1200</span>, <span class="t-num">17000</span>, <span class="t-num">3000</span>};
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">fits</span>(&amp;small) ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;too large&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">fits</span>(&amp;large) ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;too large&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Where do the starting values of <code class="whole">.data</code> come from after switching on? And what else needs RAM?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { FLASH = <span class="t-num">64</span> * <span class="t-num">1024</span>, RAM = <span class="t-num">20</span> * <span class="t-num">1024</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> build {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> text;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> data;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> bss;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> stack;                          <span class="t-com">/* the largest depth, measured */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fits</span>(<span class="t-key">const</span> <span class="t-key">struct</span> build *b)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> flash = b-&gt;text + b-&gt;data;              <span class="t-com">/* the starting values, too */</span>
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> ram = b-&gt;data + b-&gt;bss + b-&gt;stack;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flash %d of %d, ram %d of %d: &quot;</span>, flash, FLASH, ram, RAM);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> flash &lt;= FLASH &amp;&amp; ram &lt;= RAM;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">struct</span> build small = {<span class="t-num">30000</span>, <span class="t-num">500</span>, <span class="t-num">9000</span>, <span class="t-num">2000</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> build large = {<span class="t-num">65000</span>, <span class="t-num">1200</span>, <span class="t-num">17000</span>, <span class="t-num">3000</span>};
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">fits</span>(&amp;small) ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;too large&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">fits</span>(&amp;large) ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;too large&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>flash 30500 of 65536, ram 11500 of 20480: fits
+flash 66200 of 65536, ram 21200 of 20480: too large</samp></pre></figure></div></div></div>
+<p>If the flash is too small, the linker notices it, and refuses. If the stack is too large, <em>nobody</em> notices it: it silently grows into the variables. This is one of the nastiest mistakes on small chips.</p>
+</details><p>Save your program as <code>my-work/16-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Who needs the room?</span></h3><p>Write <code class="whole">ex4.c</code>. It reads the output of <code class="whole">nm -S --size-sort</code> from standard input. Each line has the form <code class="whole">ADDRESS SIZE KIND NAME</code>, with address and size in hexadecimal. It adds up the sizes: the kinds <code class="whole">T</code>, <code class="whole">t</code>, <code class="whole">R</code>, <code class="whole">r</code> count as flash, <code class="whole">D</code>, <code class="whole">d</code> as both, <code class="whole">B</code>, <code class="whole">b</code> as RAM. Everything else, also lines that do not fit, is ignored. Then it prints <code class="whole">flash N</code>, <code class="whole">ram N</code>, and the largest symbol: <code class="whole">largest NAME N</code>, with all sizes in decimal. If several are equally large, the first one. Without any symbol, only the first two lines.</p>
+<p>Try it with <code>arm-none-eabi-nm -S --size-sort hello.elf | ./ex4</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(line, &quot;%*x %x %c %99s&quot;, &amp;size, &amp;kind, name) == 3</code>. The star means: read, but do not store.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { NAME = <span class="t-num">100</span>, LINE = <span class="t-num">300</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> largest_name[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">unsigned</span> <span class="t-key">int</span> flash = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">unsigned</span> <span class="t-key">int</span> ram = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="15">        <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="16">        <span class="t-key">char</span> kind = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">        <span class="t-key">unsigned</span> <span class="t-key">int</span> size = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%*x %x %c %99s&quot;</span>, &amp;size, &amp;kind, name) != <span class="t-num">3</span>
+</span><span class="ln" data-n="20">            || <span class="t-fn">strchr</span>(<span class="t-str">&quot;TtRrDdBb&quot;</span>, kind) == NULL) {
+</span><span class="ln" data-n="21">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (<span class="t-fn">strchr</span>(<span class="t-str">&quot;TtRrDd&quot;</span>, kind) != NULL) {
+</span><span class="ln" data-n="24">            flash += size;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (<span class="t-fn">strchr</span>(<span class="t-str">&quot;DdBb&quot;</span>, kind) != NULL) {
+</span><span class="ln" data-n="27">            ram += size;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (size &gt; largest) {
+</span><span class="ln" data-n="30">            largest = size;
+</span><span class="ln" data-n="31">            <span class="t-fn">strcpy</span>(largest_name, name);
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flash %u\nram %u\n&quot;</span>, flash, ram);
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (largest &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">        <span class="t-fn">printf</span>(<span class="t-str">&quot;largest %s %u\n&quot;</span>, largest_name, largest);
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>00000010 00000048 T reset
+000001d2 00000015 T greeting
+20000000 00000004 D answer
+20000004 00000400 b buffer
+U printf
+flash 97
+ram 1028
+largest buffer 1024</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>nothing
+flash 0
+ram 0</samp></pre></figure></div></div></div>
+<p>If a program is suddenly 5 KB larger, this list tells you in one second why. Usually, it is a table without <code class="whole">const</code>, or the first <code class="whole">printf</code> with <code class="whole">%f</code>.</p>
+</details><p>Save your program as <code>my-work/16-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own readelf</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 FILE</code> reads a 32-bit ELF file with the small end first, and prints all sections that are loaded or need room in memory (flag bit 1, <code class="whole">ALLOC</code>, is set), as <code class="whole">NAME ADDRESS SIZE</code>: <code class="whole">.text 0x00000000 492</code>. The structure of the file:</p>
+<table>
+<thead>
+<tr>
+  <th>Place in the header of the file</th>
+  <th>Contains</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>32, 4 bytes</td>
+  <td>where the table of the sections begins</td>
+</tr>
+<tr>
+  <td>46, 2 bytes</td>
+  <td>how large one entry is</td>
+</tr>
+<tr>
+  <td>48, 2 bytes</td>
+  <td>how many entries there are</td>
+</tr>
+<tr>
+  <td>50, 2 bytes</td>
+  <td>which entry describes the section with the names</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+  <th>Place in an entry</th>
+  <th>Contains (4 bytes each)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0</td>
+  <td>place of the name in the section with the names</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td>flags</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td>address</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td>place in the file</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td>size</td>
+</tr>
+</tbody>
+</table>
+<p>If it is not such a file: <code>ex5: FILE: not a 32-bit ELF file</code> on stderr and 1. If it cannot be read: <code class="whole">ex5: FILE: REASON</code> and 1. Wrong use: <code class="whole">Usage: ex5 FILE</code> and 2. A damaged file must not make the program crash: check each place before reading there.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read the whole file into memory. Then write <code>uint32_t get32(const struct file *f, size_t place)</code>, which returns 0 if the place is outside.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">-fsanitize=address</code> and a file that you have cut off with <code class="whole">head -c 1000</code> are a good test.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { ALLOC = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> file {
+</span><span class="ln" data-n="11">    uint8_t *bytes;
+</span><span class="ln" data-n="12">    size_t size;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Outside of the file, everything is 0. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> uint32_t <span class="t-fn">get8</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *f, size_t place)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> place &lt; f-&gt;size ? f-&gt;bytes[place] : <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> uint32_t <span class="t-fn">get16</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *f, size_t place)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-fn">get8</span>(f, place) | <span class="t-fn">get8</span>(f, place + <span class="t-num">1</span>) &lt;&lt; <span class="t-num">8</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> uint32_t <span class="t-fn">get32</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *f, size_t place)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-fn">get16</span>(f, place) | <span class="t-fn">get16</span>(f, place + <span class="t-num">2</span>) &lt;&lt; <span class="t-num">16</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_file</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">struct</span> file *f)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    FILE *in = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;rb&quot;</span>);
+</span><span class="ln" data-n="34">    size_t room = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">    size_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (in == NULL) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (f-&gt;size == room) {
+</span><span class="ln" data-n="42">            room = room == <span class="t-num">0</span> ? <span class="t-num">65536</span> : room * <span class="t-num">2</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">            uint8_t *bigger = <span class="t-fn">realloc</span>(f-&gt;bytes, room);
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">            <span class="t-key">if</span> (bigger == NULL) {
+</span><span class="ln" data-n="47">                <span class="t-fn">fclose</span>(in);
+</span><span class="ln" data-n="48">                <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">            }
+</span><span class="ln" data-n="50">            f-&gt;bytes = bigger;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        got = <span class="t-fn">fread</span>(f-&gt;bytes + f-&gt;size, <span class="t-num">1</span>, room - f-&gt;size, in);
+</span><span class="ln" data-n="53">        f-&gt;size += got;
+</span><span class="ln" data-n="54">    } <span class="t-key">while</span> (got &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56">    <span class="t-key">bool</span> ok = !<span class="t-fn">ferror</span>(in);
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-fn">fclose</span>(in);
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="60">}
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_name</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *f, size_t place)
+</span><span class="ln" data-n="63">{
+</span><span class="ln" data-n="64">    <span class="t-key">for</span> (uint32_t c = <span class="t-fn">get8</span>(f, place); c != <span class="t-num">0</span>; c = <span class="t-fn">get8</span>(f, place)) {
+</span><span class="ln" data-n="65">        <span class="t-fn">putchar</span>((<span class="t-key">int</span>)c);
+</span><span class="ln" data-n="66">        place++;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">}
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_sections</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *f)
+</span><span class="ln" data-n="71">{
+</span><span class="ln" data-n="72">    size_t table = <span class="t-fn">get32</span>(f, <span class="t-num">32</span>);
+</span><span class="ln" data-n="73">    size_t entry = <span class="t-fn">get16</span>(f, <span class="t-num">46</span>);
+</span><span class="ln" data-n="74">    uint32_t count = <span class="t-fn">get16</span>(f, <span class="t-num">48</span>);
+</span><span class="ln" data-n="75">    size_t names = <span class="t-fn">get32</span>(f, table + <span class="t-fn">get16</span>(f, <span class="t-num">50</span>) * entry + <span class="t-num">16</span>);
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="78">        size_t place = table + i * entry;
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">        <span class="t-key">if</span> ((<span class="t-fn">get32</span>(f, place + <span class="t-num">8</span>) &amp; ALLOC) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="81">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        <span class="t-fn">print_name</span>(f, names + <span class="t-fn">get32</span>(f, place));
+</span><span class="ln" data-n="84">        <span class="t-fn">printf</span>(<span class="t-str">&quot; 0x%08X %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">get32</span>(f, place + <span class="t-num">12</span>),
+</span><span class="ln" data-n="85">               (<span class="t-key">unsigned</span>)<span class="t-fn">get32</span>(f, place + <span class="t-num">20</span>));
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">}
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="90">{
+</span><span class="ln" data-n="91">    <span class="t-key">struct</span> file f = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="92">    <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94">    <span class="t-key">if</span> (argc != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="95">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 FILE\n&quot;</span>);
+</span><span class="ln" data-n="96">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    <span class="t-key">if</span> (!<span class="t-fn">read_file</span>(argv[<span class="t-num">1</span>], &amp;f)) {
+</span><span class="ln" data-n="99">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: %s\n&quot;</span>, argv[<span class="t-num">1</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="100">        result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="101">    } <span class="t-key">else</span> <span class="t-key">if</span> (f.size &lt; <span class="t-num">52</span> || <span class="t-fn">memcmp</span>(f.bytes, <span class="t-str">&quot;\x7F&quot;</span> <span class="t-str">&quot;ELF\x01\x01&quot;</span>, <span class="t-num">6</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="102">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: not a 32-bit ELF file\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="103">        result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="104">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="105">        <span class="t-fn">print_sections</span>(&amp;f);
+</span><span class="ln" data-n="106">    }
+</span><span class="ln" data-n="107">    <span class="t-fn">free</span>(f.bytes);
+</span><span class="ln" data-n="108">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="109">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 ex5.c</code><button type="button" class="copy" data-copy="./ex5 ex5.c">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 ex5.c; exit status 1)</span></figcaption><pre tabindex="0"><samp>ex5: ex5.c: not a 32-bit ELF file</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 missing.elf; exit status 1)</span></figcaption><pre tabindex="0"><samp>ex5: missing.elf: No such file or directory</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 FILE</samp></pre></figure></div></div></div>
+<p>With a real file, and with a damaged one:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex5 hello.elf</kbd>
+.text 0x00000000 492
+.data 0x20000000 4
+.bss 0x20000004 4
+<kbd>$ head -c 1000 hello.elf &gt; half.elf; ./ex5 half.elf; echo &quot;result $?&quot;</kbd>
+result 0</samp></pre></figure>
+<p>The cut-off file has a right beginning, but its table is missing. Because of the checks in <code class="whole">get8</code>, the program finds nothing, and does not crash.</p>
+</details><p>Save your program as <code>my-work/16-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the <code class="whole">none</code> in <code class="whole">arm-none-eabi-gcc</code> mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>no optimiser</span><span class="fb" hidden>This is decided by <code class="whole">-O</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>no operating system on the target</span><span class="fb" hidden>Yes. The program runs directly on the hardware.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>no manufacturer known</span><span class="fb" hidden>It would be possible in this place, but the system is meant.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Processor, system, rules for calls.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>An array <code class="whole">int filter[500]</code> never changes, but was defined without <code class="whole">const</code>. What does this cost?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>nothing</span><span class="fb" hidden>The linker takes the starting values seriously.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>2000 bytes of flash</span><span class="fb" hidden>This would be so with <code class="whole">const</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>2000 bytes of flash and 2000 bytes of RAM</span><span class="fb" hidden>Yes. The values are in the flash, and are copied into the RAM at the start.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">const</code> is not only good style on a chip, but saves RAM.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>undefined reference to '__aeabi_dmul'</code>. What is the reason?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Somewhere, <code class="whole">double</code> values are multiplied, and libgcc is not linked</span><span class="fb" hidden>Yes. <code class="whole">-lgcc</code> helps. Or perhaps <code class="whole">float</code> was meant.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>A header is missing</span><span class="fb" hidden>This would be reported by the compiler, not by the linker.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the wrong linker script</span><span class="fb" hidden>It would complain about addresses.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What the core cannot do, a function from libgcc does.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the debugger need the ELF file, although the program is already on the chip?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It loads the program again each time</span><span class="fb" hidden>It can, but this is not the reason.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The chip has no memory for it</span><span class="fb" hidden>The program is in the flash.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Only in it is it written which address belongs to which name and which line</span><span class="fb" hidden>Yes. On the chip, there are only bytes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Keep the ELF file for each version that you have delivered.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>On the chip, <code>char c = 200; if (c &gt; 100)</code> is true, and on your PC, it is false. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The chip calculates with 8 bits</span><span class="fb" hidden>It calculates with 32 bits.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">char</code> is unsigned there and signed here</span><span class="fb" hidden>Yes. Both are allowed by the standard.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>a mistake in the compiler</span><span class="fb" hidden>It is laid down in the rules of the EABI.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For numbers, take <code class="whole">int8_t</code> or <code class="whole">uint8_t</code>.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Host: here, the compiler runs. Target: for this, it writes.</li>
+<li>For the core: <code class="whole">-mcpu=cortex-m3 -mthumb</code>, in every call. Without a system: <code class="whole">-ffreestanding -nostdlib</code>, and <code class="whole">-lgcc</code> for everything that the core cannot do itself.</li>
+<li>An ELF file contains sections with addresses. Flash = text + data. RAM = data + bss + stack.</li>
+<li><code class="whole">size</code>, <code class="whole">nm</code>, <code class="whole">objdump</code>, <code class="whole">readelf</code> and <code class="whole">addr2line</code> show what is in it.</li>
+<li>With <code class="whole">gdb-multiarch</code> and <code class="whole">target remote</code>, one debugs on the chip.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Message</th>
+  <th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">Exec format error</code></td>
+  <td>started on the wrong machine</td>
+</tr>
+<tr>
+  <td><code>undefined reference to '__aeabi_...'</code></td>
+  <td><code class="whole">-lgcc</code> is missing</td>
+</tr>
+<tr>
+  <td><code>undefined reference to 'memset'</code></td>
+  <td>the compiler needs it. Write it yourself, or link a library</td>
+</tr>
+<tr>
+  <td><code>region 'rom' overflowed by ... bytes</code></td>
+  <td>the program is too large for the flash</td>
+</tr>
+<tr>
+  <td>crash at the first instruction</td>
+  <td>wrong core, or the lowest bit of the address is 0</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>One question was left open twice: the starting values of <code class="whole">.data</code> are in the flash, but the variables are in the RAM. Who copies them? And who fills <code class="whole">.bss</code> with zeros? On your PC, both had always been done when <code class="whole">main</code> began. On the chip, nobody does it, unless you write it yourself. Now we finally open the file that we have used blindly since the first chapter: <span class="soon" title="This chapter is not written yet">Startup code</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-07-cross-compiling"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-06-datasheets-and-pins.html"><small>Previous</small>Datasheets and pins</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
