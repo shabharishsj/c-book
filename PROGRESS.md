@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-06 (State machines)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-07 (Driver layers)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-06, David Harel at Israel Aircraft Industries, December 1982, "What happens when this button is pressed?", page 389 (seen in a search): weizmann.ac.il/math/harel (Statecharts in the Making), cacm.acm.org/research/statecharts-in-the-making.
 - 18-05, receive livelock, Jeffrey Mogul and K. K. Ramakrishnan, USENIX 1996, polling under high load (seen in a search): usenix.org/legacy/publications/library/proceedings/sd96/mogul.html. NAPI in Linux: general knowledge.
 - 18-04, the article "DMA is not working on STM32H7 devices" with its two main reasons (seen in a search): community.st.com/s/article/FAQ-DMA-is-not-working-on-STM32H7-devices. Tearing and back buffers: general knowledge. The compiler really moves the write to the flag forward (GCC 14.2.1, -O2).
 - 18-03, the blackout of 14 August 2003, the alarm program XA/21 of GE Energy, race condition found after about eight weeks in a million lines (seen in a search): theregister.com/2004/04/08/blackout_bug_report. Milliseconds, the loop and the years without the mistake: general knowledge from the same interview with Mike Unum.
@@ -664,6 +665,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | barrier | the assistant who puts up the red flag before the letter is finished | the compiler never asks whether somebody is watching | 18-04 |
 | cache and DMA | the jar is only in the cupboard, and the porter fetches the old one from the store | - | 18-04 |
 | polling, interrupt, DMA | the letter box, the postman who rings, the postman with a key and a tray | a letter waits, a character is overwritten | 18-05 |
+| state machine | a board game: the square says what can happen next | in a game you roll only when it is your turn, events come at any time | 18-06 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -890,6 +892,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-03 | race condition, atomic on a chip, `atomic_exchange` for flag bits, read again until it fits, whoever can be interrupted has to lock, nested critical sections, question and action in one lock, testing with an interrupt at every place (`step`), [Deeper] `ldrex` loop |
 | 18-04 | compiler barrier, write buffer, `dmb`, `dsb`, `isb`, barrier.h (`barrier_compiler`, `barrier_order`, `barrier_finish`, `barrier_restart`), data cache, dirty, clean, invalidate, cache.h (simulated), DTCM, lines for DMA buffers alone, double buffering, tearing, [Deeper] Normal, Device, Strongly-ordered |
 | 18-05 | receive livelock, super loop, jobs.h (`struct job`, `jobs_round`), cutting long work into pieces, time base, timeout (`struct timeout`), `ms % n == 0` as a trap, longest round, NAPI (name), task (one line), [Deeper] microseconds from SysTick |
+| 18-06 | state, event, transition, state machine, `switch` without `default`, table-driven, list of rules with action, `enter` as the only place that changes the state, time limit per state, waiting is a state, guard, statechart, hidden states (flags), testing all combinations, [Deeper] states inside states, entry and exit actions, history |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1113,6 +1116,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-03 | `volatile` guarantees accesses, not indivisible steps; test with an interrupt at every place | `volatile` makes `n++` safe | true story: the silent alarm of Ohio |
 | 18-04 | `volatile` keeps the order only among volatile accesses; who has the newer data decides between clean and invalidate | one address has one value | riddle: the display shows the old value |
 | 18-05 | cost per look, per event, per block; no function in the loop waits | an interrupt is always better than polling | true story with a calculation: more packets, less work |
+| 18-06 | several flags are hidden states; every place of the table must be filled in; waiting means that a state is missing | flags are simpler than states | code with a surprise: the same button, two answers |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1420,7 +1424,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-03-sharing-data-with-interrupts | Sharing data with interrupts | reviewed
 - 18-04-barriers-dma-and-cache | Barriers, DMA and cache | reviewed
 - 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | reviewed
-- 18-06-state-machines | State machines | todo
+- 18-06-state-machines | State machines | reviewed
 - 18-07-driver-layers | Driver layers | todo
 - 18-08-privilege-and-two-stacks | Privilege and two stacks | todo
 - 18-09-memory-without-malloc | Memory without malloc | todo

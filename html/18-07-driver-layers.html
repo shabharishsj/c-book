@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver layers - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-07" data-slug="18-07-driver-layers">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Driver layers</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-07</p>
+<h1>Driver layers</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>Here is a small driver for a thermometer. It is one single file. We build it twice: once for the PC, with an invented thermometer, and once for the chip, with a real sensor on a real I2C bus:</p>
+
+<figure class="code"><figcaption><span class="file">bus.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BUS_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BUS_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* A bus to which several chips are connected, such as I2C. First sends</span>
+</span><span class="ln" data-n="9"><span class="t-com">   out_size bytes to the address, then reads in_size bytes. Either may be 0.</span>
+</span><span class="ln" data-n="10"><span class="t-com">   false: nobody has answered. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> bus {
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> (*exchange)(<span class="t-key">void</span> *context, uint8_t address, <span class="t-key">const</span> uint8_t *out, size_t out_size,
+</span><span class="ln" data-n="13">                     uint8_t *in, size_t in_size);
+</span><span class="ln" data-n="14">    <span class="t-key">void</span> *context;                      <span class="t-com">/* belongs to whoever has built the bus */</span>
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">thermometer.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> THERMOMETER_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> THERMOMETER_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;bus.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* A TMP105, or one that is compatible with it. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> thermometer {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">struct</span> bus *bus;
+</span><span class="ln" data-n="9">    uint8_t address;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* In tenths of a degree. false: it does not answer. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">thermometer_read</span>(<span class="t-key">const</span> <span class="t-key">struct</span> thermometer *t, <span class="t-key">int</span> *tenths);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">thermometer.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;thermometer.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { REGISTER_TEMPERATURE = <span class="t-num">0</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">thermometer_read</span>(<span class="t-key">const</span> <span class="t-key">struct</span> thermometer *t, <span class="t-key">int</span> *tenths)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint8_t number = REGISTER_TEMPERATURE;
+</span><span class="ln" data-n="8">    uint8_t raw[<span class="t-num">2</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> sixteenths = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (!t-&gt;bus-&gt;<span class="t-fn">exchange</span>(t-&gt;bus-&gt;context, t-&gt;address, &amp;number, <span class="t-num">1</span>, raw, <span class="t-key">sizeof</span> raw)) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    sixteenths = (int16_t)(raw[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | raw[<span class="t-num">1</span>]) / <span class="t-num">16</span>;  <span class="t-com">/* the upper 12 bits */</span>
+</span><span class="ln" data-n="15">    *tenths = sixteenths * <span class="t-num">10</span> / <span class="t-num">16</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">chip-bus.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CHIP_BUS_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CHIP_BUS_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;bus.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The I2C bus of the board. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">extern</span> <span class="t-key">const</span> <span class="t-key">struct</span> bus chip_bus;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">chip-bus.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;chip-bus.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;i2c.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">exchange</span>(<span class="t-key">void</span> *context, uint8_t address, <span class="t-key">const</span> uint8_t *out, size_t out_size,
+</span><span class="ln" data-n="5">                     uint8_t *in, size_t in_size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)context;                      <span class="t-com">/* there is only this one */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (in_size == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-fn">i2c_write</span>(address, out, out_size);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">i2c_write_read</span>(address, out, out_size, in, in_size);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">const</span> <span class="t-key">struct</span> bus chip_bus = {.exchange = exchange, .context = NULL};
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">on-chip.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;chip-bus.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;i2c.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;thermometer.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">struct</span> thermometer rooms[] = {{&amp;chip_bus, <span class="t-num">0x48</span>}, {&amp;chip_bus, <span class="t-num">0x49</span>}, {&amp;chip_bus, <span class="t-num">0x4A</span>}};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">i2c_recover</span>();
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="12">        <span class="t-key">int</span> tenths = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;room&quot;</span>, i);
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">thermometer_read</span>(&amp;rooms[i], &amp;tenths)) {
+</span><span class="ln" data-n="16">            <span class="t-fn">say_number</span>(<span class="t-str">&quot;  tenths of a degree:&quot;</span>, (uint32_t)tenths);
+</span><span class="ln" data-n="17">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="18">            <span class="t-fn">say</span>(<span class="t-str">&quot;  no answer\n&quot;</span>);
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build on-chip.c thermometer.c chip-bus.c i2c.c chip-wires.c -o rooms.elf</kbd>
+<kbd>$ cat &gt; temperatures &lt;&lt;&#x27;END&#x27;</kbd>
+<kbd>&gt; qom-set /machine/peripheral/first temperature 21500</kbd>
+<kbd>&gt; qom-set /machine/peripheral/second temperature 7500</kbd>
+<kbd>&gt; cont</kbd>
+<kbd>&gt; END</kbd>
+<kbd>$ (cat temperatures; sleep 1; echo quit) | qemu-system-arm -M mps2-an385 -display none -monitor stdio -serial file:out.txt -semihosting -S -device tmp105,address=0x48,id=first -device tmp105,address=0x49,id=second -kernel rooms.elf &gt; /dev/null</kbd>
+<kbd>$ cat out.txt</kbd>
+room 0
+  tenths of a degree: 215
+room 1
+  tenths of a degree: 75
+room 2
+  no answer</samp></pre></figure>
+<p>(QEMU connects two thermometers to the simulated bus. Over its monitor, we set them to 21.5 and 7.5 degrees. The third room has none.)</p>
+<p>Three rooms, one driver, and <code class="whole">thermometer.c</code> contains no register, no address of the chip, and no <code class="whole">#ifdef</code>. It knows only one thing: &quot;I have been given a bus, and I can ask it.&quot; How to divide a program so that every part becomes like this is the topic of this chapter.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Divide a device into layers, and say what each one may know</li>
+<li>Describe a border with a structure of function pointers</li>
+<li>Swap real hardware for a fake one in three ways, and choose between them</li>
+<li>Write a fake that can also fail</li>
+<li>Report news upwards without depending on what is above</li>
+</ul>
+</section>
+
+<h2 id="who-may-know-what">Who may know what?</h2>
+<p>A <strong>layer</strong> is a part of the program that has its own language. The thermostat says &quot;warmer&quot;, the thermometer says &quot;register 0&quot;, the bus says &quot;start, address, bit&quot;, and the pin says &quot;high&quot; and &quot;low&quot;. The trouble begins when one part speaks two languages:</p>
+
+<figure class="diagram layers" role="img" aria-label="Application, module drivers, bus and peripheral drivers, registers. Each layer uses only the one directly below."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>Application</strong></b><span>&quot;is it too cold?&quot;</span><span>degrees, minutes, modes</span></div><div class="layer"><b><strong>Drivers for external chips</strong></b><span>thermometer, EEPROM, display</span><span>their registers and units</span></div><div class="layer"><b><strong>Drivers for the peripherals</strong></b><span>I2C, SPI, UART, GPIO, timers</span><span>bytes, pins, baud</span></div><div class="layer"><b><strong>Registers</strong></b><span>addresses and bits of <em>this</em> chip</span></div></div></div></figure>
+<p>Three rules hold this together:</p>
+<ol>
+<li><strong>A call goes only downwards.</strong> The thermometer calls the bus. The bus never calls the thermometer.</li>
+<li><strong>Each layer translates.</strong> Upwards, there are tenths of a degree. The fact that the sensor counts in sixteenths remains hidden inside.</li>
+<li><strong>Nobody skips a layer.</strong> If the application writes to a register directly &quot;just this once&quot;, it can no longer run on the PC.</li>
+</ol>
+<p>The two lowest layers together are often called a <strong>HAL</strong>, <em>hardware abstraction layer</em>. Whoever stands on it does not know what chip is below.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The restaurant</span></p><p>The guest says: &quot;A mushroom soup, please.&quot; The waiter writes &quot;2 x soup&quot; and gives it to the kitchen. The cook takes mushrooms from the store. The store orders them from a farmer.</p>
+<p>The guest does not know the farmer. If the farmer changes, no guest has to learn anything new. And if a guest went into the store and took a mushroom himself, the numbers of the storekeeper would no longer be right.</p>
+<p><strong>Where this breaks down:</strong> in a restaurant, a missing waiter is noticed at once. In a program, one can skip a layer at any time, and at first, everything still works. The compiler does not object. Only rules, and people who look at the <code class="whole">#include</code> lines, protect you.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Read the include lines</span></p><p>A file knows what it includes. So look at the first lines of each file. If <code class="whole">app.c</code> includes <code class="whole">i2c.h</code> or the header of the chip, the border has a hole. This takes a minute for the whole project: <code class="whole">grep '#include &quot;' *.c</code>.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">One program, a hundred computers</span></p><p>In 1976, there was a maker of small computers with the name IMSAI. It had already sold many disk drives, and had promised its customers an operating system for them. Gary Kildall had written one, CP/M. But it was made for another disk controller, and he had no wish to rewrite his whole system for one more device.</p>
+<p>Glenn Ewing of IMSAI pressed him to do it. So Kildall found another way. He went through his program, and moved everything that had to do with the hardware into one single piece: read a sector, write a sector, print a character, fetch a character from the keyboard. This piece was called the BIOS. Ewing only had to write a new BIOS for the drives of IMSAI. Everything above it remained unchanged.</p>
+<p>It did not remain at two computers. CP/M ran on machines of many makers in the end, because each of them could write the small lower part themselves. What it teaches: the best borders are found when the second device arrives. And a <em>small</em> border, with few functions, is the one that others are glad to fill in.</p>
+</section>
+
+<h2 id="three-ways-to-swap">Three ways to swap</h2>
+<p>At some point, it must be decided which implementation stands behind the border: the real one or a fake one. In C, there are three moments for it.</p>
+
+<h3 id="1-while-compiling"><ol>
+<li>While compiling</li>
+</ol></h3>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifdef</span> ON_PC
+</span><span class="ln" data-n="2">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, c);
+</span><span class="ln" data-n="3"><span class="t-pre">#else</span>
+</span><span class="ln" data-n="4">    UART_DATA = c;
+</span><span class="ln" data-n="5"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>It is quickly written, and costs nothing on the chip. But the two versions are mixed in the same file. With each new device, one more <code class="whole">#elif</code> comes in, and nobody ever compiles all variants. Use it only for small differences, in <em>one</em> header.</p>
+
+<h3 id="2-while-linking"><ol start="2">
+<li>While linking</li>
+</ol></h3>
+<p>There is one header, and several <code class="whole">.c</code> files that contain the same functions. The build decides which one is linked. The thermostat has worked like this since Part 16: <code class="whole">board.h</code>, and then <code class="whole">chip.c</code> <em>or</em> <code class="whole">sim.c</code>.</p>
+<p>It costs nothing, and the files remain clean. But in one program, there can be only <em>one</em> implementation. One bus on real hardware and a second one simulated is not possible.</p>
+
+<h3 id="3-while-running"><ol start="3">
+<li>While running</li>
+</ol></h3>
+<p>This is the structure of function pointers from the beginning of the chapter. Whoever uses the bus gets the address of a <code class="whole">struct bus</code>, and calls what is in it. So the program can have several at the same time.</p>
+<p>The functions get a <code class="whole">context</code> as well: a pointer to the data of <em>this</em> bus. You know this pattern from <a href="06-08-function-pointers.html">Function pointers</a>. The driver passes it on without looking into it.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th><code class="whole">#ifdef</code></th>
+  <th>linking</th>
+  <th>function pointers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Several at the same time</td>
+  <td>no</td>
+  <td>no</td>
+  <td><strong>yes</strong></td>
+</tr>
+<tr>
+  <td>Cost for each call</td>
+  <td>none</td>
+  <td>none</td>
+  <td>loading an address, a few cycles</td>
+</tr>
+<tr>
+  <td>A mistake is noticed</td>
+  <td>when somebody builds the variant</td>
+  <td>by the linker</td>
+  <td>possibly only while running</td>
+</tr>
+<tr>
+  <td>Good for</td>
+  <td>tiny differences</td>
+  <td>the border to the board</td>
+  <td>drivers for external chips, several buses</td>
+</tr>
+</tbody>
+</table>
+<p>You can mix them. A frequent form: linking for the board as a whole, and function pointers where there are several of the same kind.</p>
+<p>The large systems do it in the third way, too. In Linux, each driver fills in a structure with function pointers for &quot;open&quot;, &quot;read&quot; and &quot;write&quot;. In Zephyr, a well-known RTOS, each device has a pointer to such a table.</p>
+
+<h2 id="a-fake-that-can-do-more-than-the-real-one">A fake that can do more than the real one</h2>
+<p>Now the other side: a bus on the PC. It is more than a placeholder. It can do things that you cannot order from a real one: failing at exactly the third access, or measuring minus 40 degrees.</p>
+
+<figure class="code"><figcaption><span class="file">fake-bus.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> FAKE_BUS_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> FAKE_BUS_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;bus.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { FAKE_REGISTERS = <span class="t-num">256</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* One simulated chip with registers, and a protocol of what has happened. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> fake_chip {
+</span><span class="ln" data-n="10">    uint8_t address;
+</span><span class="ln" data-n="11">    uint8_t registers[FAKE_REGISTERS];
+</span><span class="ln" data-n="12">    uint8_t pointer;                    <span class="t-com">/* the register that comes next */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> exchanges;                      <span class="t-com">/* so many were tried */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> fails_at;                       <span class="t-com">/* this one fails (1 is the first). 0: none */</span>
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* The bus to which this chip is connected. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">struct</span> bus <span class="t-fn">fake_bus</span>(<span class="t-key">struct</span> fake_chip *chip);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">fake-bus.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;fake-bus.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">exchange</span>(<span class="t-key">void</span> *context, uint8_t address, <span class="t-key">const</span> uint8_t *out, size_t out_size,
+</span><span class="ln" data-n="4">                     uint8_t *in, size_t in_size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> fake_chip *chip = context;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    chip-&gt;exchanges++;
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (address != chip-&gt;address || chip-&gt;exchanges == chip-&gt;fails_at) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-key">false</span>;                   <span class="t-com">/* nobody acknowledges */</span>
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (out_size &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">        chip-&gt;pointer = out[<span class="t-num">0</span>];         <span class="t-com">/* the first byte is always the register */</span>
+</span><span class="ln" data-n="14">        <span class="t-key">for</span> (size_t i = <span class="t-num">1</span>; i &lt; out_size; i++) {
+</span><span class="ln" data-n="15">            chip-&gt;registers[chip-&gt;pointer] = out[i];
+</span><span class="ln" data-n="16">            chip-&gt;pointer++;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; in_size; i++) {
+</span><span class="ln" data-n="20">        in[i] = chip-&gt;registers[chip-&gt;pointer];
+</span><span class="ln" data-n="21">        chip-&gt;pointer++;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">struct</span> bus <span class="t-fn">fake_bus</span>(<span class="t-key">struct</span> fake_chip *chip)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> (<span class="t-key">struct</span> bus){.exchange = exchange, .context = chip};
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+<p>The test uses the same <code class="whole">thermometer.c</code> that has just run on the chip:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test-thermometer.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;fake-bus.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;thermometer.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* What does the driver make of these two bytes? */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">tenths_of</span>(uint8_t high, uint8_t low)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> fake_chip chip = {.address = <span class="t-num">0x48</span>, .registers = {high, low}};
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> bus bus = <span class="t-fn">fake_bus</span>(&amp;chip);
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> thermometer t = {&amp;bus, <span class="t-num">0x48</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> tenths = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(<span class="t-fn">thermometer_read</span>(&amp;t, &amp;tenths));
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> tenths;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">test_failures</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> fake_chip chip = {.address = <span class="t-num">0x48</span>, .registers = {<span class="t-num">0x15</span>, <span class="t-num">0x80</span>}, .fails_at = <span class="t-num">2</span>};
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> bus bus = <span class="t-fn">fake_bus</span>(&amp;chip);
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> thermometer right = {&amp;bus, <span class="t-num">0x48</span>};
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> thermometer wrong = {&amp;bus, <span class="t-num">0x4F</span>};
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> tenths = <span class="t-num">999</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">thermometer_read</span>(&amp;right, &amp;tenths) &amp;&amp; tenths == <span class="t-num">215</span>);
+</span><span class="ln" data-n="27">    tenths = <span class="t-num">999</span>;
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(!<span class="t-fn">thermometer_read</span>(&amp;right, &amp;tenths) &amp;&amp; tenths == <span class="t-num">999</span>);        <span class="t-com">/* the 2nd one */</span>
+</span><span class="ln" data-n="29">    <span class="t-fn">assert</span>(<span class="t-fn">thermometer_read</span>(&amp;right, &amp;tenths) &amp;&amp; tenths == <span class="t-num">215</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(!<span class="t-fn">thermometer_read</span>(&amp;wrong, &amp;tenths));
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(<span class="t-fn">tenths_of</span>(<span class="t-num">0x15</span>, <span class="t-num">0x80</span>) == <span class="t-num">215</span>);       <span class="t-com">/* 21.5 */</span>
+</span><span class="ln" data-n="36">    <span class="t-fn">assert</span>(<span class="t-fn">tenths_of</span>(<span class="t-num">0x00</span>, <span class="t-num">0x00</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">tenths_of</span>(<span class="t-num">0x7F</span>, <span class="t-num">0xF0</span>) == <span class="t-num">1279</span>);      <span class="t-com">/* 127.9, the highest */</span>
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(<span class="t-fn">tenths_of</span>(<span class="t-num">0xFF</span>, <span class="t-num">0x80</span>) == -<span class="t-num">5</span>);        <span class="t-com">/* -0.5 */</span>
+</span><span class="ln" data-n="39">    <span class="t-fn">assert</span>(<span class="t-fn">tenths_of</span>(<span class="t-num">0xD8</span>, <span class="t-num">0x00</span>) == -<span class="t-num">400</span>);      <span class="t-com">/* -40.0 */</span>
+</span><span class="ln" data-n="40">    <span class="t-fn">test_failures</span>();
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all tests passed\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic test-thermometer.c thermometer.c fake-bus.c -o test-thermometer</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic test-thermometer.c thermometer.c fake-bus.c -o test-thermometer">Copy</button></div><div class="cmd"><code>./test-thermometer</code><button type="button" class="copy" data-copy="./test-thermometer">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>all tests passed</samp></pre></figure></div></div></div>
+<p>Minus 40 degrees, and an error at exactly the second access: with a real sensor, you would need a deep freezer and a pair of pliers. And one thing can be checked here that is otherwise often forgotten: after a failure, <code class="whole">tenths</code> still has its old value. The driver has not written any nonsense into it.</p>
+<p>What a fake cannot do is tell you whether you have understood the manual correctly. If you believe that the upper byte comes second, you build this into the driver <em>and</em> into the fake, and the test passes. So each driver also needs one test with the real chip, or at least an emulator, as at the beginning.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The border that lets the hardware through</span></p><p><strong>What you see:</strong> there is a layer, but with the next sensor, the application has to be changed all the same.</p>
+<p><strong>Why:</strong> the border speaks the language of the hardware:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="2">uint16_t <span class="t-fn">sensor_read_register_0</span>(<span class="t-key">void</span>);      <span class="t-com">/* in sixteenths, shifted by 4 */</span>
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">led_write_gpioa_bit5</span>(<span class="t-key">int</span> value);
+</span></code></pre></figure>
+<p><strong>How to avoid it:</strong> write the border from <em>above</em>. Ask: &quot;what does the application want to say?&quot; It wants to say <code class="whole">int *tenths</code> and <code class="whole">lamp(bool on)</code>. A good test: could you fill in the same border with a completely different sensor, for example an analog one? If the names or the units prevent it, the hardware is shining through.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A layer that only passes on</span></p><p><strong>What you see:</strong> <code class="whole">app_set_led</code> calls <code class="whole">device_set_led</code>, which calls <code class="whole">hal_set_led</code>, which calls <code class="whole">driver_set_led</code>, which writes to a register. Nobody finds anything.</p>
+<p><strong>Why:</strong> somebody has learned that layers are good, and so five must be better than two. But each layer must <em>translate</em> something: a unit, a protocol, a chip. If a function only calls another one with the same parameters, it explains nothing, and hides nothing.</p>
+<p><strong>How to avoid it:</strong> introduce a border when there is a second user or a second implementation. The test on the PC counts as one. That is why for most small devices, two or three layers are enough.</p>
+</section>
+
+<h2 id="news-that-goes-upwards">News that goes upwards</h2>
+<p>Calls go downwards. But what if something happens <em>below</em>, and somebody above must know about it? The button driver notices a press. It must not call <code class="whole">thermostat_warmer()</code>, because then it could be used only in a thermostat.</p>
+<p>There are two ways out, and you know both:</p>
+<ol>
+<li><strong>Being asked.</strong> The upper layer asks: <code class="whole">button_update</code> returns <code class="whole">BUTTON_PRESSED</code>. This is the simplest way, and it fits well into a super loop.</li>
+<li><strong>A callback.</strong> The upper layer passes on a function <em>beforehand</em>. The driver only knows: &quot;in this case, I call what I was given.&quot;</li>
+</ol>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">callback.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* ---- the driver: knows nothing about thermostats ---- */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> button {
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> down;
+</span><span class="ln" data-n="8">    <span class="t-key">void</span> (*on_press)(<span class="t-key">void</span> *context);
+</span><span class="ln" data-n="9">    <span class="t-key">void</span> *context;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">button_update</span>(<span class="t-key">struct</span> button *b, <span class="t-key">bool</span> level)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (level &amp;&amp; !b-&gt;down &amp;&amp; b-&gt;on_press != NULL) {
+</span><span class="ln" data-n="15">        b-&gt;<span class="t-fn">on_press</span>(b-&gt;context);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    b-&gt;down = level;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* ---- the application: knows the driver ---- */</span>
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">struct</span> thermostat {
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> target;                                 <span class="t-com">/* in tenths */</span>
+</span><span class="ln" data-n="24">};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">warmer</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> thermostat *t = context;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    t-&gt;target += <span class="t-num">5</span>;
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;target %d.%d\n&quot;</span>, t-&gt;target / <span class="t-num">10</span>, t-&gt;target % <span class="t-num">10</span>);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> thermostat kitchen = {.target = <span class="t-num">200</span>};
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> button b = {.on_press = warmer, .context = &amp;kitchen};
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *level = <span class="t-str">&quot;0011100110&quot;</span>; *level != <span class="t-str">&#x27;\0&#x27;</span>; level++) {
+</span><span class="ln" data-n="40">        <span class="t-fn">button_update</span>(&amp;b, *level == <span class="t-str">&#x27;1&#x27;</span>);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic callback.c -o callback</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic callback.c -o callback">Copy</button></div><div class="cmd"><code>./callback</code><button type="button" class="copy" data-copy="./callback">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>target 20.5
+target 21.0</samp></pre></figure></div></div></div>
+<p>The arrow of <em>knowledge</em> still points downwards: the application includes the header of the driver, and not the other way round. Only the <em>call</em> goes up, and to an address that the driver does not understand.</p>
+<p>One question belongs into the comment of every callback: <strong>from where is it called?</strong> If it comes out of an interrupt handler, all rules for handlers hold for the function above as well: short, no waiting, protect shared data. This is a frequent trap with vendor libraries. Their <code class="whole">HAL_UART_RxCpltCallback</code> looks like a normal function, but it runs in the interrupt.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The HAL of the chip maker</span></p><p>Nearly every maker delivers a finished HAL with the chip. You can begin at once, and the difficult parts, such as the clock tree or USB, have been tried by many people. The price: it is large, it can do more than you need, and it is made for the chips of <em>this</em> maker only. A program that calls <code class="whole">HAL_I2C_Master_Transmit</code> everywhere is tied to them.</p>
+<p>So the usual form is: use the vendor's HAL, but only <em>below</em> your own border. <code class="whole">chip-bus.c</code> then contains the call of the HAL in place of our <code class="whole">i2c_write</code>. If you change the maker, you write this one file anew. (It has about 20 lines.)</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>How large should an interface be?</strong> As small as possible. <code class="whole">struct bus</code> has one function. So a fake is written in ten minutes. If yours has 25 functions, nobody will ever write a second implementation.</p>
+<p><strong>Do the function pointers cost too much?</strong> An indirect call costs a few cycles more, and the compiler cannot insert the function directly. For a bus that needs 25 microseconds per byte, you cannot even measure this. For setting a pin 100,000 times per second, take the other ways.</p>
+<p><strong>Where do I put <code class="whole">struct bus chip_bus</code>: into flash or RAM?</strong> With <code class="whole">const</code>, into the flash. This also has the advantage that no stray write can bend the function pointers.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="initialised-used-closed">Initialised, used, closed</h2><span class="tag">Deeper</span></summary><p>Many drivers have a state: configured or not, busy or not. Two patterns have proved themselves:</p>
+<p><strong>The caller brings the memory.</strong> <code>struct uart port; uart_start(&amp;port, 115200);</code>. No <code class="whole">malloc</code>, any number of them, and in the map file you see what they cost. The disadvantage: the members are visible in the header, and somebody will use them. A comment &quot;only for the driver&quot; helps a little.</p>
+<p><strong>An incomplete type.</strong> The header only says <code class="whole">struct uart;</code>, and <code>struct uart *uart_open(int number);</code>. The members are hidden in the <code class="whole">.c</code> file, where there is also a small array for the two or three that the chip has. You know this from <a href="08-08-hiding-the-details.html">Hiding the details</a>. It is the cleanest form, and it needs no <code class="whole">malloc</code> either.</p>
+<p>And what about errors? <code class="whole">bool</code> is enough as long as the caller has only one answer (&quot;no thermometer&quot;). If it wants to react differently, for example trying again after &quot;busy&quot;, but not after &quot;wrong address&quot;, return an <code class="whole">enum</code>. The rule from <a href="09-15-errno-and-reporting-errors.html">Errno and reporting errors</a> holds here as well: the <em>lowest</em> layer that knows what to do deals with it. All others pass it on.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-07/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Two implementations</span></h3><p>What does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> output {
+</span><span class="ln" data-n="4">    <span class="t-key">void</span> (*put)(<span class="t-key">void</span> *context, <span class="t-key">char</span> c);
+</span><span class="ln" data-n="5">    <span class="t-key">void</span> *context;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_plain</span>(<span class="t-key">void</span> *context, <span class="t-key">char</span> c)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="11">    <span class="t-fn">putchar</span>(c);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_counted</span>(<span class="t-key">void</span> *context, <span class="t-key">char</span> c)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> *count = context;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    (*count)++;
+</span><span class="ln" data-n="19">    <span class="t-fn">putchar</span>(*count % <span class="t-num">2</span> == <span class="t-num">0</span> ? <span class="t-str">&#x27;.&#x27;</span> : c);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_text</span>(<span class="t-key">const</span> <span class="t-key">struct</span> output *o, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="25">        o-&gt;<span class="t-fn">put</span>(o-&gt;context, *text);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">int</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> b = <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">struct</span> output outputs[] = {{put_plain, NULL}, {put_counted, &amp;a}, {put_counted, &amp;b}};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="36">        <span class="t-fn">write_text</span>(&amp;outputs[i], <span class="t-str">&quot;abc&quot;</span>);
+</span><span class="ln" data-n="37">        <span class="t-fn">putchar</span>(<span class="t-str">&#x27; &#x27;</span>);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, a, b);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then add an implementation that writes everything twice, without changing <code class="whole">write_text</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>The second and the third one use the same function, but different counters.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>abc a.c .b. 3 4</samp></pre></figure>
+<p><code>static void put_twice(void *context, char c) { (void)context; putchar(c); putchar(c); }</code>, and <code class="whole">{put_twice, NULL}</code> in the array. This is the point of the whole thing: <code class="whole">write_text</code> was finished before anybody had thought of <code class="whole">put_twice</code>.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A clock that one can set</span></h3><p>A lamp should go off 5 seconds after the last movement. The module must not know where the time comes from. Complete <code class="whole">lamp_is_on</code> and <code class="whole">lamp_movement</code>. They ask the clock through the interface.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> clock {
+</span><span class="ln" data-n="6">    uint32_t (*now)(<span class="t-key">void</span> *context);             <span class="t-com">/* in ms */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">void</span> *context;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> lamp {
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">struct</span> clock *clock;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> ever;                                  <span class="t-com">/* was there any movement? */</span>
+</span><span class="ln" data-n="13">    uint32_t last;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">enum</span> { ON_MS = <span class="t-num">5000</span> };
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lamp_movement</span>(<span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)l;                                    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">lamp_is_on</span>(<span class="t-key">const</span> <span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    (<span class="t-key">void</span>)l;                                    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> uint32_t <span class="t-fn">fake_now</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> *(uint32_t *)context;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    uint32_t time = <span class="t-num">0u</span> - <span class="t-num">2000</span>;                  <span class="t-com">/* overflows soon */</span>
+</span><span class="ln" data-n="37">    <span class="t-key">const</span> <span class="t-key">struct</span> clock clock = {fake_now, &amp;time};
+</span><span class="ln" data-n="38">    <span class="t-key">struct</span> lamp lamp = {.clock = &amp;clock};
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">lamp_is_on</span>(&amp;lamp));
+</span><span class="ln" data-n="41">    <span class="t-fn">lamp_movement</span>(&amp;lamp);
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">lamp_is_on</span>(&amp;lamp));
+</span><span class="ln" data-n="44">        time += <span class="t-num">1000</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="47">    (<span class="t-key">void</span>)ON_MS;
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code>l-&gt;clock-&gt;now(l-&gt;clock-&gt;context)</code> is the present time.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> clock {
+</span><span class="ln" data-n="6">    uint32_t (*now)(<span class="t-key">void</span> *context);             <span class="t-com">/* in ms */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">void</span> *context;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> lamp {
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">struct</span> clock *clock;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> ever;                                  <span class="t-com">/* was there any movement? */</span>
+</span><span class="ln" data-n="13">    uint32_t last;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">enum</span> { ON_MS = <span class="t-num">5000</span> };
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> uint32_t <span class="t-fn">now</span>(<span class="t-key">const</span> <span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> l-&gt;clock-&gt;<span class="t-fn">now</span>(l-&gt;clock-&gt;context);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">lamp_movement</span>(<span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    l-&gt;ever = <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">    l-&gt;last = <span class="t-fn">now</span>(l);
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">lamp_is_on</span>(<span class="t-key">const</span> <span class="t-key">struct</span> lamp *l)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> l-&gt;ever &amp;&amp; <span class="t-fn">now</span>(l) - l-&gt;last &lt; ON_MS;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> uint32_t <span class="t-fn">fake_now</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> *(uint32_t *)context;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    uint32_t time = <span class="t-num">0u</span> - <span class="t-num">2000</span>;                  <span class="t-com">/* overflows soon */</span>
+</span><span class="ln" data-n="42">    <span class="t-key">const</span> <span class="t-key">struct</span> clock clock = {fake_now, &amp;time};
+</span><span class="ln" data-n="43">    <span class="t-key">struct</span> lamp lamp = {.clock = &amp;clock};
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">lamp_is_on</span>(&amp;lamp));
+</span><span class="ln" data-n="46">    <span class="t-fn">lamp_movement</span>(&amp;lamp);
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">8</span>; i++) {
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">lamp_is_on</span>(&amp;lamp));
+</span><span class="ln" data-n="49">        time += <span class="t-num">1000</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>011111000</samp></pre></figure></div></div></div>
+<p>The test runs through eight seconds in no time, and even across the overflow. Time is hardware, too: whoever calls <code class="whole">board_ms</code> in the middle of a module has tied it to the board.</p>
+</details><p>Save your program as <code>my-work/18-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The unit that leaks out</span></h3><p>Two thermometers are swapped, and suddenly it is always &quot;too cold&quot;. The application compares with 200 tenths. The new sensor counts in eighths of a degree, and somebody has simply passed on its number. Repair the layer, and not the application: <code class="whole">main</code> must stay as it is.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* The border: temperature in tenths of a degree. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="6">    <span class="t-key">bool</span> (*read)(<span class="t-key">int</span> *tenths);
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">old_read</span>(<span class="t-key">int</span> *tenths)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> raw = <span class="t-num">215</span>;                              <span class="t-com">/* counts in tenths by itself */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    *tenths = raw;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">new_read</span>(<span class="t-key">int</span> *tenths)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> raw = <span class="t-num">172</span>;                              <span class="t-com">/* counts in eighths of a degree */</span>
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    *tenths = raw;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> sensor sensors[] = {{old_read}, {new_read}};
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> t = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (sensors[i].<span class="t-fn">read</span>(&amp;t)) {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d.%d %s\n&quot;</span>, t / <span class="t-num">10</span>, t % <span class="t-num">10</span>, t &lt; <span class="t-num">200</span> ? <span class="t-str">&quot;too cold&quot;</span> : <span class="t-str">&quot;warm enough&quot;</span>);
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Eighths to tenths: times 10, divided by 8. In which order?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* The border: temperature in tenths of a degree. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="6">    <span class="t-key">bool</span> (*read)(<span class="t-key">int</span> *tenths);
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">old_read</span>(<span class="t-key">int</span> *tenths)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> raw = <span class="t-num">215</span>;                              <span class="t-com">/* counts in tenths by itself */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    *tenths = raw;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">new_read</span>(<span class="t-key">int</span> *tenths)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> raw = <span class="t-num">172</span>;                              <span class="t-com">/* counts in eighths of a degree */</span>
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    *tenths = raw * <span class="t-num">10</span> / <span class="t-num">8</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> sensor sensors[] = {{old_read}, {new_read}};
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> t = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (sensors[i].<span class="t-fn">read</span>(&amp;t)) {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d.%d %s\n&quot;</span>, t / <span class="t-num">10</span>, t % <span class="t-num">10</span>, t &lt; <span class="t-num">200</span> ? <span class="t-str">&quot;too cold&quot;</span> : <span class="t-str">&quot;warm enough&quot;</span>);
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>21.5 warm enough
+21.5 warm enough</samp></pre></figure></div></div></div>
+<p>First multiply, then divide. <code class="whole">raw / 8 * 10</code> would give 210. The unit is part of the border, just as the type is. That is why it is in the <em>name</em> of the parameter here, <code class="whole">tenths</code>, and not only in a comment.</p>
+</details><p>Save your program as <code>my-work/18-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Who skips a layer?</span></h3><p>Write <code class="whole">ex4.c</code>, which checks the structure of a project. Standard input contains lines of two kinds:</p>
+<ul>
+<li><code class="whole">layer N NAME</code>: the file NAME belongs to layer N. 1 is the lowest one (registers).</li>
+<li><code class="whole">uses A B</code>: the file A includes something from B.</li>
+</ul>
+<p>For each <code class="whole">uses</code> line, there is a verdict: <code class="whole">A uses B: ok</code> if B is in the same layer or exactly one below. <code class="whole">A uses B: upwards</code> if B is in a higher layer. <code class="whole">A uses B: skips N</code> if N layers are skipped (at least 1). At the end: <code class="whole">N problems</code>. The exit status is 1 if there are any, otherwise 0.</p>
+<p><code class="whole">layer</code> lines may also come after the <code class="whole">uses</code> lines that need them. So first read everything. N is from 1 to 9, names have at most 15 characters, at most 50 files and 200 <code class="whole">uses</code> lines. A wrong line, too many, or a file with two <code class="whole">layer</code> lines: <code class="whole">line N: wrong</code> on stderr and exit status 2. A name in <code class="whole">uses</code> that has no layer: <code class="whole">unknown: NAME</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Store the <code class="whole">uses</code> lines in an array, and judge them only at the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { FILES = <span class="t-num">50</span>, USES = <span class="t-num">200</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> file {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> layer;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> use {
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> who[NAME];
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> what[NAME];
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* 0 if there is no such file. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">layer_of</span>(<span class="t-key">const</span> <span class="t-key">struct</span> file *files, <span class="t-key">int</span> count, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(files[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> files[i].layer;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">static</span> <span class="t-key">struct</span> file files[FILES];
+</span><span class="ln" data-n="31">    <span class="t-key">static</span> <span class="t-key">struct</span> use uses[USES];
+</span><span class="ln" data-n="32">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> file_count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> use_count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> problems = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="39">        <span class="t-key">struct</span> file f = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="40">        <span class="t-key">struct</span> use u = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="41">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        number++;
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;layer %d %15s %1s&quot;</span>, &amp;f.layer, f.name, rest) == <span class="t-num">2</span> &amp;&amp; f.layer &gt;= <span class="t-num">1</span>
+</span><span class="ln" data-n="45">            &amp;&amp; f.layer &lt;= <span class="t-num">9</span> &amp;&amp; file_count &lt; FILES &amp;&amp; <span class="t-fn">layer_of</span>(files, file_count, f.name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="46">            files[file_count] = f;
+</span><span class="ln" data-n="47">            file_count++;
+</span><span class="ln" data-n="48">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;uses %15s %15s %1s&quot;</span>, u.who, u.what, rest) == <span class="t-num">2</span>
+</span><span class="ln" data-n="49">                   &amp;&amp; use_count &lt; USES) {
+</span><span class="ln" data-n="50">            uses[use_count] = u;
+</span><span class="ln" data-n="51">            use_count++;
+</span><span class="ln" data-n="52">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="53">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="54">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; use_count; i++) {
+</span><span class="ln" data-n="58">        <span class="t-key">int</span> from = <span class="t-fn">layer_of</span>(files, file_count, uses[i].who);
+</span><span class="ln" data-n="59">        <span class="t-key">int</span> to = <span class="t-fn">layer_of</span>(files, file_count, uses[i].what);
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (from == <span class="t-num">0</span> || to == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="62">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;unknown: %s\n&quot;</span>, from == <span class="t-num">0</span> ? uses[i].who : uses[i].what);
+</span><span class="ln" data-n="63">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s uses %s: &quot;</span>, uses[i].who, uses[i].what);
+</span><span class="ln" data-n="66">        <span class="t-key">if</span> (to &gt; from) {
+</span><span class="ln" data-n="67">            <span class="t-fn">printf</span>(<span class="t-str">&quot;upwards\n&quot;</span>);
+</span><span class="ln" data-n="68">            problems++;
+</span><span class="ln" data-n="69">        } <span class="t-key">else</span> <span class="t-key">if</span> (from - to &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="70">            <span class="t-fn">printf</span>(<span class="t-str">&quot;skips %d\n&quot;</span>, from - to - <span class="t-num">1</span>);
+</span><span class="ln" data-n="71">            problems++;
+</span><span class="ln" data-n="72">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="73">            <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="74">        }
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d problems\n&quot;</span>, problems);
+</span><span class="ln" data-n="77">    <span class="t-key">return</span> problems &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="78">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>app.c uses thermometer.c: ok
+thermometer.c uses i2c.c: ok
+app.c uses registers.h: skips 2
+i2c.c uses app.c: upwards
+2 problems</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a uses b: ok
+0 problems</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>unknown: c</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>line 1: wrong</samp></pre></figure></div></div></div>
+<p>With <code class="whole">grep '#include &quot;'</code> and a little <code class="whole">sed</code>, you get the <code class="whole">uses</code> lines out of a real project. If such a check runs at every build, no layer gets a hole any more without anybody noticing.</p>
+</details><p>Save your program as <code>my-work/18-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A memory behind the border</span></h3><p>Write a driver for the EEPROM from <a href="17-11-i2c.html">I2C</a> that uses only a <code class="whole">struct bus</code>, and a fake chip on the PC that behaves like the real one, with its special habit. (<code class="whole">bus.h</code> from this chapter may be used, but <code class="whole">fake-bus.c</code> does not have the habit.)</p>
+<ul>
+<li>The chip has the address <code class="whole">0x50</code>, and 256 bytes, all <code class="whole">FF</code> at the beginning. Writing: the place, then the data. Reading: the place, then read any number.</li>
+<li><strong>The habit:</strong> it has pages of 8 bytes. If one write goes beyond the end of a page, the chip continues at the <em>beginning of the same page</em>, and overwrites what is there.</li>
+<li>Your driver has the functions <code>bool eeprom_write(const struct bus *bus, unsigned int place, const uint8_t *data, size_t size)</code> and <code class="whole">eeprom_read</code> with the same form. It must work for every place and size, so it divides a write into several. If <code class="whole">place + size</code> is more than 256: <code class="whole">false</code>, without any access.</li>
+</ul>
+<p>The program reads commands from standard input: <code class="whole">write PLACE TEXT</code> and <code class="whole">read PLACE COUNT</code>. After a write, print <code class="whole">ok, N transfers</code>, where N is how many times the bus was used for it. After a read, print the bytes, with <code class="whole">.</code> for each one that is not a printable character. If the driver returns <code class="whole">false</code>: <code class="whole">failed</code>.</p>
+<p>PLACE from 0 to 1000, COUNT from 1 to 256, TEXT at most 40 characters without spaces. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>The room up to the end of the page: <code class="whole">8 - place % 8</code>. In each round of the loop, write the smaller of this and what is left.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Test your fake first, without the driver: a single transfer with 10 bytes from place 6 on must damage the beginning of the page. Otherwise, your fake is kinder than the real chip.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;bus.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { ADDRESS = <span class="t-num">0x50</span>, SIZE = <span class="t-num">256</span>, PAGE = <span class="t-num">8</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* ---- the driver ---- */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">eeprom_write</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bus *bus, <span class="t-key">unsigned</span> <span class="t-key">int</span> place, <span class="t-key">const</span> uint8_t *data,
+</span><span class="ln" data-n="11">                         size_t size)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (place &gt; SIZE || size &gt; SIZE - place) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (size &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">        uint8_t message[<span class="t-num">1</span> + PAGE] = {(uint8_t)place};
+</span><span class="ln" data-n="18">        size_t part = PAGE - place % PAGE;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (part &gt; size) {
+</span><span class="ln" data-n="21">            part = size;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-fn">memcpy</span>(message + <span class="t-num">1</span>, data, part);
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (!bus-&gt;<span class="t-fn">exchange</span>(bus-&gt;context, ADDRESS, message, <span class="t-num">1</span> + part, NULL, <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="25">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">        place += (<span class="t-key">unsigned</span> <span class="t-key">int</span>)part;
+</span><span class="ln" data-n="28">        data += part;
+</span><span class="ln" data-n="29">        size -= part;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">eeprom_read</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bus *bus, <span class="t-key">unsigned</span> <span class="t-key">int</span> place, uint8_t *data, size_t size)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">const</span> uint8_t from = (uint8_t)place;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (place &gt; SIZE || size &gt; SIZE - place) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> bus-&gt;<span class="t-fn">exchange</span>(bus-&gt;context, ADDRESS, &amp;from, <span class="t-num">1</span>, data, size);
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-com">/* ---- the fake chip ---- */</span>
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">struct</span> fake_eeprom {
+</span><span class="ln" data-n="47">    uint8_t memory[SIZE];
+</span><span class="ln" data-n="48">    uint8_t place;
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> transfers;
+</span><span class="ln" data-n="50">};
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">exchange</span>(<span class="t-key">void</span> *context, uint8_t address, <span class="t-key">const</span> uint8_t *out, size_t out_size,
+</span><span class="ln" data-n="53">                     uint8_t *in, size_t in_size)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">struct</span> fake_eeprom *e = context;
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    e-&gt;transfers++;
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (address != ADDRESS) {
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (out_size &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="62">        e-&gt;place = out[<span class="t-num">0</span>];
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">for</span> (size_t i = <span class="t-num">1</span>; i &lt; out_size; i++) {
+</span><span class="ln" data-n="65">        e-&gt;memory[e-&gt;place] = out[i];
+</span><span class="ln" data-n="66">        <span class="t-com">/* the habit: only the place within the page goes on */</span>
+</span><span class="ln" data-n="67">        e-&gt;place = (uint8_t)(e-&gt;place / PAGE * PAGE + (e-&gt;place + <span class="t-num">1</span>) % PAGE);
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; in_size; i++) {
+</span><span class="ln" data-n="70">        in[i] = e-&gt;memory[e-&gt;place];
+</span><span class="ln" data-n="71">        e-&gt;place++;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="74">}
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76"><span class="t-com">/* ---- the commands ---- */</span>
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="79">{
+</span><span class="ln" data-n="80">    <span class="t-key">struct</span> fake_eeprom chip = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="81">    <span class="t-key">const</span> <span class="t-key">struct</span> bus bus = {exchange, &amp;chip};
+</span><span class="ln" data-n="82">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="83">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">    <span class="t-fn">memset</span>(chip.memory, <span class="t-num">0xFF</span>, <span class="t-key">sizeof</span> chip.memory);
+</span><span class="ln" data-n="86">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="87">        <span class="t-key">char</span> text[<span class="t-num">42</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="88">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="89">        uint8_t data[SIZE] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="90">        <span class="t-key">unsigned</span> <span class="t-key">int</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="91">        <span class="t-key">unsigned</span> <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">        number++;
+</span><span class="ln" data-n="94">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;write %u %41s %1s&quot;</span>, &amp;place, text, rest) == <span class="t-num">2</span> &amp;&amp; place &lt;= <span class="t-num">1000</span>
+</span><span class="ln" data-n="95">            &amp;&amp; <span class="t-fn">strlen</span>(text) &lt;= <span class="t-num">40</span>) {
+</span><span class="ln" data-n="96">            <span class="t-key">int</span> before = chip.transfers;
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98">            <span class="t-key">if</span> (<span class="t-fn">eeprom_write</span>(&amp;bus, place, (<span class="t-key">const</span> uint8_t *)text, <span class="t-fn">strlen</span>(text))) {
+</span><span class="ln" data-n="99">                <span class="t-fn">printf</span>(<span class="t-str">&quot;ok, %d transfers\n&quot;</span>, chip.transfers - before);
+</span><span class="ln" data-n="100">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="101">                <span class="t-fn">printf</span>(<span class="t-str">&quot;failed\n&quot;</span>);
+</span><span class="ln" data-n="102">            }
+</span><span class="ln" data-n="103">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;read %u %u %1s&quot;</span>, &amp;place, &amp;count, rest) == <span class="t-num">2</span> &amp;&amp; place &lt;= <span class="t-num">1000</span>
+</span><span class="ln" data-n="104">                   &amp;&amp; count &gt;= <span class="t-num">1</span> &amp;&amp; count &lt;= SIZE) {
+</span><span class="ln" data-n="105">            <span class="t-key">if</span> (!<span class="t-fn">eeprom_read</span>(&amp;bus, place, data, count)) {
+</span><span class="ln" data-n="106">                <span class="t-fn">printf</span>(<span class="t-str">&quot;failed\n&quot;</span>);
+</span><span class="ln" data-n="107">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="108">            }
+</span><span class="ln" data-n="109">            <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="110">                <span class="t-fn">putchar</span>(<span class="t-fn">isprint</span>(data[i]) ? data[i] : <span class="t-str">&#x27;.&#x27;</span>);
+</span><span class="ln" data-n="111">            }
+</span><span class="ln" data-n="112">            <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="113">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="114">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="115">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="116">        }
+</span><span class="ln" data-n="117">    }
+</span><span class="ln" data-n="118">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="119">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ok, 3 transfers
+......HELLO-WORLD...
+ok, 1 transfers
+..HE12345678D...
+failed
+.</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>line 1: wrong</samp></pre></figure></div></div></div>
+<p>11 characters from place 6 on need three transfers: 2 up to the end of the page, then 8, then 1. The real chip also needs a pause after each write, up to 5 milliseconds. Where does it belong? Into the driver, because it is a property of <em>this</em> chip. For it, the driver needs a clock, and it should get this one as an interface, too, as in exercise 2.</p>
+</details><p>Save your program as <code>my-work/18-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A thermometer driver for an external chip includes the header with the registers of your microcontroller. What is wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nothing, it needs the hardware</span><span class="fb" hidden>It needs a bus. Which registers belong to it is not its business.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It skips a layer, and works only on this one microcontroller</span><span class="fb" hidden>Yes. It should be given a bus.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The header must be included last</span><span class="fb" hidden>The order does not change anything about it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Look at the <code class="whole">#include</code> lines, and you see the layers.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Two sensors of the same kind are on two different buses. Which kind of border fits?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">#ifdef</code></span><span class="fb" hidden>There, only one version is compiled.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>two files with the same functions, chosen while linking</span><span class="fb" hidden>There can be only one of them in the program.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>a structure with function pointers and a context</span><span class="fb" hidden>Yes. Then there can be any number of them.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Several at the same time are possible only while running.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the <code class="whole">context</code> in <code class="whole">struct bus</code> for?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>So that the function knows which bus is meant, without the driver having to understand it</span><span class="fb" hidden>Yes. The driver only passes it on.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It contains the address of the sensor</span><span class="fb" hidden>This is an extra parameter.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It makes the call faster</span><span class="fb" hidden>It costs a register.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One function, many objects.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>All tests with the fake are green, but the real sensor delivers nonsense. What is the most probable reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The compiler for the chip has a mistake</span><span class="fb" hidden>This is very rare.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Driver and fake contain the same wrong idea about the manual</span><span class="fb" hidden>Yes. Both were written by the same person.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Fakes are useless</span><span class="fb" hidden>They have proved everything else.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Test each driver once with the real chip.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A button driver should report a press to the application. What does it do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It includes <code class="whole">app.h</code>, and calls <code class="whole">app_warmer()</code></span><span class="fb" hidden>Then it is of no use in any other device.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It writes into a global variable of the application</span><span class="fb" hidden>This is the same dependency, only better hidden.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It calls a function that it was given before, or it waits to be asked</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Knowledge points downwards, news goes up.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Each layer has its own language and translates. Calls go down, and nobody skips a layer.</li>
+<li>Write the border from above: small, with units that the application understands.</li>
+<li>Swapping: <code class="whole">#ifdef</code> for tiny things, linking for the board, function pointers with context for several of one kind.</li>
+<li>A fake can fail at will, and deliver every value. But it shares your mistakes about the manual.</li>
+<li>News upwards: be asked, or call a callback. Say whether it comes from an interrupt.</li>
+<li>Put the HAL of the maker below your own border.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Question about a file</th>
+  <th>Good answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>which <code class="whole">#include</code> lines?</td>
+  <td>only its own layer and the one below</td>
+</tr>
+<tr>
+  <td>can it run on the PC?</td>
+  <td>everything except the lowest layer</td>
+</tr>
+<tr>
+  <td>what does it translate?</td>
+  <td>one unit, one protocol, or one chip</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Layers are rules for people. The compiler does not enforce them, and a stray pointer does not keep to them anyway. But the core can do something of this kind itself: it can forbid a part of the program to touch certain registers. How this works, and why there are two stack pointers, is explained in <span class="soon" title="This chapter is not written yet">Privilege and two stacks</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-07-driver-layers"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-06-state-machines.html"><small>Previous</small>State machines</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
