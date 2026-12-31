@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-11 (CRC)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-12 (Staying alive)**. nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-11, Jonathan Stone and Craig Partridge, "When the CRC and TCP checksum disagree", 2000, one packet in 1,100 to 32,000 (seen in a search): conferences2.sigcomm.org/sigcomm/2000/conf/abstract/9-1.htm, typeset.io. IBAN and 97, Peterson and Brown 1961, Hamming distances: general knowledge. Check values compared with gzip.
 - 18-10, Doom, 1993, `fixed_t`, `FixedMul`, m_fixed.c, processors without FPU (seen in a search): sources.debian.org/src/doom/1.10-16/linuxdoom-1.10/m_fixed.c, odamex.net/wiki/Fixed-point. Jack Volder and CORDIC, 1959: general knowledge.
 - 18-09, Michael Barr on the stack of the Toyota control unit, 94 against 41 percent, calls through pointers, about 350 library and assembly functions, recursion (seen in a search): homepage.cs.uiowa.edu/~tinelli/classes/181/Fall20/Papers/Barr13.pdf. 4096 bytes and the data beside the stack: general knowledge from the same testimony. Toyota disputes the conclusions.
 - 18-08, the Atlas of Manchester and Ferranti, 1962, supervisor and extracodes: general knowledge. Everything else tried in QEMU, which imitates privileges, both stacks, SVC and PendSV.
@@ -675,6 +676,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | privileges | staff and guests in a hotel, the reception is `svc` | a guest finds the door locked, a program ends in the fault handler | 18-08 |
 | malloc and static memory | a car park without marked places, and a theatre with reserved seats | in C nobody stops you from writing behind the end of an array | 18-09 |
 | fixed point | paying in cents: the unit is not on the coin tray | a shop rounds rarely, a control loop a thousand times per second | 18-10 |
+| CRC | the seal on the letter; the remainder of a division by 97 | a CRC can be calculated by everybody, so it only protects from accidents | 18-11 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -906,6 +908,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-08 | privileged, unprivileged, thread mode, handler mode, `CONTROL`, `svc`, system call on a chip, frame (`frame[0]` to `frame[7]`), services.h, `naked`, `tst`, `ite`, MSP, PSP, `__builtin_frame_address`, PendSV, `ICSR`, [Deeper] `EXC_RETURN` values |
 | 18-09 | fragmentation, static allocation, no-heap.h (`#pragma GCC poison`), `--print-memory-usage`, two questions for each array, arena, high-water mark, stack.h (`stack_paint`, `stack_never_used`), reserve of a quarter, stack at the lower end of the RAM (low.ld), `MSPLIM` (name), memory budget, `heap_1` (name) |
 | 18-10 | raw value, scale, Q16.16, Q8.8, Q15, Q31, q16.h (`q16_mul`, `q16_div`, `Q16(x)`), saturation, `ssat`, filter that gets stuck, rounding against `>>`, -1 x -1 in Q15, [Deeper] sine table with straight lines, CORDIC (challenge) |
+| 18-11 | remainder as a checksum, division without carries, polynomial (divisor), check value, crc16.h (`crc16`, `CRC16_START`), table with 256 and 16 entries, six parameters, reflected, CRC-32, burst, end to end (calculate early, check late), [Deeper] Hamming distance, CRC-32C |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1134,6 +1137,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-08 | the core protects its registers only if the code has given up its privileges; a service must check everything | layers in the source protect while running | question with an experiment: a pointer stops the clock |
 | 18-09 | how many at most, and what with one more; calculate and measure the stack | free memory is usable memory | true story with two numbers: 41 or 94 percent |
 | 18-10 | divide after multiplying, multiply before dividing, 64 bits for the product; more bits inside than at the output | fixed point is less exact than float | riddle: 384 times 576 is 864 |
+| 18-11 | a CRC is the remainder of a division; without the check value you know nothing; calculate early, check late | a CRC protects from attackers | broken program: 19 becomes 91 |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1446,7 +1450,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-08-privilege-and-two-stacks | Privilege and two stacks | reviewed
 - 18-09-memory-without-malloc | Memory without malloc | reviewed
 - 18-10-fixed-point | Fixed point | reviewed
-- 18-11-crc | CRC | todo
+- 18-11-crc | CRC | reviewed
 - 18-12-staying-alive | Staying alive | todo
 - 18-13-decoding-a-hardfault | Decoding a HardFault | todo
 - 18-14-mpu-and-risc-v | MPU and RISC-V | todo

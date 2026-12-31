@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 225">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staying alive - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="18-12" data-slug="18-12-staying-alive">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 18: Embedded software design <i>/</i> <b>Staying alive</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 18-12</p>
+<h1>Staying alive</h1><span class="huge" aria-hidden="true">18</span></div>
+<p>In January 1994, a small spacecraft with the name Clementine set off for the Moon. For two months, it photographed nearly the whole surface, and it did this so well that people were enthusiastic. After that, it was to fly on to an asteroid.</p>
+<p>On 7 May, this plan ended within a few minutes:</p>
+<ol>
+<li>The computer that controlled the position got out of step because of a mistake in its software. It no longer reacted to commands from the Earth.</li>
+<li>At this moment, one of the small rocket engines for turning was switched on. And it stayed on.</li>
+<li>Nobody could switch it off. Nobody was there who could have pressed a button.</li>
+<li>After about eleven minutes, the fuel was used up. The spacecraft was turning round itself 80 times per minute, and the flight to the asteroid was cancelled.</li>
+</ol>
+<p>The spacecraft had been built in less than two years, and there had not been enough time for the software. According to a later report by engineers, the processor even had a circuit that restarts a hanging computer by itself. But nobody had found the time to use it. (This last point comes from only one source, so take it with a little care.)</p>
+<p>On your desk, you press the reset button when a program hangs. A device in a heating cellar, in a pacemaker or on the way to an asteroid has nobody who presses it. It has to notice itself that something is wrong, and come back to a safe state. This chapter is about three dangers: the program hangs, the voltage drops, and the battery runs empty.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Set up a watchdog, and feed it at the right place</li>
+<li>Find out after a restart why it happened</li>
+<li>Avoid a device that restarts for ever</li>
+<li>Say what a brown-out is, and what a chip does about it</li>
+<li>Choose a sleep mode, and calculate what it saves</li>
+</ul>
+</section>
+
+<h2 id="the-watchdog">The watchdog</h2>
+<p>A <strong>watchdog</strong> is a counter that runs by itself, from a fixed value down to 0. Your program must set it back regularly. This is called <em>feeding</em> it (or <em>kicking</em> it). If nobody does so in time, the watchdog reaches 0, and triggers a reset. It does not ask, and it does not care why.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The dead man's pedal</span></p><p>In many trains, the driver has to press a pedal every half a minute. If the driver does not press it, there is a warning tone. If the driver still does not react, the train brakes by itself. The pedal does not know whether the driver has fallen asleep or fainted. It only knows: there is no sign of life.</p>
+<p>The pedal also shows what the difficulty is. If somebody puts a stone on it, everything is quiet, and nobody is watching any more. An astonishing number of programs put a stone on their watchdog.</p>
+<p><strong>Where this breaks down:</strong> a train stands still after that, and somebody comes. A chip starts again from the beginning, and then the same thing can happen once more.</p>
+</section>
+<p>This is the watchdog of our board, from address <code class="whole">0x40008000</code> on:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Offset</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">LOAD</code></td>
+  <td><code class="whole">0x00</code></td>
+  <td>from here, it counts down, in clock cycles</td>
+</tr>
+<tr>
+  <td><code class="whole">CONTROL</code></td>
+  <td><code class="whole">0x08</code></td>
+  <td>bit 0: count and warn. Bit 1: reset</td>
+</tr>
+<tr>
+  <td><code class="whole">CLEAR</code></td>
+  <td><code class="whole">0x0C</code></td>
+  <td>writing anything feeds it</td>
+</tr>
+<tr>
+  <td><code class="whole">LOCK</code></td>
+  <td><code class="whole">0xC00</code></td>
+  <td><code class="whole">0x1ACCE551</code> unlocks the registers, anything else locks them</td>
+</tr>
+</tbody>
+</table>
+<p>It works in two steps, like the pedal. When it reaches 0 for the first time, it triggers the interrupt NMI, which cannot be locked. This is the warning tone. If nobody feeds it after that, either, and it reaches 0 a second time, there is a reset.</p>
+<p>Why is there a lock? A program that has gone wild writes anywhere. It should not be able to switch off its own watchdog by chance.</p>
+
+<figure class="code"><figcaption><span class="file">watchdog.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> WATCHDOG_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> WATCHDOG_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* From now on, watchdog_feed must be called at least every so many ms.</span>
+</span><span class="ln" data-n="7"><span class="t-com">   Otherwise nmi() is called, and after the same time again, the chip restarts.</span>
+</span><span class="ln" data-n="8"><span class="t-com">   At most 170000. It cannot be switched off any more. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">watchdog_start</span>(uint32_t ms);
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">watchdog_feed</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">watchdog.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;watchdog.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> watchdog {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t load;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t value;
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t clear;                    <span class="t-com">/* write only */</span>
+</span><span class="ln" data-n="8">    uint32_t reserved[<span class="t-num">764</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t lock;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> watchdog) == <span class="t-num">0xC04</span>, <span class="t-str">&quot;the lock is at 0xC00&quot;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> WATCHDOG ((<span class="t-key">struct</span> watchdog *)<span class="t-num">0x40008000</span>)
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">enum</span> { CYCLES_PER_MS = <span class="t-num">25000</span>, KEY = <span class="t-num">0x1ACCE551</span>, COUNT_AND_WARN = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, RESET = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">void</span> <span class="t-fn">watchdog_start</span>(uint32_t ms)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    WATCHDOG-&gt;lock = KEY;
+</span><span class="ln" data-n="21">    WATCHDOG-&gt;load = ms * CYCLES_PER_MS;
+</span><span class="ln" data-n="22">    WATCHDOG-&gt;control = COUNT_AND_WARN | RESET;
+</span><span class="ln" data-n="23">    WATCHDOG-&gt;lock = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">void</span> <span class="t-fn">watchdog_feed</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    WATCHDOG-&gt;lock = KEY;
+</span><span class="ln" data-n="29">    WATCHDOG-&gt;clear = <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    WATCHDOG-&gt;lock = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+<p>Now a program that hangs in its third round. In a memory area that the startup code does not touch (<code class="whole">.noinit</code>, from <a href="16-08-startup-code.html">Startup code</a>), we note how many times it has started, and what the last warning was:</p>
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">hang.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;watchdog.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { VALID = <span class="t-num">0x600DDA7A</span> };                    <span class="t-com">/* &quot;good data&quot; */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Not cleared at the start. Survives a reset, but not a power failure. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> note {
+</span><span class="ln" data-n="9">    uint32_t valid;
+</span><span class="ln" data-n="10">    uint32_t starts;
+</span><span class="ln" data-n="11">    uint32_t warnings;
+</span><span class="ln" data-n="12">    uint32_t round;                             <span class="t-com">/* here we were at the end */</span>
+</span><span class="ln" data-n="13">} note <span class="t-fn">__attribute__</span>((<span class="t-fn">section</span>(<span class="t-str">&quot;.noinit&quot;</span>)));
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ms;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="18"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    ms++;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* The last chance to write something down. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">void</span> <span class="t-fn">nmi</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="25"><span class="t-key">void</span> <span class="t-fn">nmi</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    note.warnings++;
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="29">        <span class="t-com">/* do not go on: the reset is coming */</span>
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wait_ms</span>(uint32_t duration)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    uint32_t start = ms;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (ms - start &lt; duration) {
+</span><span class="ln" data-n="38">        <span class="t-com">/* plays work */</span>
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (note.valid != VALID) {                  <span class="t-com">/* the power was off */</span>
+</span><span class="ln" data-n="45">        note = (<span class="t-key">struct</span> note){.valid = VALID};
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    note.starts++;
+</span><span class="ln" data-n="48">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;start number&quot;</span>, note.starts);
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (note.warnings &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;  the watchdog had to restart us in round&quot;</span>, note.round);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-num">0</span>;                               <span class="t-com">/* the end of the experiment */</span>
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="54">    <span class="t-fn">watchdog_start</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (uint32_t round = <span class="t-num">1</span>;; round++) {
+</span><span class="ln" data-n="56">        note.round = round;
+</span><span class="ln" data-n="57">        <span class="t-fn">watchdog_feed</span>();
+</span><span class="ln" data-n="58">        <span class="t-fn">wait_ms</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="59">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;  round&quot;</span>, round);
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (round == <span class="t-num">3</span>) {
+</span><span class="ln" data-n="61">            <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="62">                <span class="t-com">/* BROKEN on purpose: a loop without an end */</span>
+</span><span class="ln" data-n="63">            }
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build hang.c watchdog.c -o hang.elf</kbd>
+<kbd>$ board -kernel hang.elf</kbd>
+start number 1
+  round 1
+  round 2
+  round 3
+start number 2
+  the watchdog had to restart us in round 3</samp></pre></figure>
+<p>(In <code class="whole">placement.ld</code>, there is one more section here, <code class="whole">.noinit</code>, as in <a href="16-10-attributes-and-placement.html">Attributes and placement</a>.)</p>
+<p>The device has pulled itself out of the swamp. And after the restart, it even knows where it got stuck. This is worth a lot: a device that only restarts hides its mistakes. One that writes down why helps you to find them.</p>
+<p>On most chips, there is also a register that says what the last reset came from: power on, reset pin, watchdog, or software. Read it at the start, store it, and then delete it, because the bits usually stay until somebody does. (QEMU does not imitate it for our board. That is why we use a note of our own.)</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">How long?</span></p><p>Measure the longest round of your main loop, and take at least three times as much. Too short, and the device restarts without a reason, perhaps only in winter, when a sensor is slower. Too long, and a hanging motor runs on for too long. The upper limit comes from the machine: after how many seconds without control does something break?</p>
+</section>
+
+<h2 id="feeding-at-the-right-place">Feeding at the right place</h2>
+<p>The most frequent mistake with watchdogs is not that there is none. It is the stone on the pedal:</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Fed by the timer</span></p><p><strong>What you see:</strong> the device has a watchdog, and it hangs all the same. For hours.</p>
+<p><strong>Why:</strong> somebody was annoyed because the watchdog came during a long calculation. So they moved the feeding into the timer interrupt:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    ms++;
+</span><span class="ln" data-n="4">    <span class="t-fn">watchdog_feed</span>();                    <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>Interrupts also go on running when <code class="whole">main</code> hangs in an endless loop. So this watchdog now only watches whether SysTick is running.</p>
+<p><strong>How to avoid it:</strong> feed at exactly <em>one</em> place, in the main loop, after everything important has been done.</p>
+</section>
+<p>But is one place in the main loop enough? The loop can be running nicely, while one <em>job</em> has not been doing its work for a long time. For example, the control waits for a new measured value, and the sensor delivers none any more. So each important job should report itself: &quot;I have done my work.&quot; Only when <em>all</em> of them have reported is the watchdog fed:</p>
+
+<figure class="code"><figcaption><span class="file">alive.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> ALIVE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> ALIVE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The jobs that must show signs of life. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> alive_job { ALIVE_CONTROL, ALIVE_SENSOR, ALIVE_RADIO, ALIVE_JOBS };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* The job calls this when it has really done something useful. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">alive_report</span>(<span class="t-key">enum</span> alive_job job);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* true if all have reported since the last time that it was true. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">alive_all</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* For the message after a restart: one bit for each job that is missing. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">alive_missing</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">alive.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;alive.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { ALL = (<span class="t-num">1u</span> &lt;&lt; ALIVE_JOBS) - <span class="t-num">1</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> reported;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">alive_report</span>(<span class="t-key">enum</span> alive_job job)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    reported |= <span class="t-num">1u</span> &lt;&lt; job;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">bool</span> <span class="t-fn">alive_all</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (reported != ALL) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    reported = <span class="t-num">0</span>;                               <span class="t-com">/* now everybody once more */</span>
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">alive_missing</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> ALL &amp; ~reported;
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+<p>Here, the sensor fails after 300 milliseconds. The loop is still running, and so is the radio. We simulate the watchdog on the PC:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">jobs-alive.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;alive.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LIMIT = <span class="t-num">250</span> };                           <span class="t-com">/* ms without food */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> last_fed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; ms &lt; <span class="t-num">2000</span>; ms += <span class="t-num">10</span>) {     <span class="t-com">/* the main loop */</span>
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (ms % <span class="t-num">50</span> == <span class="t-num">0</span> &amp;&amp; ms &lt; <span class="t-num">300</span>) {
+</span><span class="ln" data-n="12">            <span class="t-fn">alive_report</span>(ALIVE_SENSOR);
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (ms % <span class="t-num">20</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">            <span class="t-fn">alive_report</span>(ALIVE_CONTROL);
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (ms % <span class="t-num">100</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">            <span class="t-fn">alive_report</span>(ALIVE_RADIO);
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">alive_all</span>()) {
+</span><span class="ln" data-n="21">            last_fed = ms;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (ms - last_fed &gt;= LIMIT) {
+</span><span class="ln" data-n="24">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: reset, last fed at %d, missing: %s\n&quot;</span>, ms, last_fed,
+</span><span class="ln" data-n="25">                   <span class="t-fn">alive_missing</span>() == <span class="t-num">1u</span> &lt;&lt; ALIVE_SENSOR ? <span class="t-str">&quot;only the sensor&quot;</span> : <span class="t-str">&quot;others&quot;</span>);
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;no reset\n&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic jobs-alive.c alive.c -o jobs-alive</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic jobs-alive.c alive.c -o jobs-alive">Copy</button></div><div class="cmd"><code>./jobs-alive</code><button type="button" class="copy" data-copy="./jobs-alive">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>550 ms: reset, last fed at 300, missing: only the sensor</samp></pre></figure></details></section></div></div></div>
+<figure class="diagram flow" role="img" aria-label="Each round of the main loop: do the jobs, each reports. Have all reported? If yes, feed the watchdog and begin again. If no: do not feed. If this goes on for too long, the watchdog resets the chip."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Main loop runs all jobs</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Have all reported?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>feed the watchdog</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>do not feed</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Goes on for too long?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span>reset</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node still"><span>next round</span></span></div></div></div></figure>
+<p>Where does the job report itself? Not at its beginning, but where the work has <em>succeeded</em>. &quot;I was called&quot; proves nothing. &quot;I have a new measured value, and it is plausible&quot; does.</p>
+
+<h2 id="after-the-restart">After the restart</h2>
+<p>A reset is not a cure. It is only a chance. Three questions decide whether it helps.</p>
+<p><strong>1. What do the outputs do meanwhile?</strong> During a reset, all pins become inputs. Nobody drives them. So the circuit must be built in such a way that this state is safe: a resistor pulls the control line of the motor to &quot;off&quot;. A program cannot do this later. If you develop a board, ask for each output: &quot;what happens if the chip is not there at all?&quot;</p>
+<p><strong>2. What does the device know after that?</strong> Settings from the flash are still valid, but a running procedure is not. After a restart, a washing machine must not simply begin to spin. First look at the sensors, then decide.</p>
+<p><strong>3. What if it does not help?</strong> If the cause is still there, the device restarts, hangs, restarts, hangs. Perhaps it switches a relay each time, a thousand times per hour. So count the restarts, and give up at some point:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">too-often.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { TOO_MANY = <span class="t-num">3</span>, GOOD_AFTER_MS = <span class="t-num">60000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> note {                                   <span class="t-com">/* in .noinit on the chip */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">int</span> watchdog_resets;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* At the start. true: only do what is absolutely necessary. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">safe_mode_needed</span>(<span class="t-key">struct</span> note *n, <span class="t-key">bool</span> by_watchdog)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (!by_watchdog) {
+</span><span class="ln" data-n="15">        n-&gt;watchdog_resets = <span class="t-num">0</span>;                 <span class="t-com">/* somebody has switched it on anew */</span>
+</span><span class="ln" data-n="16">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="17">        n-&gt;watchdog_resets++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> n-&gt;watchdog_resets &gt;= TOO_MANY;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* From the main loop: if it has run well for a while, forget the past. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">running_well</span>(<span class="t-key">struct</span> note *n, uint32_t ms_since_start)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (ms_since_start &gt;= GOOD_AFTER_MS) {
+</span><span class="ln" data-n="26">        n-&gt;watchdog_resets = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">struct</span> note n = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">safe_mode_needed</span>(&amp;n, <span class="t-key">false</span>));
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">safe_mode_needed</span>(&amp;n, <span class="t-key">true</span>));
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">safe_mode_needed</span>(&amp;n, <span class="t-key">true</span>));
+</span><span class="ln" data-n="37">    <span class="t-fn">running_well</span>(&amp;n, <span class="t-num">5000</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">safe_mode_needed</span>(&amp;n, <span class="t-key">true</span>));
+</span><span class="ln" data-n="39">    <span class="t-fn">running_well</span>(&amp;n, <span class="t-num">60000</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">safe_mode_needed</span>(&amp;n, <span class="t-key">true</span>));
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic too-often.c -o too-often</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic too-often.c -o too-often">Copy</button></div><div class="cmd"><code>./too-often</code><button type="button" class="copy" data-copy="./too-often">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 0 0 1 0</samp></pre></figure></div></div></div>
+<p>In <strong>safe mode</strong>, the device does as little as possible: outputs off, a blinking lamp, and the serial port open, so that somebody can ask what has happened. For a heating control, it could mean: hold 15 degrees with the simplest possible rule, so that no pipe freezes.</p>
+
+<h2 id="when-the-voltage-drops">When the voltage drops</h2>
+<p>A complete power failure is harmless for a chip. It starts anew after that. More dangerous is the state in between: the voltage does not go away, but drops. A motor starts, a battery is nearly empty, a plug has a loose contact. This is called a <strong>brown-out</strong>, because lamps become only brownish then, and not dark (as in a <em>black-out</em>).</p>
+<p>What does a chip do at 1.9 volts, if it needs at least 2.0? Nobody knows. It does not stop politely. Perhaps the flash delivers wrong instructions, while the core still executes them. A chip in this state can write into its own flash.</p>
+<p>So nearly every chip has a guard for the voltage, the <strong>brown-out reset</strong> (BOR). If the voltage falls below a threshold, it holds the chip in the reset state until there is enough again. Often, one can choose the threshold, or it has to be switched on first, in the option bytes. Look into the manual whether it is active in your device, and at which value.</p>
+<p>In addition, many chips have an <em>early warning</em> above it: an interrupt that comes at a somewhat higher voltage. From there until the reset, only a few milliseconds are left, as long as the capacitors on the board still contain something. This is enough to switch off large consumers and to finish the last write. It is not enough to erase a page of the flash and begin a new one.</p>
+<p>This program plays both thresholds with a voltage that drops and comes back:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">voltage.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { WARNING = <span class="t-num">2900</span>, LOW = <span class="t-num">2400</span>, OK = <span class="t-num">2500</span> };         <span class="t-com">/* millivolts */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">int</span> supply[] = {<span class="t-num">3300</span>, <span class="t-num">3000</span>, <span class="t-num">2850</span>, <span class="t-num">2700</span>, <span class="t-num">2450</span>, <span class="t-num">2380</span>, <span class="t-num">2430</span>, <span class="t-num">2390</span>, <span class="t-num">2520</span>, <span class="t-num">3300</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">enum</span> { RUNNING, WARNED, RESET } state = RUNNING;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> supply / <span class="t-key">sizeof</span> supply[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">int</span> mv = supply[i];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu ms: %d mV&quot;</span>, i, mv);
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (state != RESET &amp;&amp; mv &lt; LOW) {
+</span><span class="ln" data-n="15">            state = RESET;
+</span><span class="ln" data-n="16">            <span class="t-fn">printf</span>(<span class="t-str">&quot;, held in reset&quot;</span>);
+</span><span class="ln" data-n="17">        } <span class="t-key">else</span> <span class="t-key">if</span> (state == RUNNING &amp;&amp; mv &lt; WARNING) {
+</span><span class="ln" data-n="18">            state = WARNED;
+</span><span class="ln" data-n="19">            <span class="t-fn">printf</span>(<span class="t-str">&quot;, warning: motor off, finish writing&quot;</span>);
+</span><span class="ln" data-n="20">        } <span class="t-key">else</span> <span class="t-key">if</span> (state == RESET &amp;&amp; mv &gt;= OK) {
+</span><span class="ln" data-n="21">            state = RUNNING;
+</span><span class="ln" data-n="22">            <span class="t-fn">printf</span>(<span class="t-str">&quot;, starts anew&quot;</span>);
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic voltage.c -o voltage</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic voltage.c -o voltage">Copy</button></div><div class="cmd"><code>./voltage</code><button type="button" class="copy" data-copy="./voltage">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 ms: 3300 mV
+1 ms: 3000 mV
+2 ms: 2850 mV, warning: motor off, finish writing
+3 ms: 2700 mV
+4 ms: 2450 mV
+5 ms: 2380 mV, held in reset
+6 ms: 2430 mV
+7 ms: 2390 mV
+8 ms: 2520 mV, starts anew
+9 ms: 3300 mV</samp></pre></figure></div></div></div>
+<p>Look at 5 to 8 milliseconds. The voltage crosses 2400 several times, but the chip starts only once. The threshold for starting is 100 millivolts higher than the one for stopping. You know this <em>hysteresis</em> from the thermostat. Without it, the chip would start and stop several times while the voltage is trembling.</p>
+<p>What must your program do? Two things:</p>
+<ul>
+<li><strong>Never rely on finishing something.</strong> Every write into the flash can be the last one. How to do this so that the old value survives is in <a href="17-14-flash-and-eeprom.html">Flash and EEPROM</a>.</li>
+<li><strong>Check <code class="whole">.noinit</code> before using it.</strong> After a short brown-out, the RAM may be half right. A single magic number is not enough for important data. Put a <a href="18-11-crc.html">CRC</a> over them.</li>
+</ul>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The motor that restarts the computer</span></p><p><strong>What you see:</strong> each time the pump starts, the display goes dark for a moment, and the time is wrong. The program is examined for weeks.</p>
+<p><strong>Why:</strong> there is no mistake in the program. When a motor starts, it needs up to ten times its normal current for a moment. The common supply drops, and the brown-out reset does its duty.</p>
+<p><strong>How to avoid it:</strong> first read the register with the cause of the reset. If it says &quot;brown-out&quot;, stop searching in the code. The cure is in the circuit: a larger capacitor, a supply of its own for the motor, or a soft start with rising <a href="17-05-pwm.html">PWM</a>.</p>
+</section>
+
+<h2 id="needing-little">Needing little</h2>
+<p>The third danger is quiet: the battery is empty. In the wrap-up of <a href="17-99-wrap-up.html">Part 17</a>, you calculated how long it lasts. The result was: what counts is how long the chip is awake. So let it sleep as often and as deeply as possible.</p>
+<p>Most chips have several <strong>sleep modes</strong>. The names are different everywhere, but the idea is always the same: the deeper the sleep, the less current, and the longer it takes to wake up. These are typical numbers for a small modern chip:</p>
+<table>
+<thead>
+<tr>
+  <th>Mode</th>
+  <th>What goes on running</th>
+  <th>Current</th>
+  <th>Waking takes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>running</td>
+  <td>everything</td>
+  <td>5000 uA</td>
+  <td>-</td>
+</tr>
+<tr>
+  <td>sleep (<code class="whole">wfi</code>)</td>
+  <td>peripherals, clocks</td>
+  <td>1500 uA</td>
+  <td>a few cycles</td>
+</tr>
+<tr>
+  <td>deep sleep (<em>stop</em>)</td>
+  <td>RAM is kept, slow clock for the RTC</td>
+  <td>5 uA</td>
+  <td>about 10 us</td>
+</tr>
+<tr>
+  <td><em>standby</em></td>
+  <td>only the RTC, the RAM is lost</td>
+  <td>1 uA</td>
+  <td>1 ms and more, as after a reset</td>
+</tr>
+</tbody>
+</table>
+<p>On the Cortex-M, <code class="whole">wfi</code> always leads into sleep. Bit 2 (<code class="whole">SLEEPDEEP</code>) in the register <code class="whole">SCR</code> (<code class="whole">0xE000ED10</code>) decides whether it is the light one or a deep one. Everything else, such as which clocks are switched off, is set in registers of the maker.</p>
+<p>Three things decide about success:</p>
+<p><strong>1. Do not wake up for nothing.</strong> With a tick every millisecond, the chip wakes up 1000 times per second, only to add 1. In deep sleep, SysTick does not even run. So one calculates when the next job is due, sets the RTC or a low-power timer to it, and sleeps until then. This is called <em>tickless</em>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">next.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    uint32_t period;
+</span><span class="ln" data-n="8">    uint32_t last;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* So many ms until the first job is due. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> uint32_t <span class="t-fn">until_next</span>(<span class="t-key">const</span> <span class="t-key">struct</span> job *jobs, size_t count, uint32_t now)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    uint32_t least = UINT32_MAX;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="17">        uint32_t since = now - jobs[i].last;
+</span><span class="ln" data-n="18">        uint32_t left = since &gt;= jobs[i].period ? <span class="t-num">0</span> : jobs[i].period - since;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        least = left &lt; least ? left : least;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> least;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> job jobs[] = {{<span class="t-str">&quot;measure&quot;</span>, <span class="t-num">1000</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;send&quot;</span>, <span class="t-num">2500</span>, <span class="t-num">0</span>}};
+</span><span class="ln" data-n="28">    uint32_t now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> woken = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (now &lt; <span class="t-num">5000</span>) {
+</span><span class="ln" data-n="32">        now += <span class="t-fn">until_next</span>(jobs, <span class="t-num">2</span>, now);        <span class="t-com">/* sleep, and correct the clock */</span>
+</span><span class="ln" data-n="33">        woken++;
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u:&quot;</span>, (<span class="t-key">unsigned</span>)now);
+</span><span class="ln" data-n="35">        <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="36">            <span class="t-key">if</span> (now - jobs[i].last &gt;= jobs[i].period) {
+</span><span class="ln" data-n="37">                jobs[i].last += jobs[i].period;
+</span><span class="ln" data-n="38">                <span class="t-fn">printf</span>(<span class="t-str">&quot; %s&quot;</span>, jobs[i].name);
+</span><span class="ln" data-n="39">            }
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;woken %d times instead of 5000\n&quot;</span>, woken);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic next.c -o next</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic next.c -o next">Copy</button></div><div class="cmd"><code>./next</code><button type="button" class="copy" data-copy="./next">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000: measure
+2000: measure
+2500: send
+3000: measure
+4000: measure
+5000: measure send
+woken 6 times instead of 5000</samp></pre></figure></div></div></div>
+<p><strong>2. Be fast, then sleep.</strong> It is usually better to calculate at full speed and then sleep for longer than to calculate slowly at a low clock. Many parts of the chip need their current all the time as long as it is awake, no matter how fast it is.</p>
+<p><strong>3. Switch off what is not needed.</strong> Every running clock costs something. So does each pin that floats between 0 and 1. And often, the largest consumer is not the chip at all: a lamp needs 5000 uA, a pull-up resistor of 10 kilohms at a line that is pulled down 330. A sensor without a sleep mode can be supplied over a pin, and so be switched off completely.</p>
+<p>This calculation shows how much each step brings. The device works for 2 milliseconds every second:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">battery.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { CAPACITY_UAH = <span class="t-num">1000000</span> };                <span class="t-com">/* 1000 mAh */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">double</span> awake_ms, <span class="t-key">double</span> sleep_ua, <span class="t-key">double</span> extra_ua)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> average = (awake_ms * <span class="t-num">5000</span> + (<span class="t-num">1000</span> - awake_ms) * sleep_ua) / <span class="t-num">1000</span> + extra_ua;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-28s %7.1f uA, %6.1f days\n&quot;</span>, name, average, CAPACITY_UAH / average / <span class="t-num">24</span>);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">show</span>(<span class="t-str">&quot;never sleeps&quot;</span>, <span class="t-num">1000</span>, <span class="t-num">0</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show</span>(<span class="t-str">&quot;wfi with a tick&quot;</span>, <span class="t-num">2</span>, <span class="t-num">1500</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">show</span>(<span class="t-str">&quot;deep sleep&quot;</span>, <span class="t-num">2</span>, <span class="t-num">5</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">show</span>(<span class="t-str">&quot;deep sleep, forgotten pull-up&quot;</span>, <span class="t-num">2</span>, <span class="t-num">5</span>, <span class="t-num">330</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic battery.c -o battery</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic battery.c -o battery">Copy</button></div><div class="cmd"><code>./battery</code><button type="button" class="copy" data-copy="./battery">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>never sleeps                  5000.0 uA,    8.3 days
+wfi with a tick               1507.0 uA,   27.6 days
+deep sleep                      15.0 uA, 2779.6 days
+deep sleep, forgotten pull-up   345.0 uA,  120.8 days</samp></pre></figure></div></div></div>
+<p>From 8 days to more than 7 years. And the last line shows how a single forgotten resistor destroys nearly all of it. So <em>measure</em> the current of the finished device. No program can tell you this number.</p>
+<p>(At 7 years, the battery itself becomes the limit. It loses some of its charge every year, even if nobody uses it.)</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Watchdog and sleep</span></p><p>They get in each other's way. If the device sleeps for ten minutes, nobody feeds the watchdog. Some chips can stop it during sleep. With others, it goes on running, and cannot be switched off. Then the device has to wake up briefly every few seconds, only for feeding. Look this up <em>before</em> you choose the chip and promise a lifetime for the battery.</p>
+<p>And during debugging: if you stop the program at a breakpoint, the watchdog goes on counting, and restarts the chip under your hands. There is usually a bit in the debug registers that lets it stop as well.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Isn't a watchdog an admission that the program is bad?</strong> No more than a fire extinguisher is an admission that you want to start a fire. Some causes do not lie in the program at all: a disturbance from a motor, or a particle from space that flips a bit in the RAM.</p>
+<p><strong>Should I switch it on during development?</strong> Yes, as early as possible. If you only add it at the end, you find out just before the delivery that some function takes four seconds.</p>
+<p><strong>Can I feed it in several places, just to be safe?</strong> Then it becomes less safe. With each place, there are more ways of hanging in which it is still fed.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="better-dogs">Better dogs</h2><span class="tag">Deeper</span></summary><p><strong>Independent watchdog.</strong> Ours runs with the clock of the core. If the crystal breaks, both stand still, and nobody barks. Good chips have a second one with a small oscillator of its own. It is inexact (sometimes 30 percent off), but it lives when everything else is dead. Once started, it usually cannot be stopped.</p>
+<p><strong>Window watchdog.</strong> It also resets if it is fed <em>too early</em>. So a program that hangs in a small loop that contains the feeding is noticed as well. The feeding must fall into a time window, for example between 20 and 50 milliseconds after the last one.</p>
+<p><strong>External watchdog.</strong> For dangerous machines, a separate small chip is used, which wants to see a change at a pin regularly. It works even if the main chip has burnt out, and can switch off the supply of the motor itself, without asking anybody.</p>
+<p><strong>Question and answer.</strong> The strictest form: the watchdog asks a question, for example a random number, and the program must calculate the right answer from it with the help of all its important parts. A loop that hangs cannot do this by chance. It is used in the control of engines and brakes.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/18-12/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Does it bark?</span></h3><p>What does this program print? The watchdog counts down by 1 in each round, and is fed at each <code class="whole">F</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *story = <span class="t-str">&quot;F..F...F....F.F&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> left = <span class="t-num">3</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; story[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="9">        <span class="t-key">if</span> (story[i] == <span class="t-str">&#x27;F&#x27;</span>) {
+</span><span class="ln" data-n="10">            left = <span class="t-num">3</span>;
+</span><span class="ln" data-n="11">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">        left--;
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;reset at %d\n&quot;</span>, i);
+</span><span class="ln" data-n="16">            left = <span class="t-num">3</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>How large must the starting value be at least, so that there is no reset?</p>
+
+<details class="hint"><summary>Hint</summary><p>Count the dots between two <code class="whole">F</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>reset at 6
+reset at 10</samp></pre></figure>
+<p>The longest pause has four dots. With 4, it would be 0 just at the last one. So it must be at least 5. In a real device, you would take 12 or 15: three times the longest pause that you have ever seen.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Everybody at their own pace</span></h3><p>In <code class="whole">alive.c</code>, all jobs must report before the watchdog is fed. With a job that comes only every 10 seconds, this would take too long. So here, each job has a time limit of its own. Complete <code class="whole">all_alive</code>: it returns <code class="whole">true</code> if each job has reported within its limit. (Exactly at the limit is still all right.)</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> life {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    uint32_t limit;                             <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="8">    uint32_t last;                              <span class="t-com">/* reported at this time */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">all_alive</span>(<span class="t-key">const</span> <span class="t-key">struct</span> life *jobs, <span class="t-key">int</span> count, uint32_t now)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)jobs;
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)count;
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)now;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> life jobs[] = {{<span class="t-str">&quot;control&quot;</span>, <span class="t-num">50</span>, <span class="t-num">0u</span> - <span class="t-num">20</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">10000</span>, <span class="t-num">0u</span> - <span class="t-num">9000</span>}};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">0u</span> - <span class="t-num">10</span>));
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">30</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">31</span>));
+</span><span class="ln" data-n="27">    jobs[<span class="t-num">0</span>].last = <span class="t-num">900</span>;
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">940</span>));
+</span><span class="ln" data-n="29">    jobs[<span class="t-num">0</span>].last = <span class="t-num">1000</span>;
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">1001</span>));
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Compare the difference <code class="whole">now - last</code> with the limit. It is right across the overflow.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> life {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    uint32_t limit;                             <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="8">    uint32_t last;                              <span class="t-com">/* reported at this time */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">all_alive</span>(<span class="t-key">const</span> <span class="t-key">struct</span> life *jobs, <span class="t-key">int</span> count, uint32_t now)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (now - jobs[i].last &gt; jobs[i].limit) {
+</span><span class="ln" data-n="15">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> life jobs[] = {{<span class="t-str">&quot;control&quot;</span>, <span class="t-num">50</span>, <span class="t-num">0u</span> - <span class="t-num">20</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">10000</span>, <span class="t-num">0u</span> - <span class="t-num">9000</span>}};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">0u</span> - <span class="t-num">10</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">30</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">31</span>));
+</span><span class="ln" data-n="28">    jobs[<span class="t-num">0</span>].last = <span class="t-num">900</span>;
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">940</span>));
+</span><span class="ln" data-n="30">    jobs[<span class="t-num">0</span>].last = <span class="t-num">1000</span>;
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">all_alive</span>(jobs, <span class="t-num">2</span>, <span class="t-num">1001</span>));
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>11010</samp></pre></figure></div></div></div>
+<p>At the start of the device, <code class="whole">last</code> of all jobs must be set to the present time. Otherwise, somebody is dead before they had a chance to live.</p>
+</details><p>Save your program as <code>my-work/18-12/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-12 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-12 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-12#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The stone on the pedal</span></h3><p>In this simulation, <code class="whole">tick</code> is the timer interrupt, and <code class="whole">main_round</code> the main loop, which hangs from round 50 on. The watchdog should notice it at 79 ms, but the program prints <code class="whole">never noticed</code>. Repair it by moving one line.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LIMIT = <span class="t-num">30</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> food = LIMIT;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">feed</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    food = LIMIT;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">tick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">feed</span>();
+</span><span class="ln" data-n="16">    food--;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">main_round</span>(<span class="t-key">int</span> ms)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (ms &gt;= <span class="t-num">50</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-key">false</span>;                           <span class="t-com">/* hangs, does not get further */</span>
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; ms &lt; <span class="t-num">1000</span>; ms++) {
+</span><span class="ln" data-n="30">        <span class="t-fn">main_round</span>(ms);
+</span><span class="ln" data-n="31">        <span class="t-fn">tick</span>();
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (food == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;noticed at %d ms\n&quot;</span>, ms + <span class="t-num">1</span>);
+</span><span class="ln" data-n="34">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;never noticed\n&quot;</span>);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which function no longer gets to its end when the main loop hangs?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LIMIT = <span class="t-num">30</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> food = LIMIT;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">feed</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    food = LIMIT;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">tick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    food--;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">main_round</span>(<span class="t-key">int</span> ms)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (ms &gt;= <span class="t-num">50</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">false</span>;                           <span class="t-com">/* hangs, does not get further */</span>
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">feed</span>();
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; ms &lt; <span class="t-num">1000</span>; ms++) {
+</span><span class="ln" data-n="30">        <span class="t-fn">main_round</span>(ms);
+</span><span class="ln" data-n="31">        <span class="t-fn">tick</span>();
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (food == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;noticed at %d ms\n&quot;</span>, ms + <span class="t-num">1</span>);
+</span><span class="ln" data-n="34">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;never noticed\n&quot;</span>);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>noticed at 79 ms</samp></pre></figure></div></div></div>
+<p>Feeding belongs at the <em>end</em> of the round. If it stood in front of the <code class="whole">if</code>, it would still be called.</p>
+</details><p>Save your program as <code>my-work/18-12/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-12 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-12 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-12#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The diary of a device</span></h3><p>Write <code class="whole">ex4.c</code>, which evaluates a log. Each line of standard input is <code class="whole">TIME CAUSE</code>: the time in seconds since the installation (0 to 1,000,000,000, in rising order), and why the device started: <code class="whole">power</code>, <code class="whole">brownout</code>, <code class="whole">watchdog</code> or <code class="whole">software</code>. It is running from this moment until the next start.</p>
+<p>Print, in this order:</p>
+<ul>
+<li>for each of the four causes that appears, in the order <code class="whole">power</code>, <code class="whole">brownout</code>, <code class="whole">watchdog</code>, <code class="whole">software</code>: <code class="whole">watchdog 3 times</code>. (Also <code class="whole">1 times</code>.)</li>
+<li><code class="whole">longest run 86400 s</code>: the longest time between two starts that follow each other. With only one start: <code class="whole">longest run unknown</code>.</li>
+<li><code class="whole">RESTART LOOP at 1200</code> if there are three starts by <code class="whole">watchdog</code> in a row (with no other cause in between) within 60 seconds, so if the third one is at most 60 seconds after the first one. TIME is the one of the third start. Only the first such place counts. The exit status is then 1, otherwise 0.</li>
+</ul>
+<p>A wrong line, or a TIME smaller than the one before: <code class="whole">line N: wrong</code> on stderr and exit status 2. Without any line: <code class="whole">no starts</code> and 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the loop, it is enough to remember the times of the last two starts by <code class="whole">watchdog</code>. If another cause comes, forget them.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { CAUSES = <span class="t-num">4</span>, WATCHDOG = <span class="t-num">2</span>, WINDOW = <span class="t-num">60</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[CAUSES] = {<span class="t-str">&quot;power&quot;</span>, <span class="t-str">&quot;brownout&quot;</span>, <span class="t-str">&quot;watchdog&quot;</span>, <span class="t-str">&quot;software&quot;</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">cause_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CAUSES; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(names[i], name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> counts[CAUSES] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">long</span> before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">long</span> longest = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">long</span> recent[<span class="t-num">2</span>] = {-<span class="t-num">1</span>, -<span class="t-num">1</span>};                  <span class="t-com">/* the last two by the watchdog */</span>
+</span><span class="ln" data-n="26">    <span class="t-key">long</span> loop = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="29">        <span class="t-key">char</span> name[<span class="t-num">12</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">long</span> time = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">        <span class="t-key">int</span> cause = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %11s %1s&quot;</span>, &amp;time, name, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="35">            cause = <span class="t-fn">cause_of</span>(name);
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (cause == -<span class="t-num">1</span> || time &lt; before || time &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="38">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number + <span class="t-num">1</span>);
+</span><span class="ln" data-n="39">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        counts[cause]++;
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (number &gt; <span class="t-num">0</span> &amp;&amp; time - before &gt; longest) {
+</span><span class="ln" data-n="43">            longest = time - before;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        <span class="t-key">if</span> (cause != WATCHDOG) {
+</span><span class="ln" data-n="46">            recent[<span class="t-num">0</span>] = recent[<span class="t-num">1</span>] = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="47">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="48">            <span class="t-key">if</span> (loop == -<span class="t-num">1</span> &amp;&amp; recent[<span class="t-num">0</span>] != -<span class="t-num">1</span> &amp;&amp; time - recent[<span class="t-num">0</span>] &lt;= WINDOW) {
+</span><span class="ln" data-n="49">                loop = time;
+</span><span class="ln" data-n="50">            }
+</span><span class="ln" data-n="51">            recent[<span class="t-num">0</span>] = recent[<span class="t-num">1</span>];
+</span><span class="ln" data-n="52">            recent[<span class="t-num">1</span>] = time;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">        before = time;
+</span><span class="ln" data-n="55">        number++;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (number == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no starts\n&quot;</span>);
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CAUSES; i++) {
+</span><span class="ln" data-n="62">        <span class="t-key">if</span> (counts[i] &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="63">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d times\n&quot;</span>, names[i], counts[i]);
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (longest == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="67">        <span class="t-fn">printf</span>(<span class="t-str">&quot;longest run unknown\n&quot;</span>);
+</span><span class="ln" data-n="68">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="69">        <span class="t-fn">printf</span>(<span class="t-str">&quot;longest run %ld s\n&quot;</span>, longest);
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">if</span> (loop != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="72">        <span class="t-fn">printf</span>(<span class="t-str">&quot;RESTART LOOP at %ld\n&quot;</span>, loop);
+</span><span class="ln" data-n="73">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="76">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>power 1 times
+brownout 1 times
+watchdog 5 times
+longest run 86400 s
+RESTART LOOP at 90055</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>power 1 times
+longest run unknown</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>5 power
+4 power
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>If many devices send such a diary home, one can see things that never appear in the laboratory: &quot;all brown-outs are in the same building&quot;, or &quot;the watchdog comes only since version 14&quot;.</p>
+</details><p>Save your program as <code>my-work/18-12/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-12 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-12 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-12#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Which sleep for which pause?</span></h3><p>A deep sleep needs less current, but waking up takes time, and in this time, the chip needs the full current without doing anything useful. So for short pauses, a light sleep can be better.</p>
+<p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 RUN_UA</code> gets the current while running, in microamperes. Standard input contains lines of two kinds. First the modes, then the pauses:</p>
+<ul>
+<li><code class="whole">mode NAME UA WAKE_US</code>: the current in this mode, and the time for waking up in microseconds</li>
+<li><code class="whole">pause US</code>: a pause of this length</li>
+</ul>
+<p>For each pause, find the mode that needs the least charge. The charge for a pause is: <code>(US - WAKE_US) * UA + WAKE_US * RUN_UA</code>. A mode is only possible if WAKE_US is at most US. Staying awake (<code class="whole">run</code>) is always possible: <code class="whole">US * RUN_UA</code>. If two are equal, take the one that comes first, beginning with <code class="whole">run</code>.</p>
+<p>Print for each pause: <code>pause 100: sleep, 30% of running</code>, the charge relative to staying awake, rounded to the nearest whole percent.</p>
+<p>RUN_UA from 1 to 1,000,000, UA from 0 to 1,000,000, WAKE_US from 0 to 1,000,000, US from 1 to 1,000,000,000. NAME has at most 15 characters, at most 10 modes. Wrong use: <code class="whole">Usage: ex5 RUN_UA</code> on stderr and exit status 2. A wrong line, a <code class="whole">mode</code> after a <code class="whole">pause</code>, or too many modes: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Calculate with <code class="whole">double</code>. The largest charge is 10 to the power of 15, and a <code class="whole">double</code> still represents this exactly.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MODES = <span class="t-num">10</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> mode {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> ua;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> wake_us;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> mode modes[MODES];
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> run = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">bool</span> pauses = <span class="t-key">false</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || run &lt; <span class="t-num">1</span> || run &gt; <span class="t-num">1000000</span>) {
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 RUN_UA\n&quot;</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="28">        <span class="t-key">struct</span> mode m = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="29">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">        <span class="t-key">long</span> us = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        number++;
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;mode %15s %ld %ld %1s&quot;</span>, m.name, &amp;m.ua, &amp;m.wake_us, rest) == <span class="t-num">3</span>
+</span><span class="ln" data-n="34">            &amp;&amp; !pauses &amp;&amp; count &lt; MODES &amp;&amp; m.ua &gt;= <span class="t-num">0</span> &amp;&amp; m.ua &lt;= <span class="t-num">1000000</span> &amp;&amp; m.wake_us &gt;= <span class="t-num">0</span>
+</span><span class="ln" data-n="35">            &amp;&amp; m.wake_us &lt;= <span class="t-num">1000000</span>) {
+</span><span class="ln" data-n="36">            modes[count] = m;
+</span><span class="ln" data-n="37">            count++;
+</span><span class="ln" data-n="38">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;pause %ld %1s&quot;</span>, &amp;us, rest) != <span class="t-num">1</span> || us &lt; <span class="t-num">1</span> || us &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="41">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="42">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">        pauses = <span class="t-key">true</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">const</span> <span class="t-key">char</span> *best = <span class="t-str">&quot;run&quot;</span>;
+</span><span class="ln" data-n="47">        <span class="t-key">double</span> running = (<span class="t-key">double</span>)us * (<span class="t-key">double</span>)run;
+</span><span class="ln" data-n="48">        <span class="t-key">double</span> least = running;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="51">            <span class="t-key">double</span> charge = (<span class="t-key">double</span>)(us - modes[i].wake_us) * (<span class="t-key">double</span>)modes[i].ua
+</span><span class="ln" data-n="52">                            + (<span class="t-key">double</span>)modes[i].wake_us * (<span class="t-key">double</span>)run;
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">            <span class="t-key">if</span> (modes[i].wake_us &lt;= us &amp;&amp; charge &lt; least) {
+</span><span class="ln" data-n="55">                least = charge;
+</span><span class="ln" data-n="56">                best = modes[i].name;
+</span><span class="ln" data-n="57">            }
+</span><span class="ln" data-n="58">        }
+</span><span class="ln" data-n="59">        <span class="t-fn">printf</span>(<span class="t-str">&quot;pause %ld: %s, %.0f%% of running\n&quot;</span>, us, best, least / running * <span class="t-num">100</span>);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 5000</code><button type="button" class="copy" data-copy="./ex5 5000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 5000)</span></figcaption><pre tabindex="0"><samp>pause 5: sleep, 44% of running
+pause 12: sleep, 36% of running
+pause 100: stop, 10% of running
+pause 1000000: stop, 0% of running
+pause 1000000000: standby, 0% of running</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100)</span></figcaption><pre tabindex="0"><samp>pause 5: run, 100% of running</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 100; exit status 2)</span></figcaption><pre tabindex="0"><samp>pause 5
+pause 5: run, 100% of running
+mode a 1 1
+line 2: wrong</samp></pre></figure></div></div></div>
+<p>Look at the last two pauses. Even for a second, <code class="whole">stop</code> is better than the deepest mode: starting anew costs more than the difference of 4 microamperes saves. <code class="whole">standby</code> begins to pay off only from about 2.5 seconds on. (Calculate it: waking up costs 2000 x 5000 = 10,000,000, and each microsecond saves 4.) And with <code class="whole">standby</code>, all variables are lost.</p>
+</details><p>Save your program as <code>my-work/18-12/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 18-12 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 18-12 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="18-12#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where should the watchdog be fed?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the timer interrupt, then it is never forgotten</span><span class="fb" hidden>The timer also runs when <code class="whole">main</code> hangs.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in every long function</span><span class="fb" hidden>Then a hanging program may still be feeding it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>at one place in the main loop, when all important jobs have reported</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Feeding must prove that the work is being done.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The device restarts every two seconds because of the watchdog. What is missing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>counting the restarts, and a safe mode</span><span class="fb" hidden>Yes. After a few times, it should do only the most necessary things.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a longer time for the watchdog</span><span class="fb" hidden>Then it restarts every four seconds.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a second watchdog</span><span class="fb" hidden>It would not change anything about the cause.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A reset is a chance, not a cure.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is dangerous about a brown-out?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The chip switches off</span><span class="fb" hidden>This would be harmless.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The chip goes on running, but calculates or writes wrongly</span><span class="fb" hidden>Yes. That is why it is held in reset below a threshold.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The clock becomes faster</span><span class="fb" hidden>Nobody can say what happens. That is the problem.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;A little too little&quot; is worse than &quot;nothing&quot;.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A device wakes up 1000 times per second to count a tick. What helps?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a slower clock for the core</span><span class="fb" hidden>It still wakes up just as often, and stays awake for longer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a larger battery</span><span class="fb" hidden>This only shifts the problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>calculate when the next job is due, and sleep until then</span><span class="fb" hidden>Yes. This is called tickless.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Do not wake up for nothing.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The pump starts, and the display restarts. What do you look at first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>the driver of the display</span><span class="fb" hidden>It is only the victim.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>the register with the cause of the reset</span><span class="fb" hidden>Yes. If it says brown-out, the cause is in the supply.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>the priorities of the interrupts</span><span class="fb" hidden>They do not cause a restart.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The cause register saves days of searching.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A watchdog restarts the chip if it is not fed in time. Feed it at one place, when all important jobs have reported their success.</li>
+<li>After the restart: read the cause, write it down, and go into a safe mode after several in a row.</li>
+<li>During a reset, nobody drives the pins. The circuit must be safe then.</li>
+<li>Brown-out: too little voltage is worse than none. Switch on the brown-out reset, and use the early warning.</li>
+<li>Sleep as deeply as the pause allows. Do not wake up for nothing. Switch off everything that is not needed, and measure.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Danger</th>
+  <th>Guard</th>
+  <th>Your part</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>program hangs</td>
+  <td>watchdog</td>
+  <td>feed honestly, note the cause</td>
+</tr>
+<tr>
+  <td>voltage drops</td>
+  <td>brown-out reset</td>
+  <td>never rely on finishing a write</td>
+</tr>
+<tr>
+  <td>battery empty</td>
+  <td>sleep modes</td>
+  <td>be fast, sleep long, measure</td>
+</tr>
+<tr>
+  <td>restarts for ever</td>
+  <td>counter in <code class="whole">.noinit</code></td>
+  <td>safe mode</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The watchdog says <em>that</em> something went wrong. In a crash, the core knows much more: which instruction it was, which address, and who had called. All of this lies on the stack at this moment. One only has to be able to read it: <span class="soon" title="This chapter is not written yet">Decoding a HardFault</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="18-12-staying-alive"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-11-crc.html"><small>Previous</small>CRC</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

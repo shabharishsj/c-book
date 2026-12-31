@@ -821,8 +821,8 @@ Before finishing a chapter, check its text against its lines here and update the
 18-09 | reviewed | stack usage
 18-10 | reviewed | fixed-point and Q formats
 18-10 | reviewed | saturation
-18-11 | todo | CRC
-18-11 | todo | bit by bit and by table
+18-11 | reviewed | CRC
+18-11 | reviewed | bit by bit and by table
 18-12 | todo | watchdog
 18-12 | todo | brown-out reset
 18-12 | todo | low power
