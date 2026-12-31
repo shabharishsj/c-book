@@ -865,8 +865,8 @@ Before finishing a chapter, check its text against its lines here and update the
 19-12 | reviewed | JTAG/SWD
 19-12 | reviewed | OpenOCD and gdbserver
 19-12 | reviewed | logic analyser basics
-19-13 | todo | MISRA C overview
-19-13 | todo | rules, deviations and tools
+19-13 | reviewed | MISRA C overview
+19-13 | reviewed | rules, deviations and tools
 19-99 | todo | part project and mixed revision quiz
 
 ## Part 20: Good practice
