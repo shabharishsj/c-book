@@ -270,7 +270,9 @@ Why:       the manual of the chip gives registers as numbers
 Danger:    a wrong number leads to a wrong register, or to a fault
 Prevented: all addresses are in one header, compared with the manual by two people
 Agreed:    A. Meier, 3 March 2026
-``` And best of all, one puts the dangerous place into *one* small function or macro. Then there is only one deviation, not a hundred.
+```
+
+Best of all, one puts the dangerous place into *one* small function or macro. Then there is only one deviation, not a hundred.
 
 A real example is on your computer. The FreeRTOS kernel follows MISRA C:2012, with exceptions. In `MISRA.md` in the folder of the kernel, you find each of them with its reason. And in the source, there are comments that refer to it:
 

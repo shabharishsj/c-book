@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 20-01 (Error handling)**. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 20-02 (Clean code and documentation)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -63,6 +63,7 @@ Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: 19-13 had a code block that was not closed properly (text directly behind the closing ```), so part of the page was shown as code. Corrected. No other chapter has this.
 - 2026-12-31: thermostat 14 is in 19-99 (code/19-99-wrap-up); its parts run on the PC without tasks and on the chip as FreeRTOS tasks. Drawings of Part 19 were looked at in the browser; in timelines, short pieces lose their labels, so draw them in steps, not to scale.
 - 2026-12-31: the FreeRTOS source (LTS 202604) stays out of git: .gitignore. tools/booklib.py: consoles get $FREERTOS, and `needs="FreeRTOS"` skips them without it. Selftest and all 239 chapters passed (six of them only when run alone, because the computer was busy).
 - 2026-12-31: --fill does not refresh the output of a console block with match= as long as the pattern still fits. After changing such an example, empty its output first, then --fill. (Done for 11-02 to 12-05; one output in 12-05 was out of date.)
@@ -129,6 +130,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 20-01, TODO and 4,000 computers, and the numbers 92, 35 and 58 percent: Yuan and others, OSDI 2014, "Simple Testing Can Prevent Most Critical Failures" (paper read: figures 5 and 9, findings 10 and 11): eecg.utoronto.ca/~stumm/Papers/Yuan-OSDI-14.pdf
+- 20-01, adb and setuid, August 2010 (search results only, the original report was not read): androidvulnerabilities.org/vulnerabilities/RageAgainstTheCage_adb.html. That GCC warns for setuid: /usr/include/unistd.h (glibc 2.43)
 - 19-13, MISRA, first edition 1998; Boogerd and Moonen, Delft, 2008, 29 of 72 rules without a true positive (seen in a search, the numbers through Wikipedia): repository.tudelft.nl/record/uuid:646de5ba-eee8-4ec8-8bbc-2c188e1847ea, en.wikipedia.org/wiki/MISRA_C. 143 rules and 16 directives of the edition of 2012, the edition of 2025: general knowledge.
 - 19-12, JTAG, group founded 1985, boards that could no longer be tested with needles, IEEE 1149.1 in 1990 (seen in a search): en.wikipedia.org/wiki/JTAG, semiengineering.com/knowledge_centers/standards-laws/standards/ieee-1149.
 - 19-11, PlayStation 3, fail0verflow, 27C3 in Berlin, December 2010, same random number in ECDSA (seen in a search): fahrplan.events.ccc.de/congress/2010/Fahrplan/attachments/1780_27c3_console_hacking_2010.pdf, games.slashdot.org/story/10/12/29/204253. Cyber Resilience Act, fully from December 2027 on: general knowledge.
@@ -733,6 +736,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | signature | the seal of the king | a wax seal can be moved to another letter, a signature fits only one content | 19-11 |
 | GDB, server, probe, chip | interpreters at a conference | humans notice when an answer makes no sense | 19-12 |
 | MISRA C | the kitchen of a hospital with its list | the list guarantees clean food, not tasty food | 19-13 |
+| error on its way up | a registered letter: somebody must sign | a letter stays the same, an error message gets longer | 20-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -983,6 +987,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-12 | debug port, SWD, JTAG, debug probe, GDB server, OpenOCD, attaching to a running device, watchpoints and their number, remote protocol (`$m0,4#fd`), stopping is dangerous, ring of events, logic analyser, oscilloscope, sampling rate, aliasing, trigger, [Deeper] ETM, MTB, DWT |
 | 19-13 | MISRA C, rule and directive, mandatory, required, advisory, `cppcheck --addon=misra`, deviation with four answers, `--inline-suppr`, CERT C, BARR-C (names), ISO 26262, IEC 62304, DO-178C (names), [Deeper] decidable and undecidable |
 | 19-99 | thermostat 14: post.h (`post_send`, `post_receive`, boxes), control.c, talk.c, saver.c, post-pc.c and post-rtos.c, main.c with `plan`, supervisor, `board_task`, mutex for the I2C bus, test-control.c |
+| 20-01 | four answers (repair, pass on, stop, ignore on purpose), `MUST_USE` (`warn_unused_result`), one enum for the program, translating at the border, error with a text that grows (`error_set`, `error_add`), several labels in the opposite order, testing by letting call n fail, `/dev/full`, `tmpfile`, exponential backoff (exercise), [Deeper] sticky error, [Expert] `__attribute__((cleanup))` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1230,6 +1235,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-12 | follow the signal from the peripheral to the code; the debugger stops the core, not the world; too few samples give a wrong picture without a word | stopping the core stops the device | a device that hangs, found with nine commands |
 | 19-13 | less language, fewer mistakes; break a rule properly, with a reason; each change can bring in a new mistake | a program that follows all rules has no mistakes | broken program: 50 km/h backwards |
 | 19-99 | divide by deadlines and by "may it wait?"; each piece of data has one owner; the control waits for no answer | one task per function | three wishes that would stop the loop |
+| 20-01 | a log line is not an answer; each function adds what it knows, one prints; let call 1 fail, then call 2 | an error that was written into the log has been handled | true story: a TODO and 4,000 computers |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1567,7 +1573,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v14: FreeRTOS tasks
 
 ### Part 20: Good practice
-- 20-01-error-handling | Error handling | todo
+- 20-01-error-handling | Error handling | reviewed
 - 20-02-clean-code-and-documentation | Clean code and documentation | todo
 - 20-03-secure-code | Secure code | todo
 - 20-04-mocking-hardware | Mocking hardware | todo

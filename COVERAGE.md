@@ -870,9 +870,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-99 | reviewed | part project and mixed revision quiz
 
 ## Part 20: Good practice
-20-01 | todo | error handling
-20-01 | todo | return codes
-20-01 | todo | cleanup with goto
+20-01 | reviewed | error handling
+20-01 | reviewed | return codes
+20-01 | reviewed | cleanup with goto
 20-02 | todo | clean code
 20-02 | todo | clang-format
 20-02 | todo | documentation and Doxygen
