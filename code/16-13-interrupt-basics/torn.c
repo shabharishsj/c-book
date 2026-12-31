@@ -19,7 +19,7 @@ int main(void)
     uint32_t before = 0;
     uint32_t backwards = 0;
 
-    systick_start(25000);               /* much too fast, so that we see it soon */
+    systick_start(25000);               /* much too fast on purpose */
     while (seconds < 5000) {
         uint32_t s = seconds;
         uint32_t t = tenths;            /* BROKEN - do not copy */

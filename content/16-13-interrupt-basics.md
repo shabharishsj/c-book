@@ -34,7 +34,7 @@ int main(void)
 pressed 10 times, seen 3 times
 ```
 
-The program is not wrong. It just always looks at the wrong moment. One could make the display faster, or look at the button in ten different places. But all of this only shifts the problem. The button should not have to wait until somebody asks. *It* should be able to call.
+Seven of the ten presses are lost. They begin after one look, and are over before the next one. So it gets only three degrees warmer. No line of the program is wrong. It just looks at the wrong moments. One could make the display faster, or look at the button in ten different places. But all of this only shifts the problem. The button should not have to wait until somebody asks. *It* should be able to call.
 
 ::: goals
 - Say when asking is enough, and when you need an interrupt
@@ -48,25 +48,25 @@ The program is not wrong. It just always looks at the wrong moment. One could ma
 
 Until now, our programs have asked: is the sender free? Is the time over? This is called **polling**. It is simple, and often completely sufficient. But it has two weak points. You miss what happens between two questions. And while you are only waiting, the core works at full speed for nothing.
 
-An **interrupt** turns this round. A part of the hardware (a timer, a pin, a serial port) reports an event to the core. The core stops the running program in the middle, calls a function that belongs to this event, and then goes on exactly where it was. The function is called an **interrupt handler**, or **ISR** (*interrupt service routine*).
+With an **interrupt**, it is the other way: the hardware reports by itself. A timer, a pin or a serial port tells the core that something has happened. The core stops the running program in the middle, and calls a function that belongs to this event. After that, the program goes on exactly where it was stopped. The function is called an **interrupt handler**, or **ISR** (*interrupt service routine*).
 
 ::: mental-model The doorbell
 You are waiting for a parcel. Without a doorbell, you would have to go to the door every few minutes and look. If you go too rarely, the messenger has already left. If you go too often, you never get to cook. With a doorbell, you cook. When it rings, you turn down the heat, open the door, *put the parcel into the hall*, and go back to the stove. You unpack it later, when the food is ready.
 
 Two things in this picture are important. You must be able to go on cooking exactly where you stopped. And you do not unpack the parcel at the door, because meanwhile, everything would burn.
 
-**Where this breaks down:** you hear the bell, and decide when you go. The core does not decide. It goes at once, even in the middle of `x = x + 1`.
+**Where this breaks down:** you hear the bell, and decide when you go. The core does not think about it. If interrupts are permitted, it goes at once, even in the middle of `x = x + 1`, which consists of several instructions.
 :::
 
-::: fun-fact A computer that let itself be disturbed
-In 1954, the American Bureau of Standards finished a computer with the name DYSEAC. It could travel: it was built into a truck. Its engineers had also given it an ability that was new at that time. An outside device could interrupt its calculation, exchange data with its memory, and then let it go on calculating. They tried it with their older computer, SEAC, which stood elsewhere on the grounds. SEAC could cut in, without disturbing the work that was running on DYSEAC.
+::: fun-fact A computer that one could interrupt
+In 1954, the American Bureau of Standards finished a computer with the name DYSEAC. It could travel: it was built into a truck. Its engineers had also given it an ability that was new at that time. An outside device could interrupt its calculation, exchange data with its memory, and then let it go on calculating. They tried it with their older computer, SEAC. It could cut in and pass on its data, and the work that was running on DYSEAC then went on without any damage.
 
-Before that, a computer did one thing after the other. Whoever wanted something from it had to wait until the program asked. Today, a phone is interrupted thousands of times per second.
+The advantage: until then, a computer did one thing after the other, and whoever wanted something from it had to wait until the program asked. Today, a phone is interrupted thousands of times per second.
 :::
 
 ## Your first interrupt [Core]
 
-In each Cortex-M3, there is a small timer, **SysTick**. You have met it briefly in [Register hazards](16-04-register-hazards.md). It counts down with the clock of the core, 25 million times per second on our board. When it reaches 0, it reports an interrupt, and begins again at the top. It has three registers that we need:
+Inside the core of each Cortex-M3, there is a small timer, **SysTick**. You have met it briefly in [Register hazards](16-04-register-hazards.md). It counts down with the clock of the core, 25 million times per second on our board. When it reaches 0, it reports an interrupt, and begins again at the number that you have given it. It has three registers that we need:
 
 | Register | Address | Meaning |
 |---|---|---|
@@ -74,7 +74,7 @@ In each Cortex-M3, there is a small timer, **SysTick**. You have met it briefly 
 | LOAD | `0xE000E014` | where it begins to count down, at most 24 bits |
 | VALUE | `0xE000E018` | the present count. Writing anything sets it to 0 |
 
-We want one interrupt per millisecond. 25,000,000 beats per second divided by 1000 makes 25,000 beats. The timer counts the 0 as well, so LOAD gets 24,999.
+We want one interrupt per millisecond. 25,000,000 clock cycles per second divided by 1000 makes 25,000 cycles. The timer counts the 0 as well, so LOAD gets 24,999. (LOAD has only 24 bits, so 16,777,215 is the largest number. One interrupt per second would not be possible in this way.)
 
 ```c file=systick.h
 #ifndef SYSTICK_H
@@ -86,9 +86,9 @@ We want one interrupt per millisecond. 25,000,000 beats per second divided by 10
 #define SYSTICK_LOAD    (*(volatile uint32_t *)0xE000E014)
 #define SYSTICK_VALUE   (*(volatile uint32_t *)0xE000E018)
 
-enum { CLOCK = 25000000 };              /* beats per second on our board */
+enum { CLOCK = 25000000 };              /* cycles per second on our board */
 
-/* From now on, systick() is called so many times per second. */
+/* From now on, systick() is called so many times per second. At least 2. */
 static inline void systick_start(uint32_t per_second)
 {
     SYSTICK_LOAD = CLOCK / per_second - 1;
@@ -327,15 +327,17 @@ seconds: 3
 
 (With `-icount shift=5`, QEMU counts the instructions, and derives the time from this. So the result is the same at each run. A second of this time may be shorter or longer than a real one.)
 
+(The line `void systick(void);` above the function is its prototype. The function is called from another file, so some compilers warn if there is none.)
+
 Look for the place at which `systick` is called. There is none. In `main`, `ticks` never changes, and yet the loop ends. The function is entered in the vector table, in place 15. This is done by the startup file from [Startup code](16-08-startup-code.md): there, `systick` was a weak name for `unexpected`. Now we have a strong function with this name, and it takes the place.
 
 So three things must come together:
 
 1. **The handler** has exactly the name that is in the vector table.
-2. **The source** (here SysTick) is set up, and its interrupt is permitted.
+2. **The source** (here SysTick) is set up, and its interrupt is permitted. This is bit 1 in CONTROL.
 3. **The core** permits interrupts. After a reset, it does, until somebody writes `cpsid i`.
 
-With the peripherals outside of the core (serial port, pins, timers), there is one more switch in between, the interrupt controller NVIC. It comes in Part 18.
+With the peripherals outside of the core (serial port, pins, all other timers), there is one more switch in between, the interrupt controller NVIC. It comes in Part 18.
 
 ## What the core does [Core]
 
@@ -344,9 +346,9 @@ How can the main program go on afterwards as if nothing had happened? Its interm
 When an interrupt comes, the Cortex-M3 does this by itself:
 
 1. It finishes the present instruction. (Some long ones, it breaks off, and does them again later.)
-2. It puts eight registers on the stack: `r0` to `r3`, `r12`, `lr`, the address at which it has to go on, and the status register.
+2. It puts eight registers on the stack: `r0` to `r3`, `r12`, `lr` (where the present function has to return to), the address at which the program has to go on, and the status register. (This contains the result of the last comparison, for example.)
 3. It fetches the address of the handler from the vector table, and jumps there. This takes about 12 clock cycles, so about half a microsecond at 25 MHz.
-4. At the end of the handler, it takes the eight registers from the stack again, and goes on.
+4. When the handler returns, it takes the eight registers from the stack again, and goes on. (How it notices this is explained in the section for experts.)
 
 ```timeline alt="The main program runs. After 4 units, an interrupt comes. The core saves the registers, the handler runs, the core restores the registers, and the main program goes on at the same place."
 unit: steps
@@ -355,9 +357,9 @@ core | 4-5 saves, 8-9 restores
 handler | 5-8 ticks++
 ```
 
-And the other registers, `r4` to `r11`? The handler is a normal C function. The compiler saves these by itself if the function uses them, according to the same rules as in every function. That is why you do not need the attribute `interrupt` on this core.
+And the other registers, `r4` to `r11`? There is a rule for all C functions on Arm: a function may overwrite `r0` to `r3`, `r12` and `lr` as it likes. But if it uses `r4` to `r11`, it must save them first, and restore them at the end. The compiler always takes care of this. So what a normal function may destroy is saved by the core, and the rest is saved by the function. That is why you do not need the attribute `interrupt` on this core.
 
-From this, two things follow. An interrupt needs room on the stack, at least 32 bytes, plus what the handler itself needs. Take this into account for the reserve in the linker script. And a handler has no parameters and no return value. Who should pass something to it, and who would get the result? So it talks to the rest of the program only through **global variables**. This is where the difficulties begin.
+From this, two things follow. An interrupt needs room on the stack, at least 32 bytes, plus what the handler itself needs. Take this into account when you decide how much room the stack gets, for example in the `ASSERT` line of the [linker script](16-09-linker-scripts.md). And a handler has no parameters and no return value. Who should pass something to it, and who would get the result? So it talks to the rest of the program only through **global variables**. This is where the difficulties begin.
 
 ## A flag for main [Core]
 
@@ -383,7 +385,7 @@ int main(void)
     systick_start(10);                  /* ten times per second */
     while (measured < 5) {
         if (time_to_measure) {
-            time_to_measure = false;    /* delete it first ... */
+            time_to_measure = false;    /* first back to false ... */
             measured++;                 /* ... then work */
             say_number("measuring:", (uint32_t)measured);
         }
@@ -403,9 +405,9 @@ measuring: 4
 measuring: 5
 ```
 
-Two details matter here.
+Setting it back to `false` is called *deleting* the flag. Two details matter here.
 
-**`volatile`.** You know the reason from [Volatile](13-07-volatile.md). The compiler sees only `main`, and there, nobody ever sets the flag to `true` from outside. So without `volatile`, it may read it once, and then never again. We try it with `tick.c`. (`sed` removes the word. `timeout 1` ends QEMU after one second, and prints its own message if it had to.)
+**`volatile`.** You know the reason from [Volatile](13-07-volatile.md). The compiler finds no call of `systick` anywhere in `main`. So for it, nobody can change the flag during the loop. Without `volatile`, it may read it once, and then never again. We try it with `tick.c` from above, because its waiting loop is the simplest one. (`sed` removes the word. `timeout 1` ends QEMU after one second. If this was necessary, `echo` prints the message.)
 
 ```console needs="qemu-system-arm" setup="build() { arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -Os -Wall -Wextra -ffreestanding -nostdlib $@; }; board() { timeout 5 qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting $@; }"
 $ sed 's/static volatile/static/' tick.c > broken.c
@@ -426,6 +428,12 @@ And if `main` is busy for so long that *two* interrupts come? A flag can only sa
 static volatile uint32_t happened;      /* only the handler changes this */
 static uint32_t done;                   /* only main changes this */
 
+void systick(void)
+{
+    happened++;
+}
+
+/* in the main loop: */
 while (done != happened) {
     done++;
     do_the_work();
@@ -444,7 +452,7 @@ why: `volatile` makes sure that every access happens. It does not make three ste
 
 ## Two numbers that belong together [Core]
 
-A single `uint32_t` is read by the Cortex-M3 in one step. An interrupt comes either before or after it. But what about two variables that belong together? Here, the handler counts tenths of a second and full seconds. `main` reads both, and checks one single thing: that time never goes *backwards*.
+A single `uint32_t` is read by the Cortex-M3 in one step. An interrupt comes either before or after it. But what about two variables that belong together? Here, the handler counts tenths of a second and full seconds. (In the experiment, the timer runs much too fast, so that we do not have to wait for an hour. So these are not real seconds, but the principle is the same.) `main` reads both, and checks one single thing: that time never goes *backwards*.
 
 ```c file=torn.c part
 #include "say.h"
@@ -468,7 +476,7 @@ int main(void)
     uint32_t before = 0;
     uint32_t backwards = 0;
 
-    systick_start(25000);               /* much too fast, so that we see it soon */
+    systick_start(25000);               /* much too fast on purpose */
     while (seconds < 5000) {
         uint32_t s = seconds;
         uint32_t t = tenths;            /* BROKEN - do not copy */
@@ -560,23 +568,25 @@ $ board -icount shift=5 -kernel whole.elf
 time went backwards: 0
 ```
 
-If an interrupt comes while they are locked, it is not lost. The core remembers it, and calls the handler as soon as they are permitted again. But it remembers only *one* for each source. So lock for a few instructions, and never for a whole calculation.
+If an interrupt comes while interrupts are locked, it is not lost. The core remembers it, and calls the handler as soon as they are permitted again. But it remembers only *one* for each source. So lock for a few instructions, and never for a whole calculation.
 
-The same danger exists with a single `uint64_t`, because the core reads it in two steps. And here, there is an even simpler way: count only milliseconds in *one* `uint32_t`, and calculate seconds and tenths from it in `main`.
+The same danger exists with a single `uint64_t`, because the core reads it in two steps.
+
+For our clock, there is an even simpler way without any locking: the handler counts only milliseconds, in *one* `uint32_t`. `main` reads this number once, and calculates seconds and tenths from it.
 
 ## Keep it short [Core]
 
-While a handler is running, the main program stands still. And other interrupts of the same or a lower priority have to wait, too. So the rule for handlers is: **note it, and go**.
+While a handler is running, the main program stands still. And most other interrupts have to wait, too. (Some may be more important. This is set with priorities, in Part 18.) So the rule for handlers is: **note it, and go**.
 
 ::: mistake The handler that does everything
 **What you see:** a device measures in the timer handler, calculates, and prints the result. On the desk, everything is all right. In operation, characters are missing on the serial port, and the clock goes slow.
 
-**Why:** printing a line of 40 characters takes 3.5 milliseconds. The timer comes every millisecond. While the handler is still printing, the next tick comes, and is remembered. The one after that comes, too. But only one can be remembered. So two or three ticks are lost each time.
+**Why:** printing a line of 40 characters takes 3.5 milliseconds. The timer comes every millisecond. So while the handler is still printing, three more ticks come. The core can remember only one of them. The other two are lost, and the clock goes slow. And the receiver of the serial port has room for only one character here. If three arrive during this time, and nobody fetches them, two of them are lost as well.
 
 **How to avoid it:** in the handler, only fetch the data, store it, and set a flag. No `printf`, no waiting loops, no `malloc`. Everything else is done in `main`.
 :::
 
-With the milliseconds from the handler, `main` can also do several things at different times, without ever standing still. This is the basic form of many firmware programs:
+With the milliseconds from the handler, `main` can also do several things at different times, without ever standing still. This is the basic form of many firmware programs. Each job remembers when it was last due:
 
 ```c file=jobs.c part
 #include "say.h"
@@ -622,21 +632,23 @@ measure at 900
 display at 900
 ```
 
+Why `last_measure += 300`, and not `last_measure = now`? If `main` is late once and measures at 303, the next time is still 600, and not 603. So small delays do not add up.
+
 ::: mistake The clock that jumps after 49 days
 **What you see:** a device works for seven weeks. Then it stops measuring, or measures without a pause.
 
-**Why:** a `uint32_t` with milliseconds overflows after 4,294,967,296 ms, so after 49.7 days. Somebody has written `if (now >= next)`, with `next = last + 300`. Shortly before the overflow, `next` has already jumped to a small number, and `now` is still large.
+**Why:** a `uint32_t` with milliseconds overflows after 4,294,967,296 ms, so after 49.7 days. Somebody has written `if (now >= next)`, with `next = last + 300`. Shortly before the overflow, `next` has already become a small number, and `now` is still large. So the condition is true all the time. In other cases, `now` has jumped to a small number first, and `next` is still large. Then nothing happens for 49 days.
 
 **How to avoid it:** always compare the *difference*: `now - last >= 300`. With unsigned numbers, it is right even across the overflow. For example, `last = 4294967290` and `now = 4`: `now - last` is 10.
 :::
 
 ::: tip Test the overflow today
-Nobody waits for 49 days. Let the counter begin shortly before the overflow: `static volatile uint32_t ticks = 0u - 5000;`. Then it comes after five seconds. The Linux kernel does this as well: its counter starts five minutes before the overflow, so that such mistakes show up early.
+Nobody waits for 49 days. Let the counter begin shortly before the overflow: `static volatile uint32_t ticks = 0u - 5000;`. Then it comes after five seconds. (For this, everything that remembers a time must begin with the present one: `uint32_t last_measure = ticks;` and not 0.) The Linux kernel does this as well: its counter starts five minutes before the overflow, so that such mistakes show up early.
 :::
 
 ## Sleeping until something happens [Core]
 
-If `main` has nothing to do, it runs in a circle and asks. With one instruction, it can sleep instead: **`wfi`** (*wait for interrupt*). The core stops its clock, and needs much less current. The next interrupt wakes it. We count how many rounds the waiting loop makes until 50 ticks are over:
+If `main` has nothing to do, it runs in a circle and asks. With one instruction, it can sleep instead: **`wfi`** (*wait for interrupt*). The core executes no more instructions, and needs much less current. The peripherals and SysTick go on running. The next interrupt wakes the core. We count how many rounds the waiting loop makes until 50 ticks are over:
 
 ```c file=sleep.c part
 #include <stdbool.h>
@@ -690,7 +702,7 @@ Interrupts are not always better. A temperature that changes slowly can be read 
 :::
 
 ::: wondering
-**Can a handler itself be interrupted?** Yes, by an interrupt with a higher priority. It is not interrupted by itself, or by one of the same priority. Priorities come in Part 18.
+**Can a handler itself be interrupted?** Yes, but only by an interrupt that has been declared more important. It is never interrupted by itself. How one sets such *priorities* follows in Part 18.
 
 **What if I write a normal call `systick();` in `main`?** It works, and counts one tick too many. For tests, one does this on purpose: on the PC, you call the handler by hand, and so play the hardware. The exercises do this.
 :::
@@ -725,7 +737,7 @@ If the interrupt comes after the question, it is remembered, and `wfi` does not 
 - **`IPSR`:** in this register, there is the number of the present event: 15 in SysTick, 0 in `main`. With `mrs`, a function can find out whether it was called from a handler. Some libraries use this to refuse calls that would wait.
 - **Tail-chaining:** if the next interrupt is already waiting at the end of a handler, the core does not restore the registers and save them again. It goes directly to the next one.
 - **`COUNTFLAG`**, bit 16 in CONTROL, says whether the timer has reached 0 since the last reading. With it, one can use SysTick by polling. Reading deletes it.
-- **Jitter:** the time from the event to the handler is not always the same. It depends on which instruction is running, and on whether interrupts are locked. If something must happen at an *exact* moment, let a timer do it in hardware (Part 17).
+- **Jitter** (small variations in time)**:** the time from the event to the handler is not always the same. It depends on which instruction is running, and on whether interrupts are locked. If something must happen at an *exact* moment, let a timer do it in hardware (Part 17).
 
 ## Exercises [Core]
 
@@ -851,7 +863,7 @@ In the fourth line, `4 - 4294967290` is 10 as a `uint32_t`: 6 steps up to the ov
 :::
 
 ::: exercise 3 The event that disappears
-In this program, a second interrupt comes *during* the work of `main`. `work` plays this. The program should print `work 1`, `work 2`, but the second event is lost. Repair `main_round`, without changing `work` and `main`.
+In this program, a second interrupt comes *during* the work of `main`. To imitate this, `work` calls the handler itself, the first time. The program should print `work 1`, `work 2`, but the second event is lost. Repair `main_round`, without changing `work` and `main`.
 
 ```c file=ex3-start.c std=gnu17 starter
 #include <stdbool.h>
@@ -953,12 +965,20 @@ For each press, print what happens *by asking* and *with an interrupt*:
 - By asking, the press is seen at the first look at which the button is down: `TIME <= look < TIME + LENGTH`. If there is none, it is missed.
 - With an interrupt, the handler notes it at once, and the main loop sees the note at the first look at or after TIME. So it is never missed.
 
-The form: `at 370: asking after 230 ms, interrupt after 230 ms`, or `at 100: asking missed, interrupt after 200 ms`. At the end, `missed N of M`. Two presses never overlap, and each one counts by itself.
+The times are counted from the beginning of the press. At the end, it prints how many presses are missed by asking. For example, `./ex4 300` with the lines `100 80` and `740 200` prints:
 
-ROUND from 1 to 10000, TIME from 0 to 1,000,000, LENGTH from 1 to 10000. Wrong use: `Usage: ex4 ROUND` on stderr and 2. A wrong line: `line N: wrong` on stderr and 2. (You need not check the order of the lines.)
+```text
+at 100: asking missed, interrupt after 200 ms
+at 740: asking after 160 ms, interrupt after 160 ms
+missed 1 of 2
+```
+
+Two presses never overlap, and each one counts by itself.
+
+ROUND from 1 to 10000, TIME from 0 to 1,000,000, LENGTH from 1 to 10000. Wrong use: `Usage: ex4 ROUND` on stderr and exit status 2. A line that is not exactly two numbers in these limits: `line N: wrong` on stderr and 2. (You need not check the order of the lines.)
 
 ::: hint
-The first look at or after TIME is TIME rounded up to a multiple of ROUND. You know this from the linker script: `(TIME + ROUND - 1) / ROUND * ROUND`.
+The first look at or after TIME is TIME rounded up to a multiple of ROUND. This is the calculation from exercise 1 of [Linker scripts](16-09-linker-scripts.md): `(TIME + ROUND - 1) / ROUND * ROUND`.
 :::
 
 ::: solution
@@ -1047,13 +1067,13 @@ Write `ex5.c`, a simulation of the main loop from `jobs.c`. `./ex5 END` gets the
 The rules:
 
 - The time begins at 0. Each job is due for the first time at its PERIOD.
-- The loop goes through all jobs in the order of the input. If a job is due (`now - last >= PERIOD`), it runs. While it runs, the time goes on by DURATION. `now` is read again for each job. After starting, `last` is increased by PERIOD.
+- The loop goes through all jobs in the order of the input. If a job is due (`now - last >= PERIOD`), it runs. While it runs, the time goes on by DURATION. Unlike in `jobs.c`, `now` is read again for each job, because a job can take long. After starting, `last` is increased by PERIOD.
 - If no job was due in a whole round, the time goes on by 1 millisecond (the core sleeps until the next tick).
 - It ends as soon as the time has reached END at the beginning of a round.
 
-For each start: `300 measure`, or `620 measure late 20` if it starts later than planned. At the end, for each job `measure: 3 runs, latest 20 ms`, and as the last line `busy N%`: the time spent in jobs, rounded down, relative to the final time.
+For each start: `300 measure`, or `620 measure late 20` if it starts later than `last + PERIOD`. At the end, for each job `measure: 3 runs, latest 20 ms`. This is its largest delay, and 0 if there was none. Then, and as the last line `busy N%`: the time spent in jobs, rounded down, relative to the final time.
 
-All numbers from 1 to 1,000,000, but DURATION may be 0. Wrong use: `Usage: ex5 END` on stderr and 2. A wrong line, or too many: `line N: wrong` on stderr and 2.
+END and PERIOD from 1 to 1,000,000, DURATION from 0 to 1,000,000. Wrong use: `Usage: ex5 END` on stderr and exit status 2. A wrong line, or too many: `line N: wrong` on stderr and 2.
 
 Then find out: which jobs suffer if one of them takes very long?
 
@@ -1192,7 +1212,7 @@ why: That is why the name must be exactly right. The compiler does not notice a 
 
 Q: A flag that a handler sets is not `volatile`. When does the program fail?
 - [ ] always :: At `-O0`, it usually works.
-- [x] possibly only with optimisation, because `main` then reads the flag only once :: Yes. That is what makes this mistake so nasty.
+- [x] possibly only with optimisation (such as `-Os`), because `main` then reads the flag only once :: Yes. That is what makes this mistake so nasty.
 - [ ] never, if it is a `bool` :: The type does not matter.
 why: For the compiler, nobody in `main` changes the flag.
 

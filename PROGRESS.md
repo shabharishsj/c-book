@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Finish 16-13 (Interrupt basics)**: written and checked, the beginner review is running.
+**Write 16-99 (Part 16 wrap-up)**: thermostat 11 on the chip, tried out: board.h with chip.c and sim.c, print.c, app.c.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v10 is in 15-99 (module ring, events, recorder, network service). v11 (16-99) starts from there: only the library control moves onto the chip.
@@ -124,6 +124,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-13, DYSEAC and SEAC, 1954 (seen in a search): nvlpubs.nist.gov/nistpubs/sp958-lide/086-089.pdf; the truck, and the Linux counter that starts 5 minutes before the overflow (INITIAL_JIFFIES): general knowledge. Everything else tried out in QEMU with -icount shift=5.
 - 16-12, Intel HEX, 1973, Intellec, paper tape (seen in a search): en.wikipedia.org/wiki/Intel_HEX. The BIN file of 536,870,916 bytes was really made once (513M); the check script limits files to 64 MB, so the chapter shows only readelf. Flash times and cycles, SWD, flash loader: general knowledge.
 - 16-11, newlib and Cygnus Support, first GNU cross toolchains (seen in a search): en.wikipedia.org/wiki/Newlib; picolibc, Keith Packard, 2019 (seen in a search): github.com/picolibc. Cygwin and the business with support: general knowledge. Everything else tried out with newlib 4.6.0 (Ubuntu package), GCC 14.2 for Arm and QEMU 10.2.1.
 - 16-10, the Linux kernel repairs unaligned accesses on Arm (read): kernel.org/doc/html/v6.10/arch/arm/mem_alignment.html. That older Arm processors could not do them: general knowledge. `__no_inline_not_in_flash_func`: flash.c of the Pico SDK (seen in a search only). Everything else tried out with GCC 14.2 for Arm and QEMU 10.2.1.
@@ -349,6 +350,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-13: the race before `wfi`, tail-chaining and jitter are only described.
 - 16-12: the commands for OpenOCD and st-flash were not run (no board). GDB's `load` was tried with QEMU.
 - 16-11: `_reent`, `__malloc_lock`, RTT and SWO are only described. In the newlib of Ubuntu, `%zu` prints `zu`, also in the large library (tried).
 - 16-10: `UNALIGN_TRP` has no effect in QEMU 10.2.1 (tried), so only described. Erasing the flash is imitated by plain writing, which QEMU allows. Caches, the memory protection unit and `retain` are only described.
@@ -597,6 +599,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | attribute | stickers on the boxes for the removal firm | the compiler does not understand a misspelled one, and does not check whether it is true | 16-10 |
 | C library for chips | a kitchen with open pipes and cables | a stub that does nothing is perhaps noticed only months later | 16-11 |
 | program files | a removal van, a row of furniture, numbered packets | a row can have gaps, a BIN file cannot | 16-12 |
+| interrupt | the doorbell while cooking | you decide when you go, the core goes at once | 16-13 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -800,6 +803,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-10 | attribute, frame, `noinline`, `packed` and `aligned` on a chip, unaligned access, UNALIGNED (bit 24 of the fault reason), `ldm`, `ldrd`, `-Wcast-align=strict`, `read_u32`, DMA (one line), `used` against `KEEP`, weak names and libraries, `--whole-archive`, `.ramfunc`, `RAM_CODE`, placement.ld, veneer, `interrupt`, [Deeper] `CCR`, `UNALIGN_TRP`, `-mno-unaligned-access`, [Expert] `long_call`, `retain`, `naked` |
 | 16-11 | newlib, newlib-nano, syscall stub, `_write`, `_read`, `_sbrk`, `-nostartfiles`, specs file (`nano`, `nosys`, `rdimon`), `-u _printf_float`, lib.ld (`heap_begin`, `heap_end`), stubs.c, buffer of `printf` on the heap, semihosting, `bkpt 0xAB`, request 4, [Deeper] `_reent`, `__malloc_lock`, [Expert] `iprintf`, picolibc, RTT, SWO |
 | 16-12 | image, BIN, HEX, record, type, checksum of a record, page, sector, erase, flash wear, SWD, debug probe, flash loader, `load`, `compare-sections`, `monitor`, OpenOCD, `--gap-fill`, `--pad-to`, read-out protection, [Deeper] joining HEX files, [Expert] UF2, ECC, XIP, option bytes |
+| 16-13 | polling, interrupt, interrupt handler (ISR), SysTick CONTROL, LOAD, VALUE, systick.h (`systick_start`), eight saved registers, flag, two counters with one writer each, torn time, `now - last >= period`, overflow after 49.7 days, `wfi`, [Deeper] `cpsid` before `wfi`, [Expert] `EXC_RETURN`, `IPSR`, tail-chaining, `COUNTFLAG`, jitter |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1000,6 +1004,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-10 | bytes from outside: put together with shifts; `section` and `noinline` together; `used` for the compiler, `KEEP` for the linker | if an unaligned read works once, it is right on this chip | bug: works with -Os, crashes with -O0 |
 | 16-11 | the library formats, you connect `_write`, `_read`, `_sbrk`; end debug messages with a new line; no semihosting in the finished device | without `malloc` in the program, no heap is needed | demo: one `printf`, seven missing functions |
 | 16-12 | erase, write, check; a BIN file has no address; keep each ELF file | writing to flash replaces the old value | puzzle: 476 bytes become half a gigabyte |
+| 16-13 | note it, and go; delete the flag first, then work; values that belong together: lock, copy, unlock | a volatile flag counts events | question with numbers: ten presses, three seen |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1277,7 +1282,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-10-attributes-and-placement | Attributes and placement | reviewed
 - 16-11-a-small-c-library | A small C library | reviewed
 - 16-12-images-and-flashing | Images and flashing | reviewed
-- 16-13-interrupt-basics | Interrupt basics | todo
+- 16-13-interrupt-basics | Interrupt basics | reviewed
   - Note: Teach interrupt basics before timers (17-03) and DMA (17-13).
 - 16-99 Part 16 wrap-up - todo
   - Project: thermostat v11: registers, running in QEMU

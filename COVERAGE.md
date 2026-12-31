@@ -746,9 +746,9 @@ Before finishing a chapter, check its text against its lines here and update the
 16-11 | reviewed | semihosting
 16-12 | reviewed | ELF/HEX/BIN files
 16-12 | reviewed | flashing
-16-13 | written | interrupt basics, before timers and DMA
-16-13 | written | a first SysTick interrupt
-16-13 | written | sharing a flag with main
+16-13 | reviewed | interrupt basics, before timers and DMA
+16-13 | reviewed | a first SysTick interrupt
+16-13 | reviewed | sharing a flag with main
 16-99 | todo | part project and mixed revision quiz
 
 ## Part 17: Embedded peripherals

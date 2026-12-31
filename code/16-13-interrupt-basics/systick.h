@@ -7,9 +7,9 @@
 #define SYSTICK_LOAD    (*(volatile uint32_t *)0xE000E014)
 #define SYSTICK_VALUE   (*(volatile uint32_t *)0xE000E018)
 
-enum { CLOCK = 25000000 };              /* beats per second on our board */
+enum { CLOCK = 25000000 };              /* cycles per second on our board */
 
-/* From now on, systick() is called so many times per second. */
+/* From now on, systick() is called so many times per second. At least 2. */
 static inline void systick_start(uint32_t per_second)
 {
     SYSTICK_LOAD = CLOCK / per_second - 1;

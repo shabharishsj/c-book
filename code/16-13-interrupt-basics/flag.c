@@ -17,7 +17,7 @@ int main(void)
     systick_start(10);                  /* ten times per second */
     while (measured < 5) {
         if (time_to_measure) {
-            time_to_measure = false;    /* delete it first ... */
+            time_to_measure = false;    /* first back to false ... */
             measured++;                 /* ... then work */
             say_number("measuring:", (uint32_t)measured);
         }
