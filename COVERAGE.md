@@ -873,9 +873,9 @@ Before finishing a chapter, check its text against its lines here and update the
 20-01 | reviewed | error handling
 20-01 | reviewed | return codes
 20-01 | reviewed | cleanup with goto
-20-02 | todo | clean code
-20-02 | todo | clang-format
-20-02 | todo | documentation and Doxygen
+20-02 | reviewed | clean code
+20-02 | reviewed | clang-format
+20-02 | reviewed | documentation and Doxygen
 20-03 | todo | secure code
 20-03 | todo | CERT C
 20-03 | todo | Common Weakness Enumeration (CWE)
