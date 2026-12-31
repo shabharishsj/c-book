@@ -800,9 +800,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-02 | reviewed | latency and jitter
 18-02 | reviewed | ISR rules
 18-02 | reviewed | deferring work
-18-03 | todo | critical sections
-18-03 | todo | race conditions
-18-03 | todo | volatile is not atomic
+18-03 | reviewed | critical sections
+18-03 | reviewed | race conditions
+18-03 | reviewed | volatile is not atomic
 18-04 | todo | memory barriers
 18-04 | todo | DMA and cache issues
 18-04 | todo | double buffering

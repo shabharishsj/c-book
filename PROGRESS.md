@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-03 (Sharing data with interrupts)**. nvic.h is in 18-01, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-04 (Barriers, DMA and cache)**. nvic.h is in 18-01, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-03, the blackout of 14 August 2003, the alarm program XA/21 of GE Energy, race condition found after about eight weeks in a million lines (seen in a search): theregister.com/2004/04/08/blackout_bug_report. Milliseconds, the loop and the years without the mistake: general knowledge from the same interview with Mike Unum.
 - 18-02, the Atari 2600 from 1977, 128 bytes, 76 cycles per line, WSYNC: general knowledge. Lazy stacking: general knowledge about the Cortex-M4. The rest tried in QEMU.
 - 18-01, the IRQ numbers of the PC, sound cards on 5 and 7, printer on 7: general knowledge. 12 and 6 cycles: manual of the Cortex-M3, general knowledge. All programs tried in QEMU, which has all 8 bits of priority.
 - 17-99, Warren Johnson, his classroom and the electric thermostat, patent 1883 (seen in a search): johnsoncontrols.com/about-us/history/our-founder, en.wikipedia.org/wiki/Warren_S._Johnson. The interruptions are told by the company itself.
@@ -655,6 +656,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | part that may fail | (a rule, not an analogy) | - | 17-99 |
 | interrupt controller | the emergency room of a hospital, the nurse with the list | a nurse sees who suffers, the NVIC only knows your numbers | 18-01 |
 | latency and jitter | lunch in two restaurants, 20 minutes always or 5 to 45 | one can leave a restaurant, a character is overwritten | 18-02 |
+| atomic, race with a handler | the shopping list on the fridge and a photo of it | two people can wait for each other, a handler cannot wait for `main` | 18-03 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -878,6 +880,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-99 | thermostat 12: `thermostat_step`, keeper.c (32 entries of 8 bytes in the EEPROM, version number, check number), buttons and saving after quiet in app.c, thermometer that may fail, interrupt of the UART in chip.c, `=21.5`, `=broken`, `!warmer` in sim.c; average current and lifetime of a battery |
 | 18-01 | pending, active, nvic.h (`nvic_enable`, `nvic_disable`, `nvic_trigger`, `nvic_forget`, `nvic_priority`), `ICER`, `ISPR`, `ICPR`, `IPR`, priority (smaller number wins), nesting, levels and missing lower bits, tail-chaining, late arrival, `BASEPRI`, `mrs`, `msr`, [Deeper] group, subpriority, `AIRCR`, [Expert] `ICSR`, `FAULTMASK`, sleep on exit |
 | 18-02 | latency, jitter, worst case (start + longest lock + all at least as important), reentrant, deferring work, events.h (`event_put`, `event_get`, `event_lost`), upper and lower half (top half, bottom half), a pin for measuring, `DWT->CYCCNT` (name), oscilloscope (one line), [Deeper] lazy stacking |
+| 18-03 | race condition, atomic on a chip, `atomic_exchange` for flag bits, read again until it fits, whoever can be interrupted has to lock, nested critical sections, question and action in one lock, testing with an interrupt at every place (`step`), [Deeper] `ldrex` loop |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1098,6 +1101,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-99 | extend a library by adding; for each part: limit, message, safe side | a sensor always answers | true story: the caretaker who came every hour |
 | 18-01 | the smaller number wins; pending is a note, not a counter; levels belong to the top bits | a high number is a high priority | broken program: the emergency stop that waits |
 | 18-02 | the worst case counts, and your handler is part of the latency of all others; hardware is punctual, programs are ready in time | the fast average is what matters | question with numbers: which device cuts better? |
+| 18-03 | `volatile` guarantees accesses, not indivisible steps; test with an interrupt at every place | `volatile` makes `n++` safe | true story: the silent alarm of Ohio |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1402,7 +1406,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 18: Embedded software design
 - 18-01-the-interrupt-controller | The interrupt controller | reviewed
 - 18-02-fast-and-safe-handlers | Fast and safe handlers | reviewed
-- 18-03-sharing-data-with-interrupts | Sharing data with interrupts | todo
+- 18-03-sharing-data-with-interrupts | Sharing data with interrupts | reviewed
 - 18-04-barriers-dma-and-cache | Barriers, DMA and cache | todo
 - 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | todo
 - 18-06-state-machines | State machines | todo
