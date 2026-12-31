@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-12 (Clocks and serial ports)**.
+**Write 15-13 (ioctl and plugins)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-12, line discipline, termios, timers: man pages and tried out with pseudo-terminals.
 - 15-11, "The C10K problem", Dan Kegel, with cdrom.com and its 10,000 clients in 1999 (read): kegel.com/c10k.html
 - 15-10, the flood of Netgear routers, 14 May 2003, Dave Plonka (read): pages.cs.wisc.edu/~plonka/netgear-sntp/
 - 15-09, the Trojan Room coffee pot, 1991, told by its author Quentin Stafford-Fraser (read): cl.cam.ac.uk/coffee/qsf/coffee.html; the year on the Web (1993): Wikipedia.
@@ -331,6 +332,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 15-12: no real serial device was connected. `serial_open` was only compiled; `usbipd-win`, `picocom`, `dialout` and the USB latency timer come from documentation and general knowledge.
 - 13-23: the sizes on Windows are described, not run. Those of the Cortex-M were asked from arm-none-eabi-gcc (-dM -E).
 - Browser check of Part 13, 2026-12-31 (built-in browser): links of all 23 pages, phone width (375) and desktop width, dark and light mode, diagrams and quizzes.
 - 13-21: AddressSanitizer of GCC 15 does not know %w32d, so one program runs without sanitizers. A wrong size for free_sized is not noticed by glibc 2.43 or ASan (tried).
@@ -551,6 +553,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | socket, bind, listen, accept | the telephone at the reception | TCP does not notice that the other one is gone | 15-09 |
 | UDP | postcards in place of a phone call | datagrams need milliseconds, and hardly any is lost during testing | 15-10 |
 | poll | the night porter with the board of lamps | a long conversation in one room stops everything | 15-11 |
+| regular work | the bus at 8:00 and the walk 24 hours after coming back | if the work is too long, the bus has left | 15-12 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -738,6 +741,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-09 | IP address, port, localhost, TCP, client, server, protocol, `socket`, `connect`, `bind`, `listen`, `accept`, `htons`, `inet_pton`, `setsockopt`, `SO_REUSEADDR`, `SO_RCVTIMEO`, `MSG_NOSIGNAL`, net.h and net.c, `nc`, `ss`, [Deeper] `getaddrinfo`, HTTP by hand, [Expert] `shutdown`, `TCP_NODELAY` |
 | 15-10 | UDP, datagram, `sendto`, `recvfrom`, `recv`, packing a message byte by byte, running number, repeating with growing pauses, `tc netem`, [Deeper] broadcast, multicast, `connect` with UDP, [Expert] `SO_RCVBUF`, `MSG_TRUNC`, DTLS, stop and wait (challenge) |
 | 15-11 | `poll`, `POLLIN`, `POLLOUT`, `POLLHUP`, event loop, `MSG_DONTWAIT`, appointments with `next += 100`, `select`, `epoll`, [Deeper] level- and edge-triggered, [Expert] `ppoll`, `EPOLLEXCLUSIVE`, io_uring |
+| 15-12 | `CLOCK_BOOTTIME`, `CLOCK_PROCESS_CPUTIME_ID`, `nanosleep`, `clock_nanosleep` with `TIMER_ABSTIME`, serial port, baud rate, start and stop bit, 8N1, parity, line discipline, raw and cooked mode, `termios`, `cfmakeraw`, serial.h and serial.c, `openpty`, [Deeper] `timerfd`, `ICANON`, `ECHO`, [Expert] `VMIN`, `VTIME`, RS-485 |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -922,6 +926,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-09 | two kinds of sockets in a server; htons; a protocol says where a message ends | one send is one read | true story: the coffee pot of Cambridge |
 | 15-10 | one sendto is one recvfrom; time limit, end, longer pauses | success of sendto means it has arrived | demo: three messages to nobody |
 | 15-11 | never wait except in poll; remove what has ended; a buffer for each visitor | ready means that a whole message is there | problem: a quiz with a time limit |
+| 15-12 | sleep until, not for; raw mode for devices; 10 bits per byte | a serial port passes on every byte unchanged | riddle: five of seven bytes are missing |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1179,7 +1184,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 15-09-tcp-sockets | TCP sockets | reviewed
 - 15-10-udp-sockets | UDP sockets | reviewed
 - 15-11-waiting-for-many-things | Waiting for many things | reviewed
-- 15-12-clocks-and-serial-ports | Clocks and serial ports | todo
+- 15-12-clocks-and-serial-ports | Clocks and serial ports | reviewed
 - 15-13-ioctl-and-plugins | ioctl and plugins | todo
 - 15-14-inside-the-kernel | Inside the kernel | todo
 - 15-99 Part 15 wrap-up - todo
