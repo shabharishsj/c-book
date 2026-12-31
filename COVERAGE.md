@@ -833,9 +833,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-99 | reviewed | part project and mixed revision quiz
 
 ## Part 19: RTOS and production firmware
-19-01 | todo | hard vs soft real time
-19-01 | todo | deadlines
-19-01 | todo | tasks
+19-01 | reviewed | hard vs soft real time
+19-01 | reviewed | deadlines
+19-01 | reviewed | tasks
 19-02 | todo | tick and context switch
 19-02 | todo | switching two tasks with PendSV
 19-03 | todo | a FreeRTOS example

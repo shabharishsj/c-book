@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 19-01 (What real time means)**. Part 18 is finished. nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT. FreeRTOS is not on this computer yet: 19-03 needs its source (ask before downloading).
+**Write 19-02 (Build a tiny scheduler)**. 19-01 is finished: words job/task, due, response time, deadline.h; its example (valve 10/1/5, buttons 50/2/50, display 200/30/200) can be used again. Part 18 is finished. nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT. FreeRTOS is not on this computer yet: 19-03 needs its source (ask before downloading).
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -127,6 +127,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 
 ## Sources of true stories
 - 18-14, RISC-V, May 2010, Krste Asanović, Yunsup Lee, Andrew Waterman, three months (seen in a search): riscv.org/about, www2.eecs.berkeley.edu/Pubs/TechRpts/2014/EECS-2014-146.pdf. The table comes from general knowledge of the specifications. The MPU was tried in QEMU.
+- 19-01, Tesla, recall 26V283, May 2026, 218,868 cars, up to 11 seconds after switching on (seen in a search): static.nhtsa.gov/odi/rcl/2026/RCLRPT-26V283-7135.pdf, tesla.com/support/recall-back-up-camera-feed. The 2.0 seconds, FMVSS 111, S5.5.3 (seen in a search): law.cornell.edu/cfr/text/49/571.111. PREEMPT_RT in Linux 6.12: general knowledge.
 - 18-13, Guru Meditation, the Joyboard and the two numbers (seen in a search): en.wikipedia.org/wiki/Guru_Meditation. The story with the sitting developers is told as "the usual story".
 - 18-12, Clementine, 7 May 1994, computer malfunction, thruster until the fuel was used up, 80 rpm (seen in a search): nasa.gov/history/30-years-ago-clementine-changes-our-view-of-the-moon, nssdc.gsfc.nasa.gov/planetary/clementine.html. Eleven minutes: one of the NASA pages. The unused watchdog comes only from a secondhand source (Wikipedia talk page, quoting an article by Jack Ganssle), and the text says so.
 - 18-11, Jonathan Stone and Craig Partridge, "When the CRC and TCP checksum disagree", 2000, one packet in 1,100 to 32,000 (seen in a search): conferences2.sigcomm.org/sigcomm/2000/conf/abstract/9-1.htm, typeset.io. IBAN and 97, Peterson and Brown 1961, Hamming distances: general knowledge. Check values compared with gzip.
@@ -383,6 +384,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-01: the numbers of the saw are invented. Costs of tasks (RAM, microseconds) are typical values, not measured. PREEMPT_RT is only described.
 - 18-99: thermostat 13 has no real burner and no real flame sensor: the chip version plays the flame. Watchdog, crash note and safe mode ran in QEMU.
 - 18-14: nothing about RISC-V was run: there is no compiler for it here. Subregions and cache attributes of the MPU are only described.
 - 18-13: IMPRECISERR and lockup are only described, because QEMU always reports bus errors exactly.
@@ -689,6 +691,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | fault frame and reason registers | the flight recorder | it has only the last moment, not 25 hours | 18-13 |
 | MPU | the caretaker with a list of eight lines | a caretaker knows the people, the MPU only two kinds of code | 18-14 |
 | rules for a dangerous device | (a rule, not an analogy) | - | 18-99 |
+| tasks | one chess master, many boards; the position is what is on the stack | the master finishes a move, a scheduler interrupts in the middle | 19-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -925,6 +928,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-13 | fault, MemManage, BusFault, UsageFault, `CFSR` and its bits, `HFSR`, `BFAR`, `MMFAR`, crash.h (`struct crash`, `crash_report`), `noipa`, victim and culprit, pointer that contains text, reading through NULL on a chip, `udf` from the compiler, IMPRECISERR, `ACTLR`, lockup, call chain from the stack |
 | 18-14 | MPU, MMU (difference), region, `RBAR`, `RASR`, XN, mpu.h (`mpu_region`, `mpu_start`), `NULL` guard, stack guard, locking a part of the program in, RISC-V, `__attribute__((interrupt))` there, PMP, `ecall`, `fence`, [Deeper] subregions, C, B, S, TEX |
 | 18-99 | thermostat 13: heater.h (`heater_next`, `heater_output`, `heater_update`, `heater_unlock`), six states of a burner, test of all 96 combinations against rules of what must never happen, `board_burner`, `board_flame`, `struct board_past`, `healthy`, safe mode, `EXPERIMENT`, two versions of the stored format, `%x` in print.c |
+| 19-01 | job, due, response time, deadline, real-time system, hard, firm, soft, deadline from the real world, period + response time, round, worst case of a super loop, task, scheduler, RTOS, cooperative, preemptive, deadline.h (`struct deadline`, `deadline_done`), [Deeper] periodic, sporadic, aperiodic, PREEMPT_RT |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1158,6 +1162,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-13 | `pc` shows the victim, not always the culprit; keep the ELF file of every version; note and restart | a HardFault says nothing | puzzle: five numbers from a customer |
 | 18-14 | a forbidden access is stopped before it happens, so `pc` shows the culprit; on RISC-V the core saves no registers | the MPU also checks the DMA | experiment: three mistakes without a word |
 | 18-99 | write down what must never happen, and test all combinations; ask whether one safety net cancels out another | a single `bool` is enough for a heating | question: what happens at three o'clock when the flame goes out? |
+| 19-01 | a result must be right and in time; response = all others once + itself; the watch starts when the job is due; tasks do not create time | real time means fast | true story: the camera that shows the right picture after 11 seconds |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1478,7 +1483,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v13: state machine
 
 ### Part 19: RTOS and production firmware
-- 19-01-what-real-time-means | What real time means | todo
+- 19-01-what-real-time-means | What real time means | reviewed
 - 19-02-build-a-tiny-scheduler | Build a tiny scheduler | todo
 - 19-03-first-freertos-program | First FreeRTOS program | todo
 - 19-04-will-it-meet-its-deadline | Will it meet its deadline? | todo

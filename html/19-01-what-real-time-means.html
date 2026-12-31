@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What real time means - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-01" data-slug="19-01-what-real-time-means">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>What real time means</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-01</p>
+<h1>What real time means</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>In May 2026, Tesla had to recall 218,868 cars in the United States. (A recall means that the maker must repair a mistake in cars that have already been sold.) The reason was the camera at the back. When a driver changes into reverse, the camera shows on a screen what is behind the car: a wall, a bicycle, perhaps a child. This worked. The picture was sharp, and it showed the right things.</p>
+<p>But sometimes it came too late. If the computer of the car had just been switched on, it could take up to 11 seconds until the picture appeared. The cause was in a new version of the software: with a certain setting, the pictures of the camera did not reach the computer that draws the screen during this time. In 11 seconds, a driver has long left the parking space, without seeing what was behind the car.</p>
+<p>In the United States, there is a rule for this. It does not only say <em>what</em> the picture must show. It also says <em>when</em>: at most 2.0 seconds after the driver begins to go backwards. So a picture after 11 seconds is not a slow success. By the rule, the car does not do what it must do, and Tesla had to change the software.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>The picture</th>
+  <th>After how long?</th>
+  <th>By the rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>as it should be</td>
+  <td>right</td>
+  <td>at most 2.0 seconds</td>
+  <td>good</td>
+</tr>
+<tr>
+  <td>after switching on, in the worst case</td>
+  <td>right</td>
+  <td>up to 11 seconds</td>
+  <td><strong>not good</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Up to now, a program was correct for us if it printed the right result. For many devices, this is only half of it. This chapter is about the other half.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what a deadline and a response time are</li>
+<li>Tell hard, firm and soft deadlines apart</li>
+<li>Calculate how late a job can be in a simple main loop</li>
+<li>Explain what a task is, and what it costs</li>
+<li>Find a deadline from the real world, and check on the chip whether it is kept</li>
+</ul>
+</section>
+
+<h2 id="right-but-too-late">Right, but too late</h2>
+<p>We need three words. Take a <strong>job</strong>, a piece of work that has to be done again and again, such as &quot;look at the sensor&quot;.</p>
+<ul>
+<li>A job is <strong>due</strong> at the moment when there is a reason to do it. The driver has changed into reverse, or the clock has reached the planned time: 10, 20, 30 milliseconds and so on.</li>
+<li>The <strong>response time</strong> is the time from this moment until the job is <em>finished</em>. Waiting is included.</li>
+<li>The <strong>deadline</strong> is the longest response time that is allowed.</li>
+</ul>
+<p>In the story, the deadline was 2.0 seconds, and the worst response time was 11 seconds.</p>
+<p>A system in which a result must be right <em>and</em> must come before its deadline is called a <strong>real-time system</strong>. Real time does not mean fast. A heating system that has to react within a minute can be a real-time system. A very fast computer that usually answers in a microsecond, but sometimes in a second, is not one, if nobody can say when this happens. The important word is not &quot;fast&quot; but &quot;certainly&quot;.</p>
+
+<h3 id="hard-firm-and-soft">Hard, firm and soft</h3>
+<p>What happens if a deadline is missed? This is very different from device to device. Here, three jobs have the same deadline of 100 milliseconds, and each one is done five times, with the same response times. Only the consequences differ:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">kinds.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> kind { HARD, FIRM, SOFT };
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { RUNS = <span class="t-num">5</span>, DEADLINE = <span class="t-num">100</span> };              <span class="t-com">/* milliseconds */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">judge</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">enum</span> kind kind, <span class="t-key">const</span> <span class="t-key">int</span> response[])
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> late = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; RUNS; i++) {
+</span><span class="ln" data-n="11">        late += response[i] &gt; DEADLINE;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d of %d late, &quot;</span>, name, late, RUNS);
+</span><span class="ln" data-n="14">    <span class="t-key">switch</span> (kind) {
+</span><span class="ln" data-n="15">    <span class="t-key">case</span> HARD:
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, late &gt; <span class="t-num">0</span> ? <span class="t-str">&quot;the device has failed&quot;</span> : <span class="t-str">&quot;good&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">case</span> FIRM:
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d results used, %d thrown away\n&quot;</span>, RUNS - late, late);
+</span><span class="ln" data-n="20">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">case</span> SOFT:
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;all %d results used, some annoyed users\n&quot;</span>, RUNS);
+</span><span class="ln" data-n="23">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">int</span> response[RUNS] = {<span class="t-num">40</span>, <span class="t-num">35</span>, <span class="t-num">120</span>, <span class="t-num">30</span>, <span class="t-num">45</span>};
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-fn">judge</span>(<span class="t-str">&quot;stop the saw&quot;</span>, HARD, response);
+</span><span class="ln" data-n="32">    <span class="t-fn">judge</span>(<span class="t-str">&quot;play sound&quot;</span>, FIRM, response);
+</span><span class="ln" data-n="33">    <span class="t-fn">judge</span>(<span class="t-str">&quot;draw the menu&quot;</span>, SOFT, response);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic kinds.c -o kinds</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic kinds.c -o kinds">Copy</button></div><div class="cmd"><code>./kinds</code><button type="button" class="copy" data-copy="./kinds">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>stop the saw: 1 of 5 late, the device has failed
+play sound: 1 of 5 late, 4 results used, 1 thrown away
+draw the menu: 1 of 5 late, all 5 results used, some annoyed users</samp></pre></figure></div></div></div>
+<p>In the line with <code class="whole">late +=</code>, the comparison gives 1 or 0, so it counts. The third run took 120 milliseconds, and this is late for all three jobs. But it is a disaster for only one of them:</p>
+<table>
+<thead>
+<tr>
+  <th>Deadline</th>
+  <th>If the result comes too late</th>
+  <th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>hard</strong></td>
+  <td>the device has failed, perhaps somebody is hurt. Not even one miss is allowed</td>
+  <td>airbag, brakes, stopping a saw</td>
+</tr>
+<tr>
+  <td><strong>firm</strong></td>
+  <td>the result is worthless and is thrown away. A few misses can be tolerated</td>
+  <td>a piece of sound, a picture of a video call</td>
+</tr>
+<tr>
+  <td><strong>soft</strong></td>
+  <td>the result is still useful, only less pleasant</td>
+  <td>menu on a display, temperature in an app</td>
+</tr>
+</tbody>
+</table>
+<p>&quot;Firm&quot; is easily confused with the other two. Think of a phone call. If a piece of the voice arrives after its place in the sentence, nobody wants to hear it any more. You hear a short click. This is not nice, but the call goes on.</p>
+
+<figure class="diagram flow" role="img" aria-label="Decision: Is a late result a danger or a failure of the device? If yes, the deadline is hard. If no: is a late result still useful? If no, it is firm. If yes, it is soft."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Is one late result a failure?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span>Hard: must never happen</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is it still useful?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Firm: throw it away</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node still"><span>Soft: use it anyway</span></span></div></div></div></figure>
+<p>One device usually has jobs of all three kinds. This is what makes it difficult: the menu must not make the saw late.</p>
+
+<h2 id="where-a-deadline-comes-from">Where a deadline comes from</h2>
+<p>Nobody should invent a deadline. It comes from the world outside, and one can calculate it.</p>
+<p>An example: a saw has a light barrier in front of the blade. This is a beam of light that falls on a sensor. If a hand interrupts the light, a pin of our chip changes. Then the program switches on a brake, and the blade must stand still before the hand arrives. The light barrier is 400 millimetres away from the blade, and we assume that a hand moves at 2 metres per second. That is 2 millimetres per millisecond. So the hand needs 200 milliseconds. (The numbers are only an example. For real machines, standards and tested safety parts are required.)</p>
+<p>But these 200 milliseconds are not all for the program:</p>
+<table>
+<thead>
+<tr>
+  <th>What</th>
+  <th>Milliseconds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the hand needs, from the light barrier to the blade</td>
+  <td>200</td>
+</tr>
+<tr>
+  <td>the light barrier needs, until its pin changes</td>
+  <td>− 15</td>
+</tr>
+<tr>
+  <td>the blade needs, until it stands still after the brake is switched on</td>
+  <td>− 120</td>
+</tr>
+<tr>
+  <td><strong>left for the program</strong></td>
+  <td><strong>65</strong></td>
+</tr>
+</tbody>
+</table>
+<p>So there are 65 milliseconds from &quot;the pin has changed&quot; to &quot;the brake is switched on&quot;. This is a hard deadline.</p>
+<p>Now suppose that the program looks at the pin every 50 milliseconds. Is this fast enough? In the worst case, the hand comes directly <em>after</em> the program has looked. Then nearly the whole 50 milliseconds pass before the program looks again. Only 15 milliseconds remain for everything else: until the job gets its turn, and until it is finished.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The period counts, too</span></p><p>Two times add up here. First, the change of the pin waits until the job &quot;look at the pin&quot; is <em>due</em> the next time. This can take the whole period P. Then comes the response time of this job, which is counted from the moment when it is due. So from the change until the brake, it takes at most <strong>P plus the response time</strong>.</p>
+<p>Many people forget P. A rough start is to give one half of the time to P and the other half to the response time. Here, half of 65 is about 32, so look every 30 milliseconds. If the response time does not fit into the other half, use an interrupt.</p>
+</section>
+
+<h2 id="one-loop-for-everything">One loop for everything</h2>
+<p>Until now, our devices had one main loop. It asks each job whether it is due, and does it if so. You know this from <a href="18-05-polling-interrupts-or-dma.html">Polling, interrupts or DMA?</a> as the super loop. How well does it keep deadlines?</p>
+<p>We try it out with a device that has three jobs:</p>
+<table>
+<thead>
+<tr>
+  <th>Job</th>
+  <th>Due every</th>
+  <th>Needs</th>
+  <th>Deadline</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>valve: check the pressure, close if it is too high</td>
+  <td>10 ms</td>
+  <td>1 ms</td>
+  <td>5 ms</td>
+</tr>
+<tr>
+  <td>buttons</td>
+  <td>50 ms</td>
+  <td>2 ms</td>
+  <td>50 ms</td>
+</tr>
+<tr>
+  <td>display: draw everything again</td>
+  <td>200 ms</td>
+  <td>30 ms</td>
+  <td>200 ms</td>
+</tr>
+</tbody>
+</table>
+<p>Before you look at the output, guess: which of the three jobs will be late?</p>
+<p>The program simulates the time. The jobs do not really do anything. Instead, the clock <code class="whole">now</code> is moved forward by the time that the job needs:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">loop.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> period;                         <span class="t-com">/* all times in milliseconds */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> due;                            <span class="t-com">/* when it has to be done next */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> worst;                          <span class="t-com">/* longest response time so far */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">enum</span> { COUNT = <span class="t-num">3</span> };
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> job jobs[COUNT] = {
+</span><span class="ln" data-n="18">        {.name = <span class="t-str">&quot;valve&quot;</span>, .period = <span class="t-num">10</span>, .work = <span class="t-num">1</span>, .deadline = <span class="t-num">5</span>},
+</span><span class="ln" data-n="19">        {.name = <span class="t-str">&quot;buttons&quot;</span>, .period = <span class="t-num">50</span>, .work = <span class="t-num">2</span>, .deadline = <span class="t-num">50</span>},
+</span><span class="ln" data-n="20">        {.name = <span class="t-str">&quot;display&quot;</span>, .period = <span class="t-num">200</span>, .work = <span class="t-num">30</span>, .deadline = <span class="t-num">200</span>}
+</span><span class="ln" data-n="21">    };
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (now &lt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">bool</span> idle = <span class="t-key">true</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="28">            <span class="t-key">struct</span> job *j = &amp;jobs[i];
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">            <span class="t-key">if</span> (now &gt;= j-&gt;due) {
+</span><span class="ln" data-n="31">                now += j-&gt;work;                         <span class="t-com">/* do the job */</span>
+</span><span class="ln" data-n="32">                <span class="t-key">if</span> (now - j-&gt;due &gt; j-&gt;worst) {
+</span><span class="ln" data-n="33">                    j-&gt;worst = now - j-&gt;due;
+</span><span class="ln" data-n="34">                }
+</span><span class="ln" data-n="35">                j-&gt;due += j-&gt;period;
+</span><span class="ln" data-n="36">                idle = <span class="t-key">false</span>;
+</span><span class="ln" data-n="37">            }
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (idle) {
+</span><span class="ln" data-n="40">            now++;                                      <span class="t-com">/* nothing to do: wait */</span>
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="44">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: worst %d ms, deadline %d ms %s\n&quot;</span>, jobs[i].name, jobs[i].worst,
+</span><span class="ln" data-n="45">               jobs[i].deadline, jobs[i].worst &lt;= jobs[i].deadline ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic loop.c -o loop</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic loop.c -o loop">Copy</button></div><div class="cmd"><code>./loop</code><button type="button" class="copy" data-copy="./loop">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>valve: worst 24 ms, deadline 5 ms LATE
+buttons: worst 3 ms, deadline 50 ms ok
+display: worst 33 ms, deadline 200 ms ok</samp></pre></figure></details></section></div></div></div>
+<p>For this device, the valve is the most important job, because too much pressure is dangerous. And it is the only one that is late, and very late. Follow the first milliseconds, and you see why:</p>
+
+<figure class="diagram timeline" role="img" aria-label="The valve runs from 0 to 1, the buttons from 1 to 3, the display from 3 to 33. The valve is due again at 10, 20 and 30, but it runs only at 33, 34 and 35."><div aria-hidden="true"><div class="lane"><b>valve is due</b><div class="track"><span class="bar" style="left:0.00%;width:2.78%">due</span><span class="bar" style="left:27.78%;width:2.78%">due</span><span class="bar" style="left:55.56%;width:2.78%">due</span><span class="bar" style="left:83.33%;width:2.78%">due</span></div></div><div class="lane"><b>valve runs</b><div class="track"><span class="bar" style="left:0.00%;width:2.78%">runs</span><span class="bar" style="left:91.67%;width:8.33%">three times</span></div></div><div class="lane"><b>buttons run</b><div class="track"><span class="bar" style="left:2.78%;width:5.56%">runs</span></div></div><div class="lane"><b>display runs</b><div class="track"><span class="bar" style="left:8.33%;width:83.33%">draws everything</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:2.78%">1</span><span style="left:8.33%">3</span><span style="left:27.78%">10</span><span style="left:30.56%">11</span><span style="left:55.56%">20</span><span style="left:58.33%">21</span><span style="left:83.33%">30</span><span style="left:86.11%">31</span><span style="left:91.67%">33</span><span style="left:100.00%">36</span></div></div></div></figure>
+<p>At 10, the valve is due. But the loop is in the middle of the display, and nobody else gets a turn before the drawing is finished. This is at 33. Then the valve runs for its 1 millisecond, so it is finished at 34. The response time is 34 − 10 = 24 milliseconds.</p>
+<p>Now look at how much there is to do altogether. The valve needs 1 of every 10 milliseconds, that is 10 percent of the time. The buttons need 2 of 50, that is 4 percent. The display needs 30 of 200, 15 percent. Together, it is only 29 percent. The processor does <em>nothing</em> for more than two thirds of the time, and the valve is still late. So the problem is not that there is too little time. The time is given to the wrong job.</p>
+
+<h3 id="the-worst-case-of-a-loop">The worst case of a loop</h3>
+<p>In this run, the display began at 3, and the valve was due at 10. So a part of the drawing was already done. It can be worse. In a real device, the jobs do not always take the same time, so the moments shift. At some time, the valve will become due directly <em>after</em> the loop has asked for it. Then the loop first goes through all other jobs before it asks again. One such way through all jobs is called a <strong>round</strong>. So in the worst case:</p>
+<p><strong>response time = all other jobs, once each + the job itself</strong></p>
+<p>For the valve, this is 2 + 30 + 1 = 33 milliseconds. The deadline is 5, and 33 / 5 = 6.6. So the processor would have to be about 7 times as fast. And then it would do nothing for even more of the time.</p>
+<p>The formula is about a loop that has kept up until now. If a job becomes due several times during one long round, as the valve here, then the oldest of these jobs waits for the longest time, and the formula gives its response time. The others are done in the next rounds, one per round. But if the rounds are <em>always</em> longer than the period of a job, then more and more is left over, and the waiting grows without an end. Then no formula helps, there is too much work.</p>
+
+<h3 id="cutting-the-long-job-into-pieces">Cutting the long job into pieces</h3>
+<p>There is a better way than a faster processor, and you have already used it in chapter 18-05: cut the long job into pieces. The display does not have to be drawn all at once. It draws a small piece, remembers how far it has come, and returns. In the next round, it draws the next piece:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">pieces.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> piece;                          <span class="t-com">/* at most so much per round */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> left;                           <span class="t-com">/* so much is still to be done */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> due;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> worst;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* The same three jobs. Returns the worst response time of the valve. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">valve_worst</span>(<span class="t-key">int</span> display_piece)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> job jobs[] = {
+</span><span class="ln" data-n="17">        {.period = <span class="t-num">10</span>, .work = <span class="t-num">1</span>, .piece = <span class="t-num">1</span>, .left = <span class="t-num">1</span>},
+</span><span class="ln" data-n="18">        {.period = <span class="t-num">50</span>, .work = <span class="t-num">2</span>, .piece = <span class="t-num">2</span>, .left = <span class="t-num">2</span>},
+</span><span class="ln" data-n="19">        {.period = <span class="t-num">200</span>, .work = <span class="t-num">30</span>, .piece = display_piece, .left = <span class="t-num">30</span>}
+</span><span class="ln" data-n="20">    };
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (now &lt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">bool</span> idle = <span class="t-key">true</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="27">            <span class="t-key">struct</span> job *j = &amp;jobs[i];
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">            <span class="t-key">if</span> (now &gt;= j-&gt;due) {
+</span><span class="ln" data-n="30">                <span class="t-key">int</span> step = j-&gt;left &lt; j-&gt;piece ? j-&gt;left : j-&gt;piece;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">                now += step;
+</span><span class="ln" data-n="33">                j-&gt;left -= step;
+</span><span class="ln" data-n="34">                idle = <span class="t-key">false</span>;
+</span><span class="ln" data-n="35">                <span class="t-key">if</span> (j-&gt;left == <span class="t-num">0</span>) {                     <span class="t-com">/* the whole job is done */</span>
+</span><span class="ln" data-n="36">                    j-&gt;worst = now - j-&gt;due &gt; j-&gt;worst ? now - j-&gt;due : j-&gt;worst;
+</span><span class="ln" data-n="37">                    j-&gt;due += j-&gt;period;
+</span><span class="ln" data-n="38">                    j-&gt;left = j-&gt;work;
+</span><span class="ln" data-n="39">                }
+</span><span class="ln" data-n="40">            }
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (idle) {
+</span><span class="ln" data-n="43">            now++;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> jobs[<span class="t-num">0</span>].worst;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">const</span> <span class="t-key">int</span> pieces[] = {<span class="t-num">30</span>, <span class="t-num">10</span>, <span class="t-num">5</span>, <span class="t-num">2</span>};
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="54">        <span class="t-fn">printf</span>(<span class="t-str">&quot;pieces of %2d ms: valve seen %2d ms, calculated %2d ms\n&quot;</span>, pieces[i],
+</span><span class="ln" data-n="55">               <span class="t-fn">valve_worst</span>(pieces[i]), <span class="t-num">2</span> + pieces[i] + <span class="t-num">1</span>);
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic pieces.c -o pieces</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic pieces.c -o pieces">Copy</button></div><div class="cmd"><code>./pieces</code><button type="button" class="copy" data-copy="./pieces">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pieces of 30 ms: valve seen 24 ms, calculated 33 ms
+pieces of 10 ms: valve seen  6 ms, calculated 13 ms
+pieces of  5 ms: valve seen  5 ms, calculated  8 ms
+pieces of  2 ms: valve seen  2 ms, calculated  5 ms</samp></pre></figure></div></div></div>
+<p>&quot;Seen&quot; is the worst value in the simulation, &quot;calculated&quot; is the formula. It has changed a little: the valve now waits for only <em>one piece</em> of the display per round. So it is the buttons (2) + one piece + the valve itself (1). The calculated value is never smaller. A run shows only what has happened this time. The formula also covers the unlucky moments that have not come yet. For a hard deadline, only the calculated value counts.</p>
+<p>With pieces of 2 milliseconds, the valve is always in time. So a super loop <em>can</em> keep hard deadlines. Many devices are built in this way, and there is nothing wrong with it. But there is a price:</p>
+<ul>
+<li><strong>Every long job must be cut up by hand.</strong> The drawing becomes a <a href="18-06-state-machines.html">state machine</a> that notes where it has stopped. The same goes for calculations, and for writing to a memory card.</li>
+<li><strong>You cannot cut up everything.</strong> A function from a library that needs 30 milliseconds needs 30 milliseconds.</li>
+<li><strong>The long job itself takes longer.</strong> It needs several rounds, and in each one, the other jobs may come in between. The smaller the pieces, the more rounds.</li>
+<li><strong>Every new job makes all others later.</strong> The formula contains <em>all</em> jobs. Somebody adds a harmless log of 3 milliseconds, and the valve is late again.</li>
+</ul>
+
+<h2 id="tasks-interrupt-the-long-job">Tasks: interrupt the long job</h2>
+<p>What we really want is this: the display is written as one simple function that takes 30 milliseconds. And if the valve is due, the display stops where it is, the valve runs, and then the display goes on as if nothing had happened.</p>
+<p>An interrupt handler does just this with <code class="whole">main</code>. <strong>Tasks</strong> do it with each other. A task is a function with its own endless loop and its own stack. It is written as if it had the processor for itself:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">display_task</span>(<span class="t-key">void</span>)                 <span class="t-com">/* a sketch, not a finished program */</span>
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="4">        <span class="t-fn">draw_everything</span>();              <span class="t-com">/* 30 ms, in one piece */</span>
+</span><span class="ln" data-n="5">        <span class="t-fn">wait_until_next</span>(<span class="t-num">200</span>);
+</span><span class="ln" data-n="6">    }
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p>A word about names: a <em>job</em> is the work that is due at one moment, such as &quot;check the valve at 20&quot;. The <em>task</em> is the function that does all these jobs, one after the other.</p>
+<p>The part of the program that decides which task runs at the moment is called the <strong>scheduler</strong>. It belongs to a small operating system for microcontrollers, an <strong>RTOS</strong> (real-time operating system). <code class="whole">wait_until_next</code> is an invented name. In a real RTOS, there is such a function, and it does not wait in a loop. It tells the scheduler: &quot;I have nothing to do until then, let somebody else run.&quot;</p>
+<p>There are two kinds of schedulers:</p>
+<ul>
+<li><strong>Cooperative</strong>: a task runs until it says itself that it can pause. This is not very different from the super loop. If the display does not give the processor back, the valve waits.</li>
+<li><strong>Preemptive</strong>: the scheduler takes the processor away from a task when a more important one is due. The interrupted task does not notice. How important a task is, you decide yourself, when you write the program. How to choose well comes later in this part.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">One chess master, many boards</span></p><p>A chess master plays against ten people at the same time. There is only one master, who walks from board to board and makes one move at each. On every board, the pieces stay as they are while the master is away. So the master can come back and go on exactly there.</p>
+<p>The master is the processor. The boards are the tasks. The position on a board is what a task has on its own stack: its local variables, and the place where it was. For each opponent, it looks as if the master played only with them.</p>
+<p><strong>Where this breaks down:</strong> the master finishes a move before leaving. A preemptive scheduler takes the processor away in the middle of a move, with a piece in the air. For data that belong to only one task, this does not matter. For shared data, it is as dangerous as with <a href="18-03-sharing-data-with-interrupts.html">interrupts</a>.</p>
+</section>
+
+<h3 id="the-same-three-jobs-as-tasks">The same three jobs as tasks</h3>
+<p>This program simulates a preemptive scheduler. It goes through the time millisecond by millisecond. The tasks are in the order of their importance. In each millisecond, the first one that still has something to do may run. It also draws a picture: <code class="whole">#</code> means that the task is running, <code class="whole">.</code> that it is not:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tasks.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> due;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> left;                           <span class="t-com">/* so much is still to be done */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> worst;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">enum</span> { COUNT = <span class="t-num">3</span>, TIME = <span class="t-num">1000</span>, SHOWN = <span class="t-num">60</span> };
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> task tasks[COUNT] = {        <span class="t-com">/* the most important one first */</span>
+</span><span class="ln" data-n="18">        {.name = <span class="t-str">&quot;valve&quot;</span>, .period = <span class="t-num">10</span>, .work = <span class="t-num">1</span>, .deadline = <span class="t-num">5</span>},
+</span><span class="ln" data-n="19">        {.name = <span class="t-str">&quot;buttons&quot;</span>, .period = <span class="t-num">50</span>, .work = <span class="t-num">2</span>, .deadline = <span class="t-num">50</span>},
+</span><span class="ln" data-n="20">        {.name = <span class="t-str">&quot;display&quot;</span>, .period = <span class="t-num">200</span>, .work = <span class="t-num">30</span>, .deadline = <span class="t-num">200</span>}
+</span><span class="ln" data-n="21">    };
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> picture[COUNT][SHOWN + <span class="t-num">1</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> now = <span class="t-num">0</span>; now &lt; TIME; now++) {
+</span><span class="ln" data-n="25">        <span class="t-key">int</span> running = -<span class="t-num">1</span>;                               <span class="t-com">/* nobody */</span>
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="28">            <span class="t-key">if</span> (now % tasks[i].period == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">                tasks[i].due = now;
+</span><span class="ln" data-n="30">                tasks[i].left = tasks[i].work;
+</span><span class="ln" data-n="31">            }
+</span><span class="ln" data-n="32">            <span class="t-key">if</span> (running == -<span class="t-num">1</span> &amp;&amp; tasks[i].left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">                running = i;
+</span><span class="ln" data-n="34">            }
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (now &lt; SHOWN) {
+</span><span class="ln" data-n="37">            <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="38">                picture[i][now] = i == running ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;.&#x27;</span>;
+</span><span class="ln" data-n="39">            }
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (running &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="42">            <span class="t-key">struct</span> task *t = &amp;tasks[running];
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">            t-&gt;left--;                                  <span class="t-com">/* it runs for 1 ms */</span>
+</span><span class="ln" data-n="45">            <span class="t-key">if</span> (t-&gt;left == <span class="t-num">0</span> &amp;&amp; now + <span class="t-num">1</span> - t-&gt;due &gt; t-&gt;worst) {
+</span><span class="ln" data-n="46">                t-&gt;worst = now + <span class="t-num">1</span> - t-&gt;due;
+</span><span class="ln" data-n="47">            }
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="51">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-8s %s\n&quot;</span>, tasks[i].name, picture[i]);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="54">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: worst %d ms, deadline %d ms %s\n&quot;</span>, tasks[i].name, tasks[i].worst,
+</span><span class="ln" data-n="55">               tasks[i].deadline, tasks[i].worst &lt;= tasks[i].deadline ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic tasks.c -o tasks</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic tasks.c -o tasks">Copy</button></div><div class="cmd"><code>./tasks</code><button type="button" class="copy" data-copy="./tasks">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>valve    #.........#.........#.........#.........#.........#.........
+buttons  .##................................................##.......
+display  ...#######.#########.#########.#####........................
+valve: worst 1 ms, deadline 5 ms ok
+buttons: worst 3 ms, deadline 50 ms ok
+display: worst 36 ms, deadline 200 ms ok</samp></pre></figure></div></div></div>
+<p>Read the picture from left to right. One character is one millisecond. In no column are there two <code class="whole">#</code>, because there is only one processor. The display begins at 3 and is interrupted three times, at 10, 20 and 30. Each time, it goes on directly afterwards.</p>
+<p>(Why <code class="whole">now + 1</code> in the program? A task that runs in millisecond 0 is finished at the <em>end</em> of it, and this is time 1.)</p>
+<p>Compare it with the loop:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Loop: worst</th>
+  <th>Tasks: worst</th>
+  <th>Deadline</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>valve</td>
+  <td>24 ms</td>
+  <td>1 ms</td>
+  <td>5 ms</td>
+</tr>
+<tr>
+  <td>buttons</td>
+  <td>3 ms</td>
+  <td>3 ms</td>
+  <td>50 ms</td>
+</tr>
+<tr>
+  <td>display</td>
+  <td>33 ms</td>
+  <td>36 ms</td>
+  <td>200 ms</td>
+</tr>
+</tbody>
+</table>
+<p>The work has not become less, and the processor has not become faster. The display even needs 3 milliseconds longer, because it was interrupted three times. It does not care, because it has 200. Tasks do not <em>create</em> time. They give it to the job that needs it now.</p>
+<p>And there is a second advantage: with a preemptive scheduler, a new, unimportant task no longer makes the valve late. The new task runs only when all others have nothing to do.</p>
+
+<h3 id="what-tasks-cost">What tasks cost</h3>
+<table>
+<thead>
+<tr>
+  <th>Price</th>
+  <th>How much</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a stack for each task</td>
+  <td>often some hundred bytes to some kilobytes of RAM <em>each</em></td>
+</tr>
+<tr>
+  <td>changing from one task to the other</td>
+  <td>a few microseconds or less each time</td>
+</tr>
+<tr>
+  <td>shared data</td>
+  <td>every variable that two tasks use needs protection</td>
+</tr>
+<tr>
+  <td>finding mistakes</td>
+  <td>an error may show up only if the scheduler changes tasks at one certain moment</td>
+</tr>
+</tbody>
+</table>
+<p>So tasks are not simply &quot;better&quot;. A thermometer with one sensor and one display does not need them.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Do I need an RTOS?</span></p><p>Stay with the loop, plus interrupts, if every job is short, or can easily be cut into pieces. You need no additional code, and you can test everything on the PC.</p>
+<p>Think about an RTOS if several of these are true: there are long jobs <em>and</em> short deadlines, you use finished libraries that take long (network, file system, encryption), or several people work on different parts of the device.</p>
+<p>There is also a way in between, and it is often forgotten: put the one urgent job into the handler of a timer, and leave everything else in the loop. For our valve, this would be enough.</p>
+</section>
+
+<h2 id="watching-the-deadlines">Watching the deadlines</h2>
+<p>A calculation can contain a mistake, and a device changes over the years. So a good device checks by itself whether it is in time. It needs only a few lines for this:</p>
+
+<figure class="code"><figcaption><span class="file">deadline.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> DEADLINE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> DEADLINE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Watches one job. Set limit, and leave the others at 0. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> deadline {
+</span><span class="ln" data-n="8">    uint32_t limit;                     <span class="t-com">/* longest response time allowed */</span>
+</span><span class="ln" data-n="9">    uint32_t worst;                     <span class="t-com">/* longest one so far */</span>
+</span><span class="ln" data-n="10">    uint32_t late;                      <span class="t-com">/* so many times too late */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Call it when the job is finished. due: when it was due. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">deadline_done</span>(<span class="t-key">struct</span> deadline *d, uint32_t due, uint32_t now)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t response = now - due;      <span class="t-com">/* also right after an overflow */</span>
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (response &gt; d-&gt;worst) {
+</span><span class="ln" data-n="19">        d-&gt;worst = response;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (response &gt; d-&gt;limit) {
+</span><span class="ln" data-n="22">        d-&gt;late++;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>Now the super loop runs on our chip, with milliseconds from SysTick. To keep it short, there are only two jobs, without the buttons. The drawing is imitated by a loop that is busy for 30 milliseconds. The check of the valve is only a comment, so it needs nearly no time:</p>
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">monitor.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;deadline.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;                 <span class="t-com">/* milliseconds */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    ticks++;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Plays a long job. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t ms)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t start = ticks;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (ticks - start &lt; ms) {
+</span><span class="ln" data-n="19">        <span class="t-com">/* busy */</span>
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> deadline valve = {.limit = <span class="t-num">5</span>};
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> deadline display = {.limit = <span class="t-num">200</span>};
+</span><span class="ln" data-n="27">    uint32_t valve_due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    uint32_t display_due = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (ticks &lt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (ticks - valve_due &lt; <span class="t-num">0x80000000u</span>) {          <span class="t-com">/* due, or already past */</span>
+</span><span class="ln" data-n="33">            <span class="t-com">/* here, the valve would be checked */</span>
+</span><span class="ln" data-n="34">            <span class="t-fn">deadline_done</span>(&amp;valve, valve_due, ticks);
+</span><span class="ln" data-n="35">            valve_due += <span class="t-num">10</span>;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (ticks - display_due &lt; <span class="t-num">0x80000000u</span>) {
+</span><span class="ln" data-n="38">            <span class="t-fn">work</span>(<span class="t-num">30</span>);
+</span><span class="ln" data-n="39">            <span class="t-fn">deadline_done</span>(&amp;display, display_due, ticks);
+</span><span class="ln" data-n="40">            display_due += <span class="t-num">200</span>;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;valve: worst&quot;</span>, valve.worst);
+</span><span class="ln" data-n="44">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;       late&quot;</span>, valve.late);
+</span><span class="ln" data-n="45">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;display: worst&quot;</span>, display.worst);
+</span><span class="ln" data-n="46">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;         late&quot;</span>, display.late);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre></figure>
+<p>(As in the last chapters, <code class="whole">build</code> stands for the long command with <code class="whole">arm-none-eabi-gcc</code>, and <code class="whole">board</code> for the one that starts QEMU.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build monitor.c -o monitor.elf</kbd>
+<kbd>$ board -kernel monitor.elf</kbd>
+valve: worst 30
+       late 13
+display: worst 30
+         late 0</samp></pre></figure>
+<p>The comparison with <code class="whole">0x80000000u</code> needs an explanation. <code class="whole">valve_due</code> is the <em>next</em> moment, so it is often still in the future. If it is 40 and <code class="whole">ticks</code> is 37, then <code class="whole">ticks - valve_due</code> is −3, and for an unsigned type, this is a huge number, more than 4 billion. If the moment has passed, the difference is small. So &quot;smaller than half of all numbers&quot; means &quot;it is due&quot;. This also works when the counter overflows after 49.7 days.</p>
+<p>The valve is late, as in the simulation. But look at the numbers: the simulation has seen 24 milliseconds, and here it is 30. Why?</p>
+<p>The display is drawn five times in this second, at 0, 200, 400, 600 and 800. Normally, the loop serves the valve first, and then the drawing begins. The valve is due again 10, 20 and 30 milliseconds after that. <code class="whole">valve_due</code> only grows by 10 for each check, so the loop catches up on all three, one per round. When the drawing is finished at 30, they have waited 20, 10 and 0 milliseconds. So two of the three are later than 5.</p>
+<p>But at 200, for example, both jobs are due at the same moment. The loop asks for the valve while <code class="whole">ticks</code> is still 199: not due. Directly afterwards, <code class="whole">ticks</code> changes to 200. The loop asks for the display: due! So the drawing begins <em>before</em> the valve, and the valve waits for the whole 30 milliseconds. Then three of its checks are late: after 30, 20 and 10 milliseconds. The number 13 fits this: three drawings with 3 late checks each, and two drawings with only 2, make 9 + 4 = 13.</p>
+<p>This is just the unlucky moment that the formula warned us about. The simulation has never shown it, because there, <code class="whole">now</code> never changes between the <code class="whole">if</code> for the valve and the <code class="whole">if</code> for the display. (One can avoid this case by reading <code class="whole">ticks</code> only once per round, into a variable <code class="whole">now</code>. But for a job that is started by something from outside, such as a pressed button, this does not help.)</p>
+<p>What should a device do if <code class="whole">late</code> is no longer 0?</p>
+<ul>
+<li><strong>Soft:</strong> count, and and print the number when somebody asks the device how it is, as the <code class="whole">status</code> command of our thermostat does.</li>
+<li><strong>Firm:</strong> throw the late result away, take the next one, and count.</li>
+<li><strong>Hard:</strong> go into the safe state at once: valve closed, saw off. Then note it, as with a <a href="18-13-decoding-a-hardfault.html">crash</a>. A device that has missed one hard deadline does not know whether it will keep the next one.</li>
+</ul>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The stopwatch starts too late</span></p><p>This program measures how long the valve job takes, and compares it with the deadline. It uses the numbers of our loop: the job was due at 10, it got its turn at 33, and it was finished at 34.</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">stopwatch.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* BROKEN - do not copy: the waiting time is missing. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { DEADLINE = <span class="t-num">5</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> due = <span class="t-num">10</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> begin = <span class="t-num">33</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> end = <span class="t-num">34</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> response = end - begin;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;due at %d, response %d ms: %s\n&quot;</span>, due, response, response &lt;= DEADLINE ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic stopwatch.c -o stopwatch</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic stopwatch.c -o stopwatch">Copy</button></div><div class="cmd"><code>./stopwatch</code><button type="button" class="copy" data-copy="./stopwatch">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>due at 10, response 1 ms: ok</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> &quot;ok&quot;, always, while the pressure rises. No tool reports anything, because the C is correct.</p>
+<p><strong>Why:</strong> <code class="whole">end - begin</code> is only the time that the job <em>works</em>. The 23 milliseconds that it had to wait are missing. This happens easily, because the code of the job can only see when it begins itself.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">stopwatch-fixed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { DEADLINE = <span class="t-num">5</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> due = <span class="t-num">10</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> end = <span class="t-num">34</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> response = end - due;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;due at %d, response %d ms: %s\n&quot;</span>, due, response, response &lt;= DEADLINE ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic stopwatch-fixed.c -o stopwatch-fixed</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic stopwatch-fixed.c -o stopwatch-fixed">Copy</button></div><div class="cmd"><code>./stopwatch-fixed</code><button type="button" class="copy" data-copy="./stopwatch-fixed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>due at 10, response 24 ms: LATE</samp></pre></figure></div></div></div>
+<p><strong>How to avoid it:</strong> the stopwatch starts with the <em>event</em>. For a regular job, this is the planned time, <code class="whole">due</code>. For an interrupt, let the hardware note the time, as with <a href="17-04-input-capture-and-encoders.html">input capture</a>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The average is fine</span></p><p>Somebody has measured a job a hundred times. The deadline is 10 milliseconds:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">average.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* BROKEN - do not copy: an average cannot prove that a deadline is kept. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { RUNS = <span class="t-num">100</span>, DEADLINE = <span class="t-num">10</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; RUNS; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">int</span> response = i == <span class="t-num">70</span> ? <span class="t-num">60</span> : <span class="t-num">2</span>;        <span class="t-com">/* one run is slow */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        total += response;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;average %.2f ms: %s\n&quot;</span>, (<span class="t-key">double</span>)total / RUNS, total &lt;= DEADLINE * RUNS ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic average.c -o average</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic average.c -o average">Copy</button></div><div class="cmd"><code>./average</code><button type="button" class="copy" data-copy="./average">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>average 2.58 ms: ok</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> &quot;ok&quot;, with a lot of room.</p>
+<p><strong>Why:</strong> 99 runs took 2 milliseconds, and one took 60, six times as long as allowed. In the average, it disappears among the others.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">average-fixed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { RUNS = <span class="t-num">100</span>, DEADLINE = <span class="t-num">10</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> worst = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; RUNS; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">int</span> response = i == <span class="t-num">70</span> ? <span class="t-num">60</span> : <span class="t-num">2</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        worst = response &gt; worst ? response : worst;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;worst %d ms: %s\n&quot;</span>, worst, worst &lt;= DEADLINE ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic average-fixed.c -o average-fixed</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic average-fixed.c -o average-fixed">Copy</button></div><div class="cmd"><code>./average-fixed</code><button type="button" class="copy" data-copy="./average-fixed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>worst 60 ms: LATE</samp></pre></figure></div></div></div>
+<p><strong>How to avoid it:</strong> always keep the largest value, and the number of misses. And remember that even the largest <em>measured</em> value is not the largest <em>possible</em> one.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>&quot;We take a faster processor.&quot; The formula of the loop shows that this often helps less than a better order.</li>
+<li>A deadline that nobody has calculated, such as &quot;as fast as possible&quot;. Then nobody can test it either.</li>
+<li>Everything is declared to be hard. Then nothing is more important than anything else, and the menu fights against the saw.</li>
+<li>The time for the sensor and the motor is forgotten. Only what remains is for the program.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is a missed deadline an error of the C program?</strong> Not for the compiler, and for no tool that you know. They check <em>what</em> a program does. Nobody except you knows <em>when</em> it has to be done.</p>
+<p><strong>Why does the display take longer with tasks? That sounds like a step back.</strong> It is finished 3 milliseconds later, but still far before its deadline. A job that is finished earlier than necessary has no advantage from this. A job that is late can destroy the machine.</p>
+<p><strong>Can the loop not ask for the valve more often, for example after every other job?</strong> Yes, and this is sometimes done. But the 30 milliseconds of the display stay in one piece, and during this time, the loop cannot ask for anything.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="three-kinds-of-events">Three kinds of events</h2><span class="tag">Deeper</span></summary><p>For a calculation, it matters how often a job can be due. There are three cases:</p>
+<ul>
+<li><strong>Periodic</strong>: at fixed intervals, such as our valve every 10 milliseconds. This is the simplest case.</li>
+<li><strong>Sporadic</strong>: at any time, but there is a smallest distance between two events. A character on a serial port with 115,200 baud comes at any moment, but the next one is at least 87 microseconds later (10 bits / 115,200 per second).</li>
+<li><strong>Aperiodic</strong>: at any time, and as often as it likes. For such a job, <em>nobody</em> can promise a deadline. If there are enough events, every processor is too slow.</li>
+</ul>
+<p>So with an aperiodic event, one makes a sporadic one out of it, by force. A button is only accepted every 20 milliseconds. A network interface takes at most a certain number of messages per millisecond and throws the others away. You have already done this in <a href="17-02-button-debounce.html">debouncing</a>, perhaps without noticing that you have also protected all other jobs.</p>
+</details>
+<details class="tier tier-deeper"><summary><h2 id="can-linux-do-real-time">Can Linux do real time?</h2><span class="tag">Deeper</span></summary><p>A normal Linux is made for getting a lot done on average. Usually, a program gets its turn at once. But the kernel gives no promise for the worst case.</p>
+<p>For many years, there was a set of changes to the kernel with the name PREEMPT_RT. With it, nearly everything in the kernel can be interrupted, so the waiting times become short and can be estimated. Since version 6.12 from the end of 2024, it is part of the normal kernel, as an option that one switches on when building it. Machines in factories and sound studios use this.</p>
+<p>It is still a large system with millions of lines, written by thousands of people, and nobody can calculate its worst case exactly. So for a hard deadline in the range of microseconds, one often takes both: a processor with Linux for the display and the network, and a small microcontroller beside it for the motor. Some chips even contain both.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-01/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">The worst case of a loop</span></h3><p>What does this program print? Use the formula, and calculate it by hand first.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> job {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { COUNT = <span class="t-num">3</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> job jobs[COUNT] = {
+</span><span class="ln" data-n="12">    {<span class="t-str">&quot;motor&quot;</span>, <span class="t-num">2</span>, <span class="t-num">10</span>}, {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">8</span>, <span class="t-num">20</span>}, {<span class="t-str">&quot;lamp&quot;</span>, <span class="t-num">3</span>, <span class="t-num">15</span>}
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">int</span> response = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; COUNT; k++) {
+</span><span class="ln" data-n="21">            response += jobs[k].work;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d of %d %s\n&quot;</span>, jobs[i].name, response, jobs[i].deadline,
+</span><span class="ln" data-n="24">               response &lt;= jobs[i].deadline ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;LATE&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then the radio is cut into pieces. How long may one piece be at most, so that all three jobs are in time?</p>
+
+<details class="hint"><summary>Hint</summary><p>&quot;All others once, plus the job itself&quot; is the same sum for every job that is done in one piece.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the second question, begin with the motor. It may wait for the lamp and one piece of the radio. Afterwards, count how many rounds the radio needs, and how long they take.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>motor 13 of 10 LATE
+radio 13 of 20 ok
+lamp 13 of 15 ok</samp></pre></figure>
+<p>One whole round takes 2 + 8 + 3 = 13 milliseconds, and this is the worst response time of every job that is done in one piece. For the motor, it may be at most 10. So 2 + piece + 3 must be at most 10, and a piece can have 5 milliseconds.</p>
+<p>With this, the radio needs two rounds, for 5 and for 3 milliseconds. In each round, the motor (2) and the lamp (3) may also run. So the rounds take 10 and 8 milliseconds, together 18. The deadline of the radio is 20, so it is in time, too.</p>
+<p>Smaller pieces are not always better. With 3 milliseconds, the radio needs three rounds, for 3, 3 and 2. They take 8 + 8 + 7 = 23 milliseconds, and now the radio is late.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Who may run?</span></h3><p>Complete <code class="whole">choose</code>. It returns the index of the task that may run: the one with the largest <code class="whole">priority</code> among those that are ready. If two have the same priority, the first one in the array wins. If nobody is ready, it returns -1.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> priority;                       <span class="t-com">/* here, a larger number is more important */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> ready;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)tasks;
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)count;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> task tasks[] = {
+</span><span class="ln" data-n="21">        {<span class="t-str">&quot;display&quot;</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;valve&quot;</span>, <span class="t-num">9</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;log&quot;</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;buttons&quot;</span>, <span class="t-num">5</span>, <span class="t-key">true</span>}
+</span><span class="ln" data-n="22">    };
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> running = <span class="t-fn">choose</span>(tasks, <span class="t-num">4</span>);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (running &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, tasks[running].name);
+</span><span class="ln" data-n="27">        tasks[running].ready = <span class="t-key">false</span>;           <span class="t-com">/* it has finished */</span>
+</span><span class="ln" data-n="28">        running = <span class="t-fn">choose</span>(tasks, <span class="t-num">4</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;nobody\n&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<p>The output should be <code class="whole">valve</code>, <code class="whole">buttons</code>, <code class="whole">display</code>, <code class="whole">log</code>, <code class="whole">nobody</code>, one per line.</p>
+
+<details class="hint"><summary>Hint</summary><p>Begin with <code class="whole">best = -1</code>. A task becomes the best one if it is ready, and if there is no best one yet or its priority is larger.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> priority;                       <span class="t-com">/* here, a larger number is more important */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> ready;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">choose</span>(<span class="t-key">const</span> <span class="t-key">struct</span> task tasks[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> best = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (tasks[i].ready &amp;&amp; (best == -<span class="t-num">1</span> || tasks[i].priority &gt; tasks[best].priority)) {
+</span><span class="ln" data-n="16">            best = i;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> task tasks[] = {
+</span><span class="ln" data-n="25">        {<span class="t-str">&quot;display&quot;</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;valve&quot;</span>, <span class="t-num">9</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;log&quot;</span>, <span class="t-num">1</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;buttons&quot;</span>, <span class="t-num">5</span>, <span class="t-key">true</span>}
+</span><span class="ln" data-n="26">    };
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> running = <span class="t-fn">choose</span>(tasks, <span class="t-num">4</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (running &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, tasks[running].name);
+</span><span class="ln" data-n="31">        tasks[running].ready = <span class="t-key">false</span>;           <span class="t-com">/* it has finished */</span>
+</span><span class="ln" data-n="32">        running = <span class="t-fn">choose</span>(tasks, <span class="t-num">4</span>);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;nobody\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>valve
+buttons
+display
+log
+nobody</samp></pre></figure></div></div></div>
+<p>This small function is the heart of many schedulers. With <code class="whole">&gt;</code>, the first one of two equal tasks wins. With <code class="whole">&gt;=</code>, it would be the last one.</p>
+</details><p>Save your program as <code>my-work/19-01/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-01 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-01 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-01#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Cut it into pieces</span></h3><p>In this program, <code class="whole">draw</code> draws six rows in one go, and the valve has to wait. Change <code class="whole">draw</code> so that each call draws only <em>one</em> row, and returns <code class="whole">true</code> when the last row has been drawn. Do not change <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROWS = <span class="t-num">6</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">check_valve</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;valve\n&quot;</span>);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Returns true when the whole picture is finished. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">draw</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> row = <span class="t-num">0</span>; row &lt; ROWS; row++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;  row %d\n&quot;</span>, row);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> picture = <span class="t-num">0</span>; picture &lt; <span class="t-num">2</span>; picture++) {
+</span><span class="ln" data-n="23">        <span class="t-key">bool</span> finished = <span class="t-key">false</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">while</span> (!finished) {
+</span><span class="ln" data-n="26">            <span class="t-fn">check_valve</span>();
+</span><span class="ln" data-n="27">            finished = <span class="t-fn">draw</span>();
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;picture %d finished\n&quot;</span>, picture);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<p>In the output, there should be one line <code class="whole">valve</code> before each row. The second picture must begin with row 0 again.</p>
+
+<details class="hint"><summary>Hint</summary><p>The number of the row must survive the end of the function. You know the word for this from <a href="04-15-storage-durations.html">Storage durations</a>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After the last row, set the number back to 0, and return <code class="whole">true</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROWS = <span class="t-num">6</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">check_valve</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;valve\n&quot;</span>);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Draws one row. Returns true when the whole picture is finished. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">draw</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">static</span> <span class="t-key">int</span> row = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;  row %d\n&quot;</span>, row);
+</span><span class="ln" data-n="17">    row++;
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (row == ROWS) {
+</span><span class="ln" data-n="19">        row = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> picture = <span class="t-num">0</span>; picture &lt; <span class="t-num">2</span>; picture++) {
+</span><span class="ln" data-n="28">        <span class="t-key">bool</span> finished = <span class="t-key">false</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-key">while</span> (!finished) {
+</span><span class="ln" data-n="31">            <span class="t-fn">check_valve</span>();
+</span><span class="ln" data-n="32">            finished = <span class="t-fn">draw</span>();
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;picture %d finished\n&quot;</span>, picture);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>valve
+  row 0
+valve
+  row 1
+valve
+  row 2
+valve
+  row 3
+valve
+  row 4
+valve
+  row 5
+picture 0 finished
+valve
+  row 0
+valve
+  row 1
+valve
+  row 2
+valve
+  row 3
+valve
+  row 4
+valve
+  row 5
+picture 1 finished</samp></pre></figure></div></div></div>
+<p>The variable <code class="whole">i</code> of a loop has become a <code class="whole">static</code> variable, and the loop itself is now outside. This is the work that a preemptive scheduler saves you: there, <code class="whole">draw</code> could stay as it was.</p>
+</details><p>Save your program as <code>my-work/19-01/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-01 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-01 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-01#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How much time is left?</span></h3><p>Write <code class="whole">ex4.c</code>. It calculates the deadline for a light barrier, as in the example with the saw. It is called with five whole numbers:</p>
+<p><code>./ex4 DISTANCE SPEED SENSOR STOP PERIOD</code></p>
+<ul>
+<li>DISTANCE: from the light barrier to the blade, in millimetres</li>
+<li>SPEED: of the hand, in millimetres per second</li>
+<li>SENSOR, STOP: how long the light barrier and the brake need, in milliseconds</li>
+<li>PERIOD: how often the program looks at the pin, in milliseconds</li>
+</ul>
+<p>For <code class="whole">./ex4 400 2000 15 120 50</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">hand 200 ms
+</span><span class="ln" data-n="2">program 65 ms
+</span><span class="ln" data-n="3">response at most 15 ms
+</span></code></pre></figure>
+<p>The second line is hand − SENSOR − STOP. The third one is this minus PERIOD. Round the time of the hand <em>down</em> to whole milliseconds. If the third number would be less than 1, print <code class="whole">too slow</code> in place of the third line, and end with exit status 1. Otherwise, the exit status is 0.</p>
+<p>All numbers are from 1 to 100,000. For anything else, print <code>Usage: ex4 DISTANCE SPEED SENSOR STOP PERIOD</code> on stderr, and end with 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Time is distance divided by speed. In milliseconds, it is <code class="whole">distance * 1000 / speed</code>. Multiply first.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Read the five numbers in a loop into an array, with <code class="whole">strtol</code> as in earlier chapters.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { DISTANCE, SPEED, SENSOR, STOP, PERIOD, COUNT };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> *value)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    *value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *value &gt;= <span class="t-num">1</span> &amp;&amp; *value &lt;= <span class="t-num">100000</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> n[COUNT] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> ok = argc == COUNT + <span class="t-num">1</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; ok &amp;&amp; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="21">        ok = <span class="t-fn">parse</span>(argv[i + <span class="t-num">1</span>], &amp;n[i]);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (!ok) {
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 DISTANCE SPEED SENSOR STOP PERIOD\n&quot;</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> hand = n[DISTANCE] * <span class="t-num">1000</span> / n[SPEED];
+</span><span class="ln" data-n="29">    <span class="t-key">long</span> program = hand - n[SENSOR] - n[STOP];
+</span><span class="ln" data-n="30">    <span class="t-key">long</span> response = program - n[PERIOD];
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hand %ld ms\n&quot;</span>, hand);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;program %ld ms\n&quot;</span>, program);
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> (response &lt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="35">        <span class="t-fn">printf</span>(<span class="t-str">&quot;too slow\n&quot;</span>);
+</span><span class="ln" data-n="36">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;response at most %ld ms\n&quot;</span>, response);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 400 2000 15 120 50</code><button type="button" class="copy" data-copy="./ex4 400 2000 15 120 50">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 400 2000 15 120 50)</span></figcaption><pre tabindex="0"><samp>hand 200 ms
+program 65 ms
+response at most 15 ms</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 300 2000 15 120 50; exit status 1)</span></figcaption><pre tabindex="0"><samp>hand 150 ms
+program 15 ms
+too slow</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 400 0 15 120 50; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 DISTANCE SPEED SENSOR STOP PERIOD</samp></pre></figure></div></div></div>
+<p>Why down, and not to the nearest number? 199.9 milliseconds are not 200. With a deadline, one always rounds to the side that is safe. In the second example, the light barrier is only 100 millimetres closer, and the program can no longer make it, however fast it is, as long as it looks only every 50 milliseconds.</p>
+</details><p>Save your program as <code>my-work/19-01/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-01 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-01 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-01#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own simulator</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 TIME</code> simulates a preemptive scheduler for TIME milliseconds (1 to 1000). It reads one task per line from standard input, the most important one first: <code>NAME PERIOD WORK DEADLINE</code>. For <code class="whole">./ex5 30</code> and the lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">fast 5 2 5
+</span><span class="ln" data-n="2">slow 15 6 15
+</span><span class="ln" data-n="3">idle 30 4 12
+</span></code></pre></figure>
+<p>it prints a picture and a report:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">fast     <span class="t-com">##...##...##...##...##...##...</span>
+</span><span class="ln" data-n="2">slow     ..<span class="t-com">###..###.......###..###.....</span>
+</span><span class="ln" data-n="3">idle     ............<span class="t-com">###............#..</span>
+</span><span class="ln" data-n="4">fast: worst 2 of 5, late 0
+</span><span class="ln" data-n="5">slow: worst 10 of 15, late 0
+</span><span class="ln" data-n="6">idle: worst 28 of 12, late 1
+</span></code></pre></figure>
+<p>The rules:</p>
+<ul>
+<li>All tasks are due at 0, and then every PERIOD milliseconds. In each millisecond, the first task in the list that has something left to do runs.</li>
+<li>&quot;worst&quot; is the longest response time of all jobs that were finished, or 0 if there was none.</li>
+<li>A job is late if it is finished after its deadline. It is also late if it is not finished when the next job of the same task is due. In this case, the rest of the old job is dropped. What is not finished when the simulation ends is not counted at all.</li>
+<li>In the picture, the name is printed with <code class="whole">%-8s</code>.</li>
+<li>The exit status is 0 if nothing was late, otherwise 1.</li>
+</ul>
+<p>NAME has at most 8 characters. PERIOD is from 1 to 1000, WORK and DEADLINE are from 1 to PERIOD. There are from 1 to 10 tasks. A line that does not follow these rules, also an empty one or one with something extra at the end, or an 11th line: <code class="whole">line N: wrong</code> on stderr and exit status 2. No task at all: <code class="whole">no tasks</code> on stderr and 2. A wrong TIME: <code class="whole">Usage: ex5 TIME</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Begin with <code class="whole">tasks.c</code>. New are the reading, and counting what is late.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When a task is due and <code class="whole">left</code> is still larger than 0, the old job was not finished in time. Count this before you set <code class="whole">left</code> to the new work.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">10</span>, LONGEST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">9</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> period;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> work;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> deadline;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> due;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> left;
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> worst;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> late;
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> picture[LONGEST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">char</span> name[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%9s %d %d %d %1s&quot;</span>, name, &amp;t-&gt;period, &amp;t-&gt;work, &amp;t-&gt;deadline, rest) != <span class="t-num">4</span>
+</span><span class="ln" data-n="27">        || name[<span class="t-num">8</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">snprintf</span>(t-&gt;name, <span class="t-key">sizeof</span> t-&gt;name, <span class="t-str">&quot;%.8s&quot;</span>, name);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> t-&gt;period &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;period &lt;= LONGEST &amp;&amp; t-&gt;work &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;work &lt;= t-&gt;period
+</span><span class="ln" data-n="32">           &amp;&amp; t-&gt;deadline &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;deadline &lt;= t-&gt;period;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-com">/* One millisecond. */</span>
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">step</span>(<span class="t-key">int</span> count, <span class="t-key">int</span> now)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">struct</span> task *running = NULL;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="41">        <span class="t-key">struct</span> task *t = &amp;tasks[i];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (now % t-&gt;period == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            t-&gt;late += t-&gt;left &gt; <span class="t-num">0</span>;             <span class="t-com">/* the old job is not finished */</span>
+</span><span class="ln" data-n="45">            t-&gt;left = t-&gt;work;
+</span><span class="ln" data-n="46">            t-&gt;due = now;
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (running == NULL &amp;&amp; t-&gt;left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">            running = t;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        t-&gt;picture[now] = running == t ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;.&#x27;</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (running != NULL) {
+</span><span class="ln" data-n="54">        running-&gt;left--;
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (running-&gt;left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">            <span class="t-key">int</span> response = now + <span class="t-num">1</span> - running-&gt;due;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">            running-&gt;worst = response &gt; running-&gt;worst ? response : running-&gt;worst;
+</span><span class="ln" data-n="59">            running-&gt;late += response &gt; running-&gt;deadline;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="67">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="68">    <span class="t-key">long</span> time = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="69">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">    <span class="t-key">int</span> late = <span class="t-num">0</span>;
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || time &lt; <span class="t-num">1</span> || time &gt; LONGEST) {
+</span><span class="ln" data-n="73">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 TIME\n&quot;</span>);
+</span><span class="ln" data-n="74">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="77">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;tasks[count])) {
+</span><span class="ln" data-n="78">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="79">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">        }
+</span><span class="ln" data-n="81">        count++;
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="84">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no tasks\n&quot;</span>);
+</span><span class="ln" data-n="85">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-key">for</span> (<span class="t-key">int</span> now = <span class="t-num">0</span>; now &lt; time; now++) {
+</span><span class="ln" data-n="88">        <span class="t-fn">step</span>(count, now);
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="91">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-8s %s\n&quot;</span>, tasks[i].name, tasks[i].picture);
+</span><span class="ln" data-n="92">    }
+</span><span class="ln" data-n="93">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="94">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: worst %d of %d, late %d\n&quot;</span>, tasks[i].name, tasks[i].worst, tasks[i].deadline,
+</span><span class="ln" data-n="95">               tasks[i].late);
+</span><span class="ln" data-n="96">        late += tasks[i].late;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    <span class="t-key">return</span> late &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="99">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 30</code><button type="button" class="copy" data-copy="./ex5 30">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 30; exit status 1)</span></figcaption><pre tabindex="0"><samp>fast     ##...##...##...##...##...##...
+slow     ..###..###.......###..###.....
+idle     ............###............#..
+fast: worst 2 of 5, late 0
+slow: worst 10 of 15, late 0
+idle: worst 28 of 12, late 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20; exit status 1)</span></figcaption><pre tabindex="0"><samp>a        ##..##..##..##..##..
+b        ..##..##..##..##..##
+a: worst 2 of 4, late 0
+b: worst 5 of 5, late 2</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20)</span></figcaption><pre tabindex="0"><samp>valve    #.........#.........
+valve: worst 1 of 5, late 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20; exit status 2)</span></figcaption><pre tabindex="0"><samp>a 4 5 4
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20; exit status 2)</span></figcaption><pre tabindex="0"><samp>no tasks</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 TIME</samp></pre></figure></div></div></div>
+<p>Try your own numbers with it. In the second example, <code class="whole">a</code> needs 2 of 4 milliseconds and <code class="whole">b</code> 3 of 5. This is 50 and 60 percent, together 110 percent. No scheduler in the world can manage this. But in the first example, the tasks need only 40 + 40 + 13 = 93 percent, and <code class="whole">idle</code> is late all the same. So how can one know <em>beforehand</em> whether a set of tasks will be in time? This is the subject of a later chapter in this part, &quot;Will it meet its deadline?&quot;.</p>
+</details><p>Save your program as <code>my-work/19-01/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-01 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-01 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-01#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What makes a system a real-time system?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It is especially fast.</span><span class="fb" hidden>A slow system can be one, if its deadlines are long.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>Its results must be right, and must come before their deadline.</span><span class="fb" hidden>Yes. The time is part of being correct.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It knows the date and the time of day.</span><span class="fb" hidden>This is the job of an RTC. The names are only similar.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Not &quot;fast&quot;, but &quot;certainly in time&quot;.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In a video call, a picture that arrives too late is thrown away, and the call goes on. Which kind of deadline is this?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>hard</span><span class="fb" hidden>Then one late picture would be a failure of the whole device.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>soft</span><span class="fb" hidden>Then the late picture would still be shown.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>firm</span><span class="fb" hidden>Yes. A late result is worthless, but a few misses can be tolerated.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Ask first whether a miss is a failure, then whether the result is still useful.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A super loop has jobs of 1, 4 and 20 milliseconds. How long is the worst response time of the first one?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>25 milliseconds</span><span class="fb" hidden>Yes. All others once, and the job itself: 4 + 20 + 1.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>1 millisecond</span><span class="fb" hidden>This is only its own work, without waiting.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>20 milliseconds</span><span class="fb" hidden>The other two are missing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The event may come directly after the loop has asked for it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does a preemptive scheduler change?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>All jobs are finished sooner.</span><span class="fb" hidden>The less important ones are finished later.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The processor has less to do.</span><span class="fb" hidden>It even has a little more to do, for changing tasks.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>A more important task no longer waits until a long one is finished.</span><span class="fb" hidden>Yes. The long one is interrupted.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Tasks do not create time. They give it to the job that needs it now.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program looks at a pin every 20 ms. The job is finished at most 3 ms after it is due. How long can it take from the change of the pin until the job is finished?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>3 ms</span><span class="fb" hidden>The pin may have changed directly after the last look.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>nearly 23 ms</span><span class="fb" hidden>Yes. The period plus the response time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>20 ms</span><span class="fb" hidden>The response time comes on top.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The period is part of the reaction.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A result has to be right and in time. Real time means &quot;certainly&quot;, not &quot;fast&quot;.</li>
+<li>Response time: from &quot;due&quot; to &quot;finished&quot;, with waiting. Deadline: the longest one allowed.</li>
+<li>Hard: never late. Firm: late is worthless. Soft: late is only unpleasant.</li>
+<li>A deadline comes from the real world. Subtract the time of the sensor, of the brake or motor, and the period.</li>
+<li>Super loop: all other jobs once, plus the job itself. Cut long jobs into pieces.</li>
+<li>Task: a function with its own loop and its own stack. A preemptive scheduler interrupts the less important one.</li>
+<li>Tasks cost RAM, some time, and care with shared data.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the processor has little to do, but something is late</td>
+  <td>one long job blocks the loop</td>
+</tr>
+<tr>
+  <td>&quot;ok&quot;, but the device reacts too late</td>
+  <td>the watch starts with the job, not with the event</td>
+</tr>
+<tr>
+  <td>a good average</td>
+  <td>ask for the worst value</td>
+</tr>
+<tr>
+  <td>a new feature makes something else late</td>
+  <td>in a loop, everybody waits for everybody</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A preemptive scheduler takes the processor away from a function in the middle of a line, and later gives it back as if nothing had happened. How can that work? In the next chapter, you build it yourself. It is smaller than you might think.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-01-what-real-time-means"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-99-wrap-up.html"><small>Previous</small>Part 18 wrap-up</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
