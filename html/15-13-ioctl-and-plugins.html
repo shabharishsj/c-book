@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ioctl and plugins - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-13" data-slug="15-13-ioctl-and-plugins">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>ioctl and plugins</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-13</p>
+<h1>ioctl and plugins</h1>
+<p>In 1998, the company Valve published the game Half-Life. In early 1999, Minh Le, a student, wanted to make a completely different game out of it: police against terrorists, two teams on the network. He did not work at Valve, and did not have the source code of the game's engine, the part that draws the world and moves the figures.</p>
+<p>He did not need it. The programmers of Half-Life had divided their program into two parts. The engine was one file. The <em>rules</em> of the game, so what a weapon does, when somebody dies, who wins, were in a second file, a library. When the engine was started, it loaded this library from a folder, and the player could choose a different folder at the start. In April 1999, Valve published the source code of this second part, so that everybody could see which functions the engine expected there.</p>
+<p>So Minh Le and Jess Cliffe wrote other rules, compiled them into a library of their own, and put it into a new folder. The engine loaded it, and did not notice any difference. The new game was called Counter-Strike. It became so popular that Valve bought it, and employed its makers.</p>
+<p>A program that loads a part of itself only while it is running can do things its makers never thought of. In C, this needs three functions. In this chapter, you will build such a program. And in the second half, you will see how the kernel solves a related problem: how can <em>one</em> interface be enough for devices that did not even exist when it was designed?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Load a library while the program is running, and call a function in it</li>
+<li>Design a plugin interface that survives changes</li>
+<li>Avoid the typical mistakes with types, versions and unloading</li>
+<li>Ask devices for special things with <code class="whole">ioctl</code></li>
+<li>Say when a table of functions is a good idea</li>
+</ul>
+</section>
+
+<h2 id="calling-a-function-by-its-name">Calling a function by its name</h2>
+<p>Normally, the linker connects a call with its function, before the program starts. With <strong><code class="whole">dlopen</code></strong>, you do it yourself, at any time:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">dlopen(file, RTLD_NOW)</code></td>
+  <td>loads a library. Returns a <em>handle</em>, a pointer that stands for this library, or <code class="whole">NULL</code> for an error</td>
+</tr>
+<tr>
+  <td><code class="whole">dlsym(handle, &quot;name&quot;)</code></td>
+  <td>searches for a function or variable, and returns its address</td>
+</tr>
+<tr>
+  <td><code class="whole">dlerror()</code></td>
+  <td>a text about the last error, or <code class="whole">NULL</code> if there was none</td>
+</tr>
+<tr>
+  <td><code class="whole">dlclose(handle)</code></td>
+  <td>gives the library back</td>
+</tr>
+</tbody>
+</table>
+<p>This program loads the mathematical library of the system, and searches for a function whose name is only known at run time:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">byname.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">call</span>(<span class="t-key">void</span> *library, <span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">double</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> (*function)(<span class="t-key">double</span>) = NULL;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    *(<span class="t-key">void</span> **)&amp;function = <span class="t-fn">dlsym</span>(library, name);
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (function == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: not found\n&quot;</span>, name);
+</span><span class="ln" data-n="11">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s(%.1f) = %.4f\n&quot;</span>, name, x, <span class="t-fn">function</span>(x));
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libm.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">dlerror</span>());
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">call</span>(library, <span class="t-str">&quot;sqrt&quot;</span>, <span class="t-num">2.0</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">call</span>(library, <span class="t-str">&quot;cos&quot;</span>, <span class="t-num">0.0</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">call</span>(library, <span class="t-str">&quot;guess&quot;</span>, <span class="t-num">1.0</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic byname.c -o byname</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic byname.c -o byname">Copy</button></div><div class="cmd"><code>./byname</code><button type="button" class="copy" data-copy="./byname">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sqrt(2.0) = 1.4142
+cos(0.0) = 1.0000
+guess: not found</samp></pre></figure></div></div></div>
+<p>Look at the strange line with <code class="whole">*(void **)&amp;function</code>. <code class="whole">dlsym</code> returns a <code class="whole">void *</code>, but we need a pointer to a <em>function</em>. The C standard does not permit this conversion, because on some machines, the two kinds of pointers have different sizes. POSIX requires that it works. So one goes a roundabout way: <code class="whole">&amp;function</code> is the address of our variable. We treat it as the address of a <code class="whole">void *</code>, and store the result there. This is the way from the POSIX documentation, and it avoids the warning of the compiler with <code class="whole">-Wpedantic</code>.</p>
+<p>(If one loads the same library twice, it is not loaded a second time. One gets the same handle again, and has to call <code class="whole">dlclose</code> twice.)</p>
+<p><code class="whole">RTLD_NOW</code> means: check at once whether everything that the library needs is there. With <code class="whole">RTLD_LAZY</code>, a missing function is only noticed when it is called for the first time. Then the program ends in the middle of its work. So take <code class="whole">RTLD_NOW</code>.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Nobody checks the type</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">wrongtype.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libm.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> (*power)(<span class="t-key">double</span>) = NULL;             <span class="t-com">/* wrong: pow needs two */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    *(<span class="t-key">void</span> **)&amp;power = <span class="t-fn">dlsym</span>(library, <span class="t-str">&quot;pow&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (power != NULL) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">power</span>(<span class="t-num">2.0</span>) == <span class="t-num">8.0</span> ? <span class="t-str">&quot;8&quot;</span> : <span class="t-str">&quot;not 8, and nobody has warned me&quot;</span>);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic wrongtype.c -o wrongtype</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic wrongtype.c -o wrongtype">Copy</button></div><div class="cmd"><code>./wrongtype</code><button type="button" class="copy" data-copy="./wrongtype">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>not 8, and nobody has warned me</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> no warning, no error message, but a wrong result, or a crash.</p>
+<p><strong>Why:</strong> the library only contains the <em>name</em> and the address. How many arguments the function needs, and of which types, is not stored anywhere. <code class="whole">dlsym</code> cannot check it, and neither can the compiler. The call is undefined behaviour.</p>
+<p><strong>How to avoid it:</strong> search for as few names as possible by hand. Best of all, a single one, as in the next section. All others are then in a structure whose type the compiler knows.</p>
+</section>
+
+<h2 id="a-program-with-plugins">A program with plugins</h2>
+<p>We build a program that changes texts. Which changes there are, it does not know. It loads them as <strong>plugins</strong> from files. For this, both sides need a common header. It describes what a plugin has to offer:</p>
+
+<figure class="code"><figcaption><span class="file">plugin.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> PLUGIN_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> PLUGIN_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Increase this with every change of struct plugin. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PLUGIN_VERSION = <span class="t-num">1</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> plugin {
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> version;                <span class="t-com">/* must be PLUGIN_VERSION. Always the first member */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> <span class="t-key">char</span> *help;
+</span><span class="ln" data-n="13">    <span class="t-key">void</span> (*change)(<span class="t-key">char</span> *text);         <span class="t-com">/* must not make it longer */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Each plugin has exactly one public function with this name. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">const</span> <span class="t-key">struct</span> plugin *<span class="t-fn">plugin_info</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>A plugin is then quite short:</p>
+
+<figure class="code"><figcaption><span class="file">loud.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;plugin.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change</span>(<span class="t-key">char</span> *text)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="7">        *text = (<span class="t-key">char</span>)<span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text);
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">const</span> <span class="t-key">struct</span> plugin *<span class="t-fn">plugin_info</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> plugin info = {
+</span><span class="ln" data-n="14">        .version = PLUGIN_VERSION, .name = <span class="t-str">&quot;loud&quot;</span>,
+</span><span class="ln" data-n="15">        .help = <span class="t-str">&quot;everything in capital letters&quot;</span>, .change = change
+</span><span class="ln" data-n="16">    };
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> &amp;info;
+</span><span class="ln" data-n="19">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">mirror.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;plugin.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change</span>(<span class="t-key">char</span> *text)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; length / <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="9">        <span class="t-key">char</span> c = text[i];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        text[i] = text[length - <span class="t-num">1</span> - i];
+</span><span class="ln" data-n="12">        text[length - <span class="t-num">1</span> - i] = c;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">const</span> <span class="t-key">struct</span> plugin *<span class="t-fn">plugin_info</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> plugin info = {
+</span><span class="ln" data-n="19">        .version = PLUGIN_VERSION, .name = <span class="t-str">&quot;mirror&quot;</span>,
+</span><span class="ln" data-n="20">        .help = <span class="t-str">&quot;from back to front&quot;</span>, .change = change
+</span><span class="ln" data-n="21">    };
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> &amp;info;
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+<p>Both have a function <code class="whole">change</code> and a function <code class="whole">plugin_info</code>. That is no problem: <code class="whole">change</code> is <code class="whole">static</code>, and <code class="whole">plugin_info</code> is searched for in each library separately. The main program:</p>
+
+<figure class="code"><figcaption><span class="file">host.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;plugin.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* NULL if it cannot be used, with a message. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> plugin *<span class="t-fn">load</span>(<span class="t-key">const</span> <span class="t-key">char</span> *file)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(file, RTLD_NOW);
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">struct</span> plugin *(*get_info)(<span class="t-key">void</span>) = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">dlerror</span>());
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    *(<span class="t-key">void</span> **)&amp;get_info = <span class="t-fn">dlsym</span>(library, <span class="t-str">&quot;plugin_info&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (get_info == NULL) {
+</span><span class="ln" data-n="17">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: this is not a plugin\n&quot;</span>, file);
+</span><span class="ln" data-n="18">        <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">struct</span> plugin *p = <span class="t-fn">get_info</span>();
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (p-&gt;version != PLUGIN_VERSION) {
+</span><span class="ln" data-n="25">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: version %d, but I need %d\n&quot;</span>, file, p-&gt;version, PLUGIN_VERSION);
+</span><span class="ln" data-n="26">        <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> p;                   <span class="t-com">/* the library stays loaded until the end */</span>
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">char</span> text[] = <span class="t-str">&quot;Hello Plugin&quot;</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">const</span> <span class="t-key">struct</span> plugin *p = <span class="t-fn">load</span>(argv[i]);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (p != NULL) {
+</span><span class="ln" data-n="40">            p-&gt;<span class="t-fn">change</span>(text);
+</span><span class="ln" data-n="41">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%-8s %-32s %s\n&quot;</span>, p-&gt;name, p-&gt;help, text);
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic host.c -o host</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic host.c -o host">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -shared -fPIC loud.c -o loud.so</kbd>
+<kbd>$ gcc -std=c17 -shared -fPIC mirror.c -o mirror.so</kbd>
+<kbd>$ ./host ./loud.so ./mirror.so</kbd>
+loud     everything in capital letters    HELLO PLUGIN
+mirror   from back to front               NIGULP OLLEH
+<kbd>$ ./host libm.so.6</kbd>
+libm.so.6: this is not a plugin
+<kbd>$ ./host ./missing.so</kbd>
+./missing.so: cannot open shared object file: No such file or directory</samp></pre></figure>
+<p>If you write a third plugin tomorrow, you do not need to compile <code class="whole">host</code> again. You do not even need its source code, only <code class="whole">plugin.h</code>.</p>
+
+<figure class="diagram flow" role="img" aria-label="The host loads a file with dlopen. Has it worked? Does it contain plugin_info? Is the version right? Only then its functions are used."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code class="whole">dlopen</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is it loaded?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node bad"><span>report <code class="whole">dlerror()</code></span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is there <code class="whole">plugin_info</code>?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>not a plugin</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Is the version right?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span>refuse it</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>no</b></div><div class="down" style="grid-area:8/1/9/2"><b>yes</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>use its table of functions</span></span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The power socket</span></p><p>Whoever builds a house does not know which devices will be plugged in later. So the wall has a socket: a fixed form, a fixed voltage. Every device whose plug fits works, also one that was invented thirty years later. The house does not have to be rebuilt.</p>
+<p><code class="whole">plugin.h</code> is the standard for the socket, and the structure with the functions is the plug.</p>
+<p><strong>Where this breaks down:</strong> a wrong plug does not fit into the socket. A plugin with a wrong structure fits perfectly, and only then destroys something. That is why the version number is checked.</p>
+</section>
+
+<h3 id="what-makes-an-interface-last">What makes an interface last</h3>
+<ul>
+<li><strong>The version comes first, and stays first.</strong> If the structure gets a new member, the program can still recognise old plugins, because the first member is always in the same place.</li>
+<li><strong>Only one name is searched for.</strong> Everything else is in the structure, and the compiler checks the types.</li>
+<li><strong>Whoever reserves memory also frees it.</strong> If a plugin returns memory from <code class="whole">malloc</code>, it should also offer the function that frees it.</li>
+<li><strong>What may the plugin do, and what not?</strong> This is in comments: &quot;must not make it longer&quot;. Nobody else can check it.</li>
+</ul>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Unloading while somebody still uses it</span></p><p><strong>What you see:</strong> a crash at an address that belongs to no function of your program. Often only at the very end.</p>
+<p><strong>Why:</strong> after <code class="whole">dlclose</code>, the code and the constants of the library have disappeared from memory. But somewhere, a pointer to them is left: a function, a text such as <code class="whole">p-&gt;name</code>, or a thread that is still running in it.</p>
+<p><strong>How to avoid it:</strong> in most programs, one simply never unloads plugins, as in <code class="whole">host.c</code>. The system tidies up at the end. If you must unload, first give back everything that comes from the plugin.</p>
+</section>
+<p><strong>One word about safety:</strong> a plugin is not a guest in a separate room. It runs in your process, and may do everything that your program may do: read all files, change all variables. So only load what you trust, and never from a folder in which everybody may write. If strangers are to write extensions, let them run in a process of their own, with a pipe between you.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Names with and without a slash</span></p><p><code class="whole">dlopen(&quot;./loud.so&quot;, ...)</code> takes exactly this file. <code class="whole">dlopen(&quot;loud.so&quot;, ...)</code>, without a slash, searches in the folders of the system, and <em>not</em> in the current one. This is the reason for most messages of the kind &quot;cannot open shared object file&quot;, although the file is there.</p>
+</section>
+
+<h2 id="ioctl-the-system-call-for-everything-else">ioctl: the system call for everything else</h2>
+<p><code class="whole">read</code> and <code class="whole">write</code> fit nearly everything: files, pipes, sockets, serial ports. But a terminal also has a <em>size</em>. A disk has a number of sectors, a camera has a brightness, a network card has an address. Each kind of device has special wishes that fit nowhere.</p>
+<p>So there is one more system call: <code class="whole">ioctl</code>, <em>input/output control</em>. It gets a descriptor, a number for the wish, and usually an address for the data:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">ioctl</span>(<span class="t-key">int</span> fd, <span class="t-key">unsigned</span> <span class="t-key">long</span> request, ...);
+</span></code></pre></figure>
+<p>The kernel does not know the meaning of the number. It passes the call on to the driver that is responsible for this descriptor. You know this pattern: it is a plugin, only within the kernel. Each driver has a table of functions, and <code class="whole">ioctl</code> is one of them.</p>
+<p>How large is the terminal? Here, we use a pseudo-terminal from <a href="15-12-clocks-and-serial-ports.html">the last chapter</a>, so that the result is always the same:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">window.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;pty.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/ioctl.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_size</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">int</span> fd)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> winsize size = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (<span class="t-fn">ioctl</span>(fd, TIOCGWINSZ, &amp;size) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, what, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="14">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d columns, %d rows\n&quot;</span>, what, size.ws_col, size.ws_row);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> winsize size = {.ws_row = <span class="t-num">25</span>, .ws_col = <span class="t-num">80</span>};
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> device = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> terminal = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (<span class="t-fn">openpty</span>(&amp;device, &amp;terminal, NULL, NULL, &amp;size) == -<span class="t-num">1</span> || <span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">show_size</span>(<span class="t-str">&quot;terminal&quot;</span>, terminal);
+</span><span class="ln" data-n="30">    size.ws_col = <span class="t-num">132</span>;
+</span><span class="ln" data-n="31">    <span class="t-fn">ioctl</span>(device, TIOCSWINSZ, &amp;size);           <span class="t-com">/* somebody pulls at the window */</span>
+</span><span class="ln" data-n="32">    <span class="t-fn">show_size</span>(<span class="t-str">&quot;terminal&quot;</span>, terminal);
+</span><span class="ln" data-n="33">    <span class="t-fn">show_size</span>(<span class="t-str">&quot;pipe&quot;</span>, ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic window.c -o window</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic window.c -o window">Copy</button></div><div class="cmd"><code>./window</code><button type="button" class="copy" data-copy="./window">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>terminal: 80 columns, 25 rows
+terminal: 132 columns, 25 rows
+pipe: Inappropriate ioctl for device</samp></pre></figure></div></div></div>
+<p><code class="whole">ws_col</code> is the number of columns, and <code class="whole">ws_row</code> the number of rows. The names have a system: <code class="whole">TIOC</code> stands for <em>terminal ioctl</em>, then <code class="whole">G</code> for <em>get</em> or <code class="whole">S</code> for <em>set</em>, and <code class="whole">WINSZ</code> for <em>window size</em>. For your real terminal, take <code class="whole">STDOUT_FILENO</code>. If somebody pulls at the window, your program gets the signal <code class="whole">SIGWINCH</code>, and can ask again.</p>
+<p>The last line shows the error if a driver does not understand a wish: <code class="whole">ENOTTY</code>, with the odd text &quot;Inappropriate ioctl for device&quot;. You know its story from <a href="09-15-errno-and-reporting-errors.html">Errno and reporting errors</a>.</p>
+<p>Two more examples, for quite different kinds of descriptors. <code class="whole">FIONREAD</code> asks how many bytes are waiting. <code class="whole">SIOCGIFADDR</code> asks for the address of a network card. For this, one writes its name into a <code class="whole">struct ifreq</code> (<em>interface request</em>), and the kernel writes the answer into the same structure. <code class="whole">lo</code> is the card that exists only in software, and through which the computer talks to itself:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">wishes.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;arpa/inet.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;net/if.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/ioctl.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> waiting = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-com">/* How many bytes are waiting in a pipe? */</span>
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;hello&quot;</span>, <span class="t-num">5</span>) != <span class="t-num">5</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (<span class="t-fn">ioctl</span>(ends[<span class="t-num">0</span>], FIONREAD, &amp;waiting) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bytes are waiting\n&quot;</span>, waiting);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-com">/* Which address does the network card &quot;lo&quot; have? */</span>
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> fd = <span class="t-fn">socket</span>(AF_INET, SOCK_DGRAM, <span class="t-num">0</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> ifreq wish = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">strcpy</span>(wish.ifr_name, <span class="t-str">&quot;lo&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (fd != -<span class="t-num">1</span> &amp;&amp; <span class="t-fn">ioctl</span>(fd, SIOCGIFADDR, &amp;wish) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">        <span class="t-key">struct</span> sockaddr_in address;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-fn">memcpy</span>(&amp;address, &amp;wish.ifr_addr, <span class="t-key">sizeof</span> address);
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;lo has the address %s\n&quot;</span>, <span class="t-fn">inet_ntoa</span>(address.sin_addr));
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic wishes.c -o wishes</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic wishes.c -o wishes">Copy</button></div><div class="cmd"><code>./wishes</code><button type="button" class="copy" data-copy="./wishes">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 bytes are waiting
+lo has the address 127.0.0.1</samp></pre></figure></div></div></div>
+<p>Which wishes a device knows is in its manual page (<code class="whole">man 4 tty</code>, <code class="whole">man 7 netdevice</code>) or in the header of its driver. And there, too, nobody checks whether your address points to the right structure. A wrong number or a wrong structure can overwrite memory.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>ioctl(fd, TIOCGWINSZ, &amp;size)</code> fails with <code class="whole">ENOTTY</code>. What is the most likely reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The window is too small</span><span class="fb" hidden>Then it would report a small size.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">fd</code> does not lead to a terminal, but for example to a file</span><span class="fb" hidden>Yes. The output has been redirected.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The descriptor is closed</span><span class="fb" hidden>This would be <code class="whole">EBADF</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only the driver for terminals understands this wish. So always have a value ready for the other case, for example 80 columns.</p></details></fieldset>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Tables of functions everywhere</span></p><p>The pattern &quot;structure with pointers to functions&quot; is how one builds firmware that runs on several boards. There is a <code class="whole">struct display</code> with <code class="whole">draw</code> and <code class="whole">clear</code>, and one table for each kind of display. The rest of the program only knows the table. This is exactly the plugin from above, only that the linker already puts everything together. Loading libraries at run time does not exist on small chips, because there is no loader.</p>
+<p>On devices with Linux, <code class="whole">ioctl</code> is the door to the hardware. Over <code class="whole">/dev/i2c-1</code>, one chooses a chip with <code>ioctl(fd, I2C_SLAVE, 0x48)</code>, and then talks to it with <code class="whole">read</code> and <code class="whole">write</code>. Over <code class="whole">/dev/spidev0.0</code>, one sends and receives at the same time with <code>ioctl(fd, SPI_IOC_MESSAGE(1), &amp;transfer)</code>. (Not tested for this chapter, because no such device was connected.)</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why not a separate system call for each wish?</span></p><p>Because system calls are for ever: once there, never removed. There are about 400 of them on Linux, and thousands of <code class="whole">ioctl</code> numbers. Many kernel developers do not like <code class="whole">ioctl</code> all the same, because nobody has an overview. Newer interfaces therefore often use small text files. Try <code>cat /sys/class/net/lo/mtu</code>. This is the largest packet size of this network card. With <code class="whole">ioctl</code>, one would need the number <code class="whole">SIOCGIFMTU</code> and a structure for it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="what-is-in-the-number-and-a-trick-with-the-loader">What is in the number, and a trick with the loader</h2><span class="tag">Deeper</span></summary><p><strong>The numbers of <code class="whole">ioctl</code></strong> are not simply counted up. Most of them are made with the macros <code class="whole">_IOR</code> (read), <code class="whole">_IOW</code> (write) and <code class="whole">_IOWR</code>, and contain four pieces of information: the direction of the data, the size of the structure, a letter for the kind of device, and a running number. The macros <code class="whole">_IOC_...</code> take them out again. As an example, the wish to read the hardware clock of the computer:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">number.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/rtc.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/ioctl.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">long</span> n = RTC_RD_TIME;      <span class="t-com">/* _IOR(&#x27;p&#x27;, 0x09, struct rtc_time) */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;number    0x%08lx\n&quot;</span>, n);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;direction %s\n&quot;</span>, <span class="t-fn">_IOC_DIR</span>(n) == _IOC_READ ? <span class="t-str">&quot;from the driver to me&quot;</span> : <span class="t-str">&quot;other&quot;</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;size      %lu, and sizeof is %zu\n&quot;</span>, <span class="t-fn">_IOC_SIZE</span>(n), <span class="t-key">sizeof</span>(<span class="t-key">struct</span> rtc_time));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;kind      &#x27;%c&#x27;\n&quot;</span>, (<span class="t-key">int</span>)<span class="t-fn">_IOC_TYPE</span>(n));
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;running   %lu\n&quot;</span>, <span class="t-fn">_IOC_NR</span>(n));
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic number.c -o number</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic number.c -o number">Copy</button></div><div class="cmd"><code>./number</code><button type="button" class="copy" data-copy="./number">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>number    0x80247009
+direction from the driver to me
+size      36, and sizeof is 36
+kind      &#x27;p&#x27;
+running   9</samp></pre></figure></div></div></div>
+<p>So the driver can check whether the size of the structure is right. If a member is added later, the number changes automatically, and an old program does not accidentally use a new structure. Old numbers such as <code class="whole">TIOCGWINSZ</code> (0x5413) come from the time before this idea.</p>
+<p><strong><code class="whole">LD_PRELOAD</code>.</strong> The loader takes the <em>first</em> function with the right name that it finds. With this environment variable, one can put a library of one's own in front of all others. So one can exchange functions in a finished program, without its source code. This is useful for testing:</p>
+
+<figure class="code"><figcaption><span class="file">calm.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* In place of the real rand: always the same number. */</span>
+</span><span class="ln" data-n="2"><span class="t-key">int</span> <span class="t-fn">rand</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="3">{
+</span><span class="ln" data-n="4">    <span class="t-key">return</span> <span class="t-num">4</span>;
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">dice.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">srand</span>((<span class="t-key">unsigned</span>)<span class="t-fn">time</span>(NULL));
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">rand</span>() % <span class="t-num">6</span> + <span class="t-num">1</span>, <span class="t-fn">rand</span>() % <span class="t-num">6</span> + <span class="t-num">1</span>, <span class="t-fn">rand</span>() % <span class="t-num">6</span> + <span class="t-num">1</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic dice.c -o dice</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic dice.c -o dice">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -shared -fPIC calm.c -o calm.so</kbd>
+<kbd>$ LD_PRELOAD=./calm.so ./dice</kbd>
+5 5 5
+<kbd>$ LD_PRELOAD=./calm.so ./dice</kbd>
+5 5 5</samp></pre></figure>
+<p>If the new function also wants to call the old one, for example in order to count the calls, it gets its address with <code class="whole">dlsym(RTLD_NEXT, &quot;rand&quot;)</code>. In this way, there are tools that watch every <code class="whole">malloc</code>. With programs that are linked statically, and with those that run with special rights, <code class="whole">LD_PRELOAD</code> has no effect.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="how-the-loader-works">How the loader works</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Functions that run on their own:</strong> a function with <code>__attribute__((constructor))</code> in a library already runs during <code class="whole">dlopen</code>, before <code class="whole">dlsym</code>. Some plugins register themselves in this way. It also means that already <em>loading</em> an untrusted library is dangerous, and not only calling it.</li>
+<li><strong>The other direction:</strong> a plugin can call functions of the main program only if this was linked with <code class="whole">-rdynamic</code>. A cleaner way is a second structure, with functions that the program offers, which one hands over to the plugin at the beginning.</li>
+<li><strong><code class="whole">RTLD_LOCAL</code> and <code class="whole">RTLD_GLOBAL</code>:</strong> normally, the names of a plugin are invisible for others. With <code class="whole">RTLD_GLOBAL</code>, later libraries can use them. This leads to surprises as soon as two plugins have the same name for different things.</li>
+<li><strong>The counter:</strong> <code class="whole">dlopen</code> for the same file twice loads it only once, and returns the same handle. It is only removed after the second <code class="whole">dlclose</code>. Libraries with thread-local variables are sometimes never removed at all.</li>
+<li><strong>Memory and files from the other side:</strong> the program may <code class="whole">free</code> what the plugin has reserved with <code class="whole">malloc</code>, because both use the same C library. On Windows, two libraries can have two <em>different</em> C libraries, and then <code class="whole">free</code> in the wrong one leads to a crash. A further reason for the rule &quot;whoever reserves also frees&quot;.</li>
+<li><strong>Drivers in the kernel</strong> work in the same way: <code class="whole">.ko</code> files are loaded into the running kernel with <code class="whole">insmod</code>. The next chapter shows one.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Found or not?</span></h3><p>Which five lines does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">void</span> *a = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libm.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="7">    <span class="t-key">void</span> *b = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libm.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="8">    <span class="t-key">void</span> *c = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;./no-such-library.so&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a != NULL);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a == b);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, c != NULL);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">dlerror</span>() != NULL);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">dlerror</span>() != NULL);
+</span><span class="ln" data-n="15">    <span class="t-fn">dlclose</span>(b);
+</span><span class="ln" data-n="16">    <span class="t-fn">dlclose</span>(a);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The last two lines are the same call. <code class="whole">dlerror</code> tells you about an error only once.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+1
+0
+1
+0</samp></pre></figure>
+<ul>
+<li>The library is there, and loading it twice gives the same handle.</li>
+<li>The third one is missing.</li>
+<li>The first <code class="whole">dlerror</code> reports this, and forgets it at the same time. The second one has nothing more to say.</li>
+</ul>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A calculator that knows no functions</span></h3><p>Complete the program. <code class="whole">./ex2 NAME X</code> searches for a function <code class="whole">double NAME(double)</code> in the mathematical library, and prints <code class="whole">NAME(X) = RESULT</code> with four decimal places. If the name does not exist, it prints <code class="whole">NAME: unknown</code>, and returns 1.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (argc != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="8">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex2 NAME X\n&quot;</span>);
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">double</span> x = <span class="t-fn">strtod</span>(argv[<span class="t-num">2</span>], NULL);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s(%g) = %.4f\n&quot;</span>, argv[<span class="t-num">1</span>], x, <span class="t-num">0.0</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The pattern is in <code class="whole">byname.c</code>. X is printed with <code class="whole">%g</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (argc != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="8">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex2 NAME X\n&quot;</span>);
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">double</span> x = <span class="t-fn">strtod</span>(argv[<span class="t-num">2</span>], NULL);
+</span><span class="ln" data-n="13">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libm.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="14">    <span class="t-key">double</span> (*function)(<span class="t-key">double</span>) = NULL;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="17">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">dlerror</span>());
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    *(<span class="t-key">void</span> **)&amp;function = <span class="t-fn">dlsym</span>(library, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (function == NULL) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: unknown\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="23">        <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s(%g) = %.4f\n&quot;</span>, argv[<span class="t-num">1</span>], x, <span class="t-fn">function</span>(x));
+</span><span class="ln" data-n="27">    <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2 cbrt 27</code><button type="button" class="copy" data-copy="./ex2 cbrt 27">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 cbrt 27)</span></figcaption><pre tabindex="0"><samp>cbrt(27) = 3.0000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 floor -2.5)</span></figcaption><pre tabindex="0"><samp>floor(-2.5) = -3.0000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 nothing 1; exit status 1)</span></figcaption><pre tabindex="0"><samp>nothing: unknown</samp></pre></figure></div></div></div>
+<p><code class="whole">./ex2 pow 2</code> also calls something, but with one argument too few. Nobody can prevent this here. For a real calculator, one would have a table with the permitted names.</p>
+</details><p>Save your program as <code>my-work/15-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong number</span></h3><p>The program calls <code class="whole">abs</code> from the C library, found by its name. For -7, it should print 7, but it prints something else. Find out what is wrong with the declaration, and what follows from it. <code class="whole">man 3 abs</code> tells you what the function really looks like.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libc.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> (*absolute)(<span class="t-key">double</span>) = NULL;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    *(<span class="t-key">void</span> **)&amp;absolute = <span class="t-fn">dlsym</span>(library, <span class="t-str">&quot;abs&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (absolute != NULL) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.0f\n&quot;</span>, <span class="t-fn">absolute</span>(-<span class="t-num">7.0</span>));
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Where does a <code class="whole">double</code> travel when calling a function, and where an <code class="whole">int</code>? (See <a href="13-15-reading-assembly.html">Reading assembly</a>.)</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(<span class="t-str">&quot;libc.so.6&quot;</span>, RTLD_NOW);
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> (*absolute)(<span class="t-key">int</span>) = NULL;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    *(<span class="t-key">void</span> **)&amp;absolute = <span class="t-fn">dlsym</span>(library, <span class="t-str">&quot;abs&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (absolute != NULL) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">absolute</span>(-<span class="t-num">7</span>));
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">dlclose</span>(library);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>7</samp></pre></figure></div></div></div>
+<p><code class="whole">abs</code> is <code class="whole">int abs(int)</code>. The wrong program puts -7.0 into a register for floating point numbers. <code class="whole">abs</code> looks into the register for integers, and finds there whatever happens to be in it. The result also travels in different registers. With a normal <code class="whole">#include &lt;stdlib.h&gt;</code> and a direct call, the compiler would have converted the number, and everything would have been right.</p>
+</details><p>Save your program as <code>my-work/15-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">In the middle, please</span></h3><p>Write <code class="whole">ex4.c</code>. It prints its arguments, joined with one space, centred in the terminal: so with spaces in front of them. If the number of free places is odd, the smaller half is on the left. If the text is wider than the terminal, it begins at the left edge. Without arguments, it prints an empty line.</p>
+<p>It finds out the width in this order: first the environment variable <code class="whole">COLUMNS</code>, if it is a number from 1 to 1000. Then <code class="whole">ioctl</code> on standard output, if it works and gives more than 0. Otherwise 80.</p>
+<p>Try it: <code>COLUMNS=20 ./ex4 Hello World</code>, and then without <code class="whole">COLUMNS</code>, while changing the size of the window.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">printf(&quot;%*s&quot;, n, &quot;&quot;)</code> prints n spaces.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/ioctl.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { USUAL = <span class="t-num">80</span>, WIDEST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">terminal_width</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-fn">getenv</span>(<span class="t-str">&quot;COLUMNS&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> winsize size = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (text != NULL) {
+</span><span class="ln" data-n="15">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="16">        <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= WIDEST) {
+</span><span class="ln" data-n="19">            <span class="t-key">return</span> (<span class="t-key">int</span>)n;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (<span class="t-fn">ioctl</span>(STDOUT_FILENO, TIOCGWINSZ, &amp;size) == <span class="t-num">0</span> &amp;&amp; size.ws_col &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> size.ws_col;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> USUAL;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    size_t width = (size_t)<span class="t-fn">terminal_width</span>();
+</span><span class="ln" data-n="31">    size_t length = argc &gt; <span class="t-num">1</span> ? (size_t)argc - <span class="t-num">2</span> : <span class="t-num">0</span>;    <span class="t-com">/* the spaces */</span>
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="34">        length += <span class="t-fn">strlen</span>(argv[i]);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (length &lt; width) {
+</span><span class="ln" data-n="37">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%*s&quot;</span>, (<span class="t-key">int</span>)((width - length) / <span class="t-num">2</span>), <span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, i &gt; <span class="t-num">1</span> ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;&quot;</span>, argv[i]);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 Hello World</code><button type="button" class="copy" data-copy="./ex4 Hello World">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 Hello World)</span></figcaption><pre tabindex="0"><samp>    Hello World</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 abc)</span></figcaption><pre tabindex="0"><samp>  abc</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 too long for this)</span></figcaption><pre tabindex="0"><samp>too long for this</samp></pre></figure></div></div></div>
+<p>If you pipe the output into a file, <code class="whole">ioctl</code> fails with <code class="whole">ENOTTY</code>, and the 80 counts. Many programs do it exactly like this.</p>
+</details><p>Save your program as <code>my-work/15-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A chain of plugins</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 PLUGIN...</code> loads all plugins (with <code class="whole">plugin.h</code> from this chapter) <em>before</em> it begins to work. If one of them cannot be used, it prints a message to stderr, and returns 1. Then it reads lines from standard input, sends each one through all plugins in the order of the arguments, and prints the result. At most 10 plugins, and at most 500 characters per line. A longer line is dealt with in pieces, as if they were several lines. The <code class="whole">\n</code> is not given to the plugins. Without arguments, or with more than 10: <code class="whole">Usage: ex5 PLUGIN...</code> on stderr and 2. At the end, it closes all libraries, after nobody uses them any more.</p>
+<p>Write a plugin of your own for it: <code class="whole">rot13.c</code>. Each letter is replaced by the one 13 places further on in the alphabet, beginning again at <code class="whole">a</code> after <code class="whole">z</code>. Capital letters remain capital, and everything else stays as it is. Applied twice, it gives the original text.</p>
+
+<details class="hint"><summary>Hint</summary><p>You need two arrays: one with the handles from <code class="whole">dlopen</code>, and one with the pointers to <code class="whole">struct plugin</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="code"><figcaption><span class="file">rot13.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;plugin.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change</span>(<span class="t-key">char</span> *text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="6">        <span class="t-key">if</span> (*text &gt;= <span class="t-str">&#x27;a&#x27;</span> &amp;&amp; *text &lt;= <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="7">            *text = (<span class="t-key">char</span>)(<span class="t-str">&#x27;a&#x27;</span> + (*text - <span class="t-str">&#x27;a&#x27;</span> + <span class="t-num">13</span>) % <span class="t-num">26</span>);
+</span><span class="ln" data-n="8">        } <span class="t-key">else</span> <span class="t-key">if</span> (*text &gt;= <span class="t-str">&#x27;A&#x27;</span> &amp;&amp; *text &lt;= <span class="t-str">&#x27;Z&#x27;</span>) {
+</span><span class="ln" data-n="9">            *text = (<span class="t-key">char</span>)(<span class="t-str">&#x27;A&#x27;</span> + (*text - <span class="t-str">&#x27;A&#x27;</span> + <span class="t-num">13</span>) % <span class="t-num">26</span>);
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">const</span> <span class="t-key">struct</span> plugin *<span class="t-fn">plugin_info</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> plugin info = {
+</span><span class="ln" data-n="17">        .version = PLUGIN_VERSION, .name = <span class="t-str">&quot;rot13&quot;</span>,
+</span><span class="ln" data-n="18">        .help = <span class="t-str">&quot;each letter 13 places further&quot;</span>, .change = change
+</span><span class="ln" data-n="19">    };
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> &amp;info;
+</span><span class="ln" data-n="22">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dlfcn.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;plugin.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MOST = <span class="t-num">10</span>, LINE = <span class="t-num">500</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> chain {
+</span><span class="ln" data-n="10">    <span class="t-key">void</span> *libraries[MOST];
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">struct</span> plugin *plugins[MOST];
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">struct</span> chain *c, <span class="t-key">const</span> <span class="t-key">char</span> *file)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">struct</span> plugin *(*get_info)(<span class="t-key">void</span>) = NULL;
+</span><span class="ln" data-n="18">    <span class="t-key">void</span> *library = <span class="t-fn">dlopen</span>(file, RTLD_NOW);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (library == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s\n&quot;</span>, <span class="t-fn">dlerror</span>());
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    c-&gt;libraries[c-&gt;count] = library;
+</span><span class="ln" data-n="25">    *(<span class="t-key">void</span> **)&amp;get_info = <span class="t-fn">dlsym</span>(library, <span class="t-str">&quot;plugin_info&quot;</span>);
+</span><span class="ln" data-n="26">    c-&gt;plugins[c-&gt;count] = get_info != NULL ? <span class="t-fn">get_info</span>() : NULL;
+</span><span class="ln" data-n="27">    c-&gt;count++;                                 <span class="t-com">/* from now on, it must be closed */</span>
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (get_info == NULL || c-&gt;plugins[c-&gt;count - <span class="t-num">1</span>]-&gt;version != PLUGIN_VERSION) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: not a plugin for this version\n&quot;</span>, file);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">close_all</span>(<span class="t-key">struct</span> chain *c)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (c-&gt;count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">        c-&gt;count--;
+</span><span class="ln" data-n="39">        <span class="t-fn">dlclose</span>(c-&gt;libraries[c-&gt;count]);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(<span class="t-key">const</span> <span class="t-key">struct</span> chain *c)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">char</span> line[LINE + <span class="t-num">2</span>];                        <span class="t-com">/* + &#x27;\n&#x27; and 0 */</span>
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="48">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="49">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; c-&gt;count; i++) {
+</span><span class="ln" data-n="50">            c-&gt;plugins[i]-&gt;<span class="t-fn">change</span>(line);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, line);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">struct</span> chain c = {.count = <span class="t-num">0</span>};
+</span><span class="ln" data-n="59">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span> || argc &gt; MOST + <span class="t-num">1</span>) {
+</span><span class="ln" data-n="62">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 PLUGIN...\n&quot;</span>);
+</span><span class="ln" data-n="63">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc &amp;&amp; ok; i++) {
+</span><span class="ln" data-n="66">        ok = <span class="t-fn">add</span>(&amp;c, argv[i]);
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="69">        <span class="t-fn">work</span>(&amp;c);
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-fn">close_all</span>(&amp;c);
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="73">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 PLUGIN...</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 libm.so.6; exit status 1)</span></figcaption><pre tabindex="0"><samp>ex5: libm.so.6: not a plugin for this version</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &quot;Hello World&quot; | ./ex5 ./rot13.so</kbd>
+Uryyb Jbeyq
+<kbd>$ echo &quot;Hello World&quot; | ./ex5 ./rot13.so ./rot13.so</kbd>
+Hello World
+<kbd>$ echo &quot;Hello World&quot; | ./ex5 ./loud.so ./mirror.so ./rot13.so</kbd>
+QYEBJ BYYRU</samp></pre></figure>
+<p>All plugins are loaded before the first line is read. So a mistake is noticed at the start, and not in the middle of the work.</p>
+</details><p>Save your program as <code>my-work/15-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">dlsym</code> return?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>an address, without any information about the type</span><span class="fb" hidden>Yes. You must know yourself what is there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a function that checks its arguments</span><span class="fb" hidden>Nobody checks them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>a copy of the function</span><span class="fb" hidden>It stays where it is.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why one looks for only one name, and puts everything else into a structure.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">struct plugin</code> begin with a version?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>so that it can be sorted</span><span class="fb" hidden>Nobody sorts it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because <code class="whole">dlopen</code> asks for it</span><span class="fb" hidden><code class="whole">dlopen</code> knows nothing about your structure.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>so that a plugin that was compiled for another form of the structure is noticed</span><span class="fb" hidden>Yes, before a member is read from the wrong place.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The first member never moves, so one can always read it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>dlopen(&quot;loud.so&quot;, RTLD_NOW)</code> fails, although <code class="whole">loud.so</code> lies in the current folder. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The file must begin with <code class="whole">lib</code></span><span class="fb" hidden>This is only a custom, and important for <code class="whole">-l</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Without a slash, only the folders of the system are searched</span><span class="fb" hidden>Yes. <code class="whole">./loud.so</code> helps.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">RTLD_NOW</code> is wrong</span><span class="fb" hidden>It is the right choice.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A name with a slash is a path, without one it is searched for.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the kernel do with an <code class="whole">ioctl</code> number that it does not know?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It ends the program</span><span class="fb" hidden>It only returns an error.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It gives it to the driver, and if this one does not know it either, there is <code class="whole">ENOTTY</code></span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It ignores it, and returns 0</span><span class="fb" hidden>Then nobody would notice the mistake.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The number only has a meaning together with the driver behind the descriptor.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A plugin crashes. What happens to the main program?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nothing, plugins are separated</span><span class="fb" hidden>They run in the same process.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">dlerror</code> reports it</span><span class="fb" hidden>This is only about loading.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It crashes, too</span><span class="fb" hidden>Yes. If you do not want that, let the plugin run in a process of its own.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A loaded library is a part of your program, with all rights and all consequences.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">dlopen</code> loads a library at run time, <code class="whole">dlsym</code> finds a name in it. Nobody checks types.</li>
+<li>A good plugin interface: one public function that returns a structure with a version and pointers to functions.</li>
+<li>Plugins run in your process, with all rights. Load only what you trust, and normally never unload.</li>
+<li><code class="whole">ioctl</code> sends a special wish to the driver behind a descriptor. The number says which wish, and the data is in a structure.</li>
+<li><code class="whole">ENOTTY</code> means: this device does not know this wish.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>load</td>
+  <td><code>void *h = dlopen(&quot;./x.so&quot;, RTLD_NOW);</code></td>
+</tr>
+<tr>
+  <td>find a function</td>
+  <td><code>*(void **)&amp;f = dlsym(h, &quot;name&quot;);</code></td>
+</tr>
+<tr>
+  <td>report an error</td>
+  <td><code class="whole">dlerror()</code></td>
+</tr>
+<tr>
+  <td>build a plugin</td>
+  <td><code>gcc -shared -fPIC x.c -o x.so</code></td>
+</tr>
+<tr>
+  <td>size of the terminal</td>
+  <td><code>ioctl(STDOUT_FILENO, TIOCGWINSZ, &amp;size)</code></td>
+</tr>
+<tr>
+  <td>how much is waiting?</td>
+  <td><code>ioctl(fd, FIONREAD, &amp;count)</code></td>
+</tr>
+<tr>
+  <td>exchange a function for testing</td>
+  <td><code>LD_PRELOAD=./mine.so ./program</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>For a whole part, you have been standing at the counter and handing in requests. But who sits behind it? What does a driver look like that answers a <code class="whole">read</code> or an <code class="whole">ioctl</code>? In the last chapter of this part, we go round the counter: <span class="soon" title="This chapter is not written yet">Inside the kernel</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-13-ioctl-and-plugins"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-12-clocks-and-serial-ports.html"><small>Previous</small>Clocks and serial ports</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

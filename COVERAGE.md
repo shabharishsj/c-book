@@ -696,8 +696,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-11 | reviewed | select/poll/epoll
 15-12 | reviewed | clock_gettime
 15-12 | reviewed | termios serial ports
-15-13 | todo | ioctl
-15-13 | todo | dlopen
+15-13 | reviewed | ioctl
+15-13 | reviewed | dlopen
 15-14 | todo | overview of kernel modules
 15-14 | todo | drivers
 15-14 | todo | device tree
