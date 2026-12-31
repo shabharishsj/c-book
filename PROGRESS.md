@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 21-01 (The finished device)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write the appendices, 90-01 to 90-09**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -134,6 +134,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 21-01, 1,900 doses of vaccine, VA hospital in Boston (Jamaica Plain), January 2021, the alarm did not trigger (seen in a search): nbcnews.com, cbsnews.com/news/1900-covid-vaccine-doses-spoiled-boston-va-hospital, bostonglobe.com of 22 January 2021
 - 20-08, Daniel Stenberg, httpget by Rafael Sagula and curl, 1996 (seen in a search): curl.se/docs/history.html, everything.curl.dev/project/started.html
 - 20-07, number format of JSON: ECMA-404 (general knowledge, and the behaviour of coreJSON 3.3.1)
 - 20-07, John Lions, Commentary on Unix, 6th edition, printed in 1996 (seen in a search; years of the first booklet differ, 1976 or 1977): en.wikipedia.org/wiki/A_Commentary_on_the_UNIX_Operating_System, salon.com/test2/1999/11/30/lions_2
@@ -417,6 +418,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 21-01: the device ran only in QEMU. That TMP102 and LM75 can take the place of the TMP105 is from general knowledge of their registers.
 - 20-99: checks.yml for GitHub Actions: no access to such a server. check.sh was run.
 - 20-06: perf record and perf report: perf is not available under WSL here.
 - 20-05: the workflow file for GitHub Actions: written from general knowledge of its documentation, no access to such a server. All scripts that it calls were run.
@@ -764,6 +766,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | strange code | arriving in a strange city: map, one way, one building | a city map is drawn by somebody whose job it is | 20-07 |
 | after this book | the driving licence | a driver practises automatically, a programmer has to look for new roads | 20-08 |
 | inspecting a finished program | the inspection of a car | for cars, others have written the list | 20-99 |
+| a finished device | the engineer under the bridge | a truck shows it today, a check script every night | 21-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -1023,6 +1026,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-07 | map-first method, JSON, object, array, scalar, coreJSON, ECMA-404, public functions in the header, plan at the bottom of the file, conditional breakpoint and `bt` as a map, reading order in a function, Chesterton's fence, `git log -S`, starting points of firmware, call graph, [Deeper] good programs for reading, [Expert] `-fcallgraph-info` |
 | 20-08 | ten tasks for a self-test, four directions, Nucleo, Raspberry Pi Pico, ESP32 (names), breadboard, resistor for an LED, open source, drafts N1570 and N3220, recursive descent (exercise), PID, CMSIS-DSP, CBMC (names) |
 | 20-99 | thermostat 15: board-mock.h and board-mock.c (`board_fail`), test-keeper.c, guard.h and guard.c, `enum look`, `post_lost`, `MISSING_MAX`, `version` with `FIRMWARE_VERSION`, bench.c with a power failure (`device_off`), check.sh with a limit for the flash, mutants (exercise), FMEA (name) |
+| 21-01 | requirement, R1 to R10, fridge guard: ring.c (one producer, one consumer, without a lock), samples.c, alarm.c (5 states), command.c, settings.c (two places), app.c, board.h, board-fake.c, chip.c, bench.c with the monitor of QEMU (`qom-set`), presets host, chip and experiment, known limits, `git tag` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1279,6 +1283,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-07 | a question first, then from far to near: outside, run, map, one path, one function, experiment | one reads a program from line 1 | a task until noon: why is .5 rejected? |
 | 20-08 | recognising is not doing: write from an empty file with a clock; small and finished; think first, then look it up | whoever has read the book can program | the first program once more, with other questions |
 | 20-99 | let every access fail once; nothing there and I cannot see it are two answers; test also that the alarm does not come | all tests are green, so it is finished | a real mistake of thermostats 12 to 14 |
+| 21-01 | requirements with numbers and a test for each; the same library on the PC and on the chip; deliver what was checked | finished means without mistakes | true story: the silent alarm of a freezer |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1628,7 +1633,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v15: reviewed, mocked and checked in CI
 
 ### Final project
-- 21-01-the-finished-device | The finished device | todo
+- 21-01-the-finished-device | The finished device | reviewed
 
 ### Appendices
 - 90-01-glossary | Glossary | todo

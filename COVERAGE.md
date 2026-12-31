@@ -891,9 +891,9 @@ Before finishing a chapter, check its text against its lines here and update the
 20-99 | reviewed | part project and mixed revision quiz
 
 ## Final project
-21-01 | todo | final project: driver, ring buffer, state machine and command line
-21-01 | todo | built with CMake
-21-01 | todo | running without real hardware
+21-01 | reviewed | final project: driver, ring buffer, state machine and command line
+21-01 | reviewed | built with CMake
+21-01 | reviewed | running without real hardware
 
 ## Appendices
 90-01 | todo | glossary
