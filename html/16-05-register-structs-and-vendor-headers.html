@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register structs and vendor headers - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-05" data-slug="16-05-register-structs-and-vendor-headers">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Register structs and vendor headers</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-05</p>
+<h1>Register structs and vendor headers</h1>
+<p>Our board has several serial ports. All of them are built in the same way, with five registers each. In the style of the last chapters, this looks like this:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> UART0_DATA     (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> UART0_STATE    (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004004</span>)
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> UART0_CONTROL  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004008</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> UART0_FLAGS    (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x4000400C</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> UART0_DIVIDER  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004010</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> UART1_DATA     (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40005000</span>)
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> UART1_STATE    (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40005004</span>)
+</span><span class="ln" data-n="8">...
+</span></code></pre></figure>
+<p>With five ports, these are 25 lines, and 25 opportunities for a wrong digit. And a function <code class="whole">send(...)</code> that works with <em>any</em> of the ports cannot be written with them at all. It would have to know which macro to take.</p>
+<p>But look at the addresses: they lie directly one behind the other, 4 bytes apart. There is something in C that looks exactly like this in memory. You have used it hundreds of times.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Describe a peripheral with one structure, and use it for all copies</li>
+<li>Fill gaps correctly, and let the compiler check the places</li>
+<li>Say why bit-fields are a bad idea for registers</li>
+<li>Convert between the byte order of the chip and that of others</li>
+<li>Read the headers of chip makers, and find your way in them</li>
+</ul>
+</section>
+
+<h2 id="a-structure-on-top-of-the-hardware">A structure on top of the hardware</h2>
+<p>A structure with five members of the type <code class="whole">uint32_t</code> lies in memory exactly like the five registers. So one describes the peripheral <em>once</em>, and puts the structure onto the right address with a pointer:</p>
+
+<figure class="code"><figcaption><span class="file">board.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BOARD_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BOARD_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A serial port */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> uart {
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t data;             <span class="t-com">/* rw: reading takes out a byte */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">volatile</span> uint32_t state;            <span class="t-com">/* bit 0: sender full, 1: byte received */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">volatile</span> uint32_t control;          <span class="t-com">/* bit 0: sender on, 1: receiver on */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">volatile</span> uint32_t flags;            <span class="t-com">/* w1c */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">volatile</span> uint32_t divider;          <span class="t-com">/* clock / speed, at least 16 */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-pre">#define</span> UART0 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="17"><span class="t-pre">#define</span> UART1 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40005000</span>)
+</span><span class="ln" data-n="18"><span class="t-pre">#define</span> UART2 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40006000</span>)
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">enum</span> { UART_FULL = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, UART_RECEIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };          <span class="t-com">/* state */</span>
+</span><span class="ln" data-n="21"><span class="t-key">enum</span> { UART_SENDER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, UART_RECEIVER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };        <span class="t-com">/* control */</span>
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* LEDs, buttons and counters */</span>
+</span><span class="ln" data-n="24"><span class="t-key">struct</span> panel {
+</span><span class="ln" data-n="25">    <span class="t-key">volatile</span> uint32_t leds;             <span class="t-com">/* 0x00 */</span>
+</span><span class="ln" data-n="26">    uint32_t reserved1;                 <span class="t-com">/* 0x04 */</span>
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t buttons;    <span class="t-com">/* 0x08, r */</span>
+</span><span class="ln" data-n="28">    uint32_t reserved2;                 <span class="t-com">/* 0x0C */</span>
+</span><span class="ln" data-n="29">    <span class="t-key">volatile</span> uint32_t clock_1hz;        <span class="t-com">/* 0x10 */</span>
+</span><span class="ln" data-n="30">    <span class="t-key">volatile</span> uint32_t clock_100hz;      <span class="t-com">/* 0x14 */</span>
+</span><span class="ln" data-n="31">    <span class="t-key">volatile</span> uint32_t counter;          <span class="t-com">/* 0x18 */</span>
+</span><span class="ln" data-n="32">    <span class="t-key">volatile</span> uint32_t prescaler;        <span class="t-com">/* 0x1C */</span>
+</span><span class="ln" data-n="33">};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-pre">#define</span> PANEL ((<span class="t-key">struct</span> panel *)<span class="t-num">0x40028000</span>)
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-com">/* The compiler checks the places. A wrong one is an error, not a riddle. */</span>
+</span><span class="ln" data-n="38"><span class="t-key">_Static_assert</span>(<span class="t-fn">offsetof</span>(<span class="t-key">struct</span> uart, divider) == <span class="t-num">0x10</span>, <span class="t-str">&quot;struct uart&quot;</span>);
+</span><span class="ln" data-n="39"><span class="t-key">_Static_assert</span>(<span class="t-fn">offsetof</span>(<span class="t-key">struct</span> panel, prescaler) == <span class="t-num">0x1C</span>, <span class="t-str">&quot;struct panel&quot;</span>);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>Now <code class="whole">UART0-&gt;divider = 217;</code> means: go to <code class="whole">0x40004000</code>, 0x10 bytes further on, and store there. The compiler already calculates the address. There is no cost at run time.</p>
+<p>And at last, one can write functions for <em>each</em> port:</p>
+
+<figure class="code"><figcaption><span class="file">ports.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;board.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">uart_start</span>(<span class="t-key">struct</span> uart *u, uint32_t clock, uint32_t speed)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    u-&gt;divider = clock / speed;
+</span><span class="ln" data-n="7">    u-&gt;control = UART_SENDER;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">uart_send</span>(<span class="t-key">struct</span> uart *u, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="13">        <span class="t-key">while</span> (u-&gt;state &amp; UART_FULL) {
+</span><span class="ln" data-n="14">            <span class="t-com">/* wait until there is room */</span>
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">        u-&gt;data = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> uart *<span class="t-key">const</span> ports[] = {UART0, UART1};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">uart_start</span>(ports[i], <span class="t-num">25000000</span>, <span class="t-num">115200</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">uart_send</span>(ports[<span class="t-num">0</span>], <span class="t-str">&quot;for the screen\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">uart_send</span>(ports[<span class="t-num">1</span>], <span class="t-str">&quot;for the printer\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+<p>QEMU connects the first port with the screen, and the second one with a file:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -semihosting -kernel ports.elf -serial stdio -serial file:printer.txt</kbd>
+for the screen
+<kbd>$ cat printer.txt</kbd>
+for the printer</samp></pre></figure>
+<p>One function, two ports. For the third one, a single line more would be enough.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The stencil for a shelf</span></p><p>In a hotel, all rooms on one side are furnished in the same way: the bed on the left, the lamp beside it, the window at the back. Whoever has cleaned one room can find everything in all others, too. One only needs to know the door.</p>
+<p>The structure is the plan of the furniture. The address is the door.</p>
+<p><strong>Where this breaks down:</strong> if you forget one piece of furniture in the plan, all others behind it are in the wrong place. And in the room, nobody tells you that the plan is wrong.</p>
+</section>
+
+<h3 id="gaps">Gaps</h3>
+<p>In <code class="whole">struct panel</code>, there are the members <code class="whole">reserved1</code> and <code class="whole">reserved2</code>. In the manual, nothing stands at 0x04 and 0x0C. In the structure, something must stand there. Otherwise, all following members move up.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A forgotten gap</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">shifted.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> panel {
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t leds;             <span class="t-com">/* 0x00 */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t buttons;    <span class="t-com">/* 0x08 in the manual! */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t clock_100hz;      <span class="t-com">/* 0x14 in the manual! */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;buttons at 0x%02zX, clock at 0x%02zX\n&quot;</span>,
+</span><span class="ln" data-n="14">           <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> panel, buttons), <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> panel, clock_100hz));
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic shifted.c -o shifted</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic shifted.c -o shifted">Copy</button></div><div class="cmd"><code>./shifted</code><button type="button" class="copy" data-copy="./shifted">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>buttons at 0x04, clock at 0x08</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the LEDs work. The buttons always read as 0, and the clock stands still.</p>
+<p><strong>Why:</strong> the compiler puts the members directly one behind the other. It does not know the manual. So <code class="whole">buttons</code> is at 0x04, where nothing is. And whoever reads <code class="whole">clock_100hz</code> gets the register at 0x08, so the buttons.</p>
+<p><strong>How to avoid it:</strong> write the offset from the manual behind each member, and fill gaps. For larger ones: <code class="whole">uint32_t reserved[12];</code>. And let the compiler check the <em>last</em> member with <code class="whole">_Static_assert</code> and <code class="whole">offsetof</code>. If this one is in the right place, usually all others are, too.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The manual says: STATE at 0x00, DATA at 0x04, CONTROL at 0x20. How large must the array <code class="whole">reserved</code> between DATA and CONTROL be?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">uint32_t reserved[0x1C]</code></span><span class="fb" hidden>These would be 28 elements, not 28 bytes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">uint32_t reserved[6]</code></span><span class="fb" hidden>Yes. From 0x08 to 0x20, there are 0x18 = 24 bytes, so 6 registers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">uint32_t reserved[7]</code></span><span class="fb" hidden>DATA itself already occupies 0x04 to 0x07.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>(offset of the next one - end of the last one) / 4.</p></details></fieldset>
+
+<h2 id="why-not-bit-fields">Why not bit-fields?</h2>
+<p>If the structure works so well for registers, why not go one step further, and describe the single bits in it as well?</p>
+
+<figure class="code"><figcaption><span class="file">fields.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> flag_bits {
+</span><span class="ln" data-n="4">    uint32_t received : <span class="t-num">1</span>;
+</span><span class="ln" data-n="5">    uint32_t sent : <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">    uint32_t error : <span class="t-num">1</span>;
+</span><span class="ln" data-n="7">    uint32_t : <span class="t-num">29</span>;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#define</span> FLAGS (*(<span class="t-key">volatile</span> <span class="t-key">struct</span> flag_bits *)<span class="t-num">0x4000500C</span>)
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">clear_received</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    FLAGS.received = <span class="t-num">1</span>;                 <span class="t-com">/* w1c: delete this flag */</span>
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+<p>This is wonderful to read. Now look at what the compiler makes of it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - fields.c | sed -n &#x27;/^clear_received:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+clear_received:
+	ldr	r2, .L3
+	ldr	r3, [r2, #12]
+	orr	r3, r3, #1
+	str	r3, [r2, #12]
+	bx	lr</samp></pre></figure>
+<p><code class="whole">r2</code> gets the beginning of the peripheral, 0x40005000, and the register lies 12 = 0xC bytes further on. Then: read (<code class="whole">ldr</code>), change with <code class="whole">orr</code>, write back (<code class="whole">str</code>). It <em>must</em> do so, because it cannot write a single bit. But this is exactly <code class="whole">FLAGS |= 1</code>, the mistake from the <a href="16-04-register-hazards.html">last chapter</a>: all other flags that happen to be set at this moment are deleted, too. In the C code, nothing of it can be seen.</p>
+<p>Bit-fields have three problems with registers:</p>
+<ol>
+<li><strong>They hide the reading and writing.</strong> With the register CONTROL of the chip Tiny, three lines <code>CONTROL.on = 1; CONTROL.send = 1; CONTROL.divider = 312;</code> would be three times read, change, write. The peripheral sees three intermediate states.</li>
+<li><strong>The arrangement is decided by the compiler.</strong> Whether the first field lies on the right or on the left is implementation-defined. With GCC for Arm, it fits. With another compiler, perhaps not.</li>
+<li><strong>The width of the access</strong> is not fixed by the standard. If a register may only be accessed with 32 bits, a compiler that uses a byte would cause a fault.</li>
+</ol>
+<p>Some makers offer bit-fields in their headers all the same. With normal <code class="whole">rw</code> registers and one single compiler, it works. But the rule in most teams, and in the rules for safe C (<em>MISRA</em>), is: no bit-fields for registers. Masks look less nice, but one sees what happens.</p>
+
+<h2 id="the-byte-order">The byte order</h2>
+<p>The Cortex-M3 stores numbers with the <em>small</em> end first (<em>little-endian</em>), just like your PC. For registers, this does not matter: one always reads and writes them as a whole. It becomes important as soon as single <em>bytes</em> come from outside.</p>
+<p>Many sensors send the <em>large</em> end first. If the two bytes 0x01 and 0x2C arrive, 300 is meant. Whoever puts them into memory and reads them as a <code class="whole">uint16_t</code> gets 0x2C01, so 11265. You already know the solution from <a href="15-10-udp-sockets.html">UDP sockets</a>: put the number together by calculating.</p>
+
+<figure class="code"><figcaption><span class="file">order.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* The large end comes first, as most sensors and networks send it. */</span>
+</span><span class="ln" data-n="4">uint32_t <span class="t-fn">read_big</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (uint32_t)bytes[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">24</span> | (uint32_t)bytes[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="7">           | (uint32_t)bytes[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">8</span> | bytes[<span class="t-num">3</span>];
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+<p>Four reads, three shifts, three times <code class="whole">|</code>: is this not terribly slow on a small chip?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - order.c | sed -n &#x27;/^read_big:/,/bx/p&#x27; | sed &#x27;s/@.*//&#x27; | grep &#x27;[a-z]&#x27;</kbd>
+read_big:
+	ldr	r0, [r0]	
+	rev	r0, r0
+	bx	lr</samp></pre></figure>
+<p>Besides the return (<code class="whole">bx lr</code>), these are two instructions. The compiler has recognised what is meant. It reads the whole number at once, and turns it round with <code class="whole">rev</code> (<em>reverse bytes</em>), an instruction that is made for exactly this. So write it in the clear way. A trick such as <code class="whole">*(uint32_t *)bytes</code> is not a replacement: it gives the wrong order, and it breaks two rules of C, strict aliasing and alignment. (The compiler may use a single <code class="whole">ldr</code> here all the same. It knows this processor, and knows that it can do this. The rules are only valid for the C code.)</p>
+
+<h2 id="the-headers-of-the-makers">The headers of the makers</h2>
+<p>In practice, one does not write all these structures oneself. For each chip, there is a finished header from its maker, often with more than 10,000 lines. For chips with a Cortex-M, all makers keep to a common form, <strong>CMSIS</strong> (<em>Common Microcontroller Software Interface Standard</em>) from the company Arm. If you can read one, you can read all of them:</p>
+
+<figure class="diagram layers" role="img" aria-label="The header of the chip, for example stm32f103xb.h, contains structures, addresses and masks for the peripherals. It includes core_cm3.h from Arm with everything that belongs to the core. Your program includes only the first one."><div aria-hidden="true"><div class="grid" style="--cols:1"><div class="layer"><b>Your program</b><span><code class="whole">#include &quot;stm32f103xb.h&quot;</code></span></div><div class="layer"><b>Header of the chip, from its maker</b><span>structures, addresses and bits of all peripherals</span></div><div class="layer"><b><code class="whole">core_cm3.h</code>, from Arm</b><span>what is in every Cortex-M3: SysTick, interrupts, identity</span></div></div></div></figure>
+<p>This is a small part of such a header. It belongs to the STM32F103, so not to our board. It describes a port with pins (GPIO). You need not know the individual registers. Only look at the form:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">typedef</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="2">    __IO uint32_t CRL;
+</span><span class="ln" data-n="3">    __IO uint32_t CRH;
+</span><span class="ln" data-n="4">    __I  uint32_t IDR;
+</span><span class="ln" data-n="5">    __IO uint32_t ODR;
+</span><span class="ln" data-n="6">    __O  uint32_t BSRR;
+</span><span class="ln" data-n="7">    __IO uint32_t BRR;
+</span><span class="ln" data-n="8">    __IO uint32_t LCKR;
+</span><span class="ln" data-n="9">} GPIO_TypeDef;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> GPIOA_BASE          (APB2PERIPH_BASE + <span class="t-num">0x00000800UL</span>)
+</span><span class="ln" data-n="12"><span class="t-pre">#define</span> GPIOA               ((GPIO_TypeDef *)GPIOA_BASE)
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> GPIO_BSRR_BS5_Pos   (<span class="t-num">5U</span>)
+</span><span class="ln" data-n="15"><span class="t-pre">#define</span> GPIO_BSRR_BS5_Msk   (<span class="t-num">0x1UL</span> &lt;&lt; GPIO_BSRR_BS5_Pos)
+</span><span class="ln" data-n="16"><span class="t-pre">#define</span> GPIO_BSRR_BS5       GPIO_BSRR_BS5_Msk
+</span></code></pre></figure>
+<table>
+<thead>
+<tr>
+  <th>In the header</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">__IO</code></td>
+  <td>a macro for <code class="whole">volatile</code>: read and write</td>
+</tr>
+<tr>
+  <td><code class="whole">__I</code></td>
+  <td><code class="whole">volatile const</code>: only read</td>
+</tr>
+<tr>
+  <td><code class="whole">__O</code></td>
+  <td><code class="whole">volatile</code>: only write. (There is no word for &quot;only write&quot; in C, so the compiler does not stop you from reading.)</td>
+</tr>
+<tr>
+  <td><code class="whole">GPIO_TypeDef</code></td>
+  <td>the structure for one kind of peripheral</td>
+</tr>
+<tr>
+  <td><code class="whole">GPIOA</code></td>
+  <td>the pointer to the first copy</td>
+</tr>
+<tr>
+  <td><code class="whole">..._Pos</code></td>
+  <td>the position of a field</td>
+</tr>
+<tr>
+  <td><code class="whole">..._Msk</code></td>
+  <td>its mask</td>
+</tr>
+<tr>
+  <td>no ending</td>
+  <td>a ready-made value, here &quot;set pin 5&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>BSRR is the register for setting and deleting from the last chapter, and BS5 means <em>bit set 5</em>. So <code>GPIOA-&gt;BSRR = GPIO_BSRR_BS5;</code> switches on pin 5 of port A, and no interrupt can come in between. You can now read this line completely.</p>
+<p>From Arm come functions and names for the core, which are the same with every maker. (You have met most of these instructions in the last chapter. <code class="whole">wfi</code> lets the core sleep until the next interrupt.)</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">SysTick-&gt;LOAD</code>, <code class="whole">SCB-&gt;CPUID</code></td>
+  <td>registers of the core</td>
+</tr>
+<tr>
+  <td><code>NVIC_EnableIRQ(USART1_IRQn)</code></td>
+  <td>permits an interrupt</td>
+</tr>
+<tr>
+  <td><code class="whole">__disable_irq()</code>, <code class="whole">__enable_irq()</code></td>
+  <td><code class="whole">cpsid i</code>, <code class="whole">cpsie i</code></td>
+</tr>
+<tr>
+  <td><code class="whole">__get_PRIMASK()</code>, <code class="whole">__set_PRIMASK(x)</code></td>
+  <td><code class="whole">mrs</code>, <code class="whole">msr</code></td>
+</tr>
+<tr>
+  <td><code class="whole">__DSB()</code>, <code class="whole">__WFI()</code>, <code class="whole">__REV(x)</code></td>
+  <td>the instructions with these names</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="three-floors">Three floors</h3>
+<p>Above the registers, the makers offer finished functions, often called <strong>HAL</strong> (<em>hardware abstraction layer</em>):</p>
+<table>
+<thead>
+<tr>
+  <th>Floor</th>
+  <th>Example (switching on a pin)</th>
+  <th>Good for</th>
+  <th>Price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>registers</td>
+  <td><code>GPIOA-&gt;BSRR = GPIO_BSRR_BS5;</code></td>
+  <td>when it must be fast, full control</td>
+  <td>one must know the manual</td>
+</tr>
+<tr>
+  <td>thin functions (<em>low layer</em>, LL)</td>
+  <td><code>LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_5);</code></td>
+  <td>readable, still fast</td>
+  <td>very many functions</td>
+</tr>
+<tr>
+  <td>HAL</td>
+  <td><code>HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);</code></td>
+  <td>getting results quickly</td>
+  <td>more memory, and one does not see what happens</td>
+</tr>
+</tbody>
+</table>
+<p>None of them is the only right one. For a complicated peripheral such as USB, hardly anybody writes the registers by hand. For an interrupt that comes 100,000 times per second, one goes down to the registers. But one must be able to read the lowest floor, because in case of a mistake, one always ends up there.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">One place for the board</span></p><p>The header of the maker describes the <em>chip</em>. What hangs on it, only you know: &quot;the red LED is at pin A5&quot;. Write this down in one single file of your own, for example <code class="whole">board.h</code>. (In this chapter, <code class="whole">board.h</code> contains the chip as well, because there is no header of a maker for our board here.) Then in the rest of the program, there is <code class="whole">LED_RED</code> and never <code class="whole">GPIO_PIN_5</code>. When the next version of the board comes, you change one file.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Editing the header of the maker</span></p><p><strong>What you see:</strong> after an update of the software of the maker, the program suddenly behaves differently.</p>
+<p><strong>Why:</strong> somebody had corrected a value or added a line in the maker's header. The update has overwritten it.</p>
+<p><strong>How to avoid it:</strong> never change foreign files. Put corrections and additions into a header of your own, which includes the foreign one.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Is the cast from a number to a structure pointer really allowed?</span></p><p>The conversion itself is implementation-defined, and works with all compilers for microcontrollers. Strictly speaking, no object of the type <code class="whole">struct uart</code> was ever created there. The C standard says nothing about hardware. But the whole industry works like this, and the makers of compilers know it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="volatile-at-the-member-or-at-the-pointer">Volatile: at the member or at the pointer?</h2><span class="tag">Deeper</span></summary><p>There are two ways to write it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> uart { <span class="t-key">volatile</span> uint32_t data; ... };            <span class="t-com">/* 1: each member */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> UART0 ((<span class="t-key">struct</span> uart *)<span class="t-num">0x40004000</span>)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> uart { uint32_t data; ... };                     <span class="t-com">/* 2: the whole */</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> UART0 ((<span class="t-key">volatile</span> <span class="t-key">struct</span> uart *)<span class="t-num">0x40004000</span>)
+</span></code></pre></figure>
+<p>For normal use, both do the same. The first one is safer: every pointer to such a structure is automatically right, also one that you create later in a function. With the second one, somebody only has to forget the word once, as in <code class="whole">struct uart *u = ...</code>, and <code class="whole">volatile</code> is lost. (The compiler warns, at least.) CMSIS uses the first way.</p>
+<p>And there is a trap in both: <strong>never copy a register structure as a whole.</strong></p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> uart copy = *UART0;              <span class="t-com">/* reads all registers, also DATA! */</span>
+</span><span class="ln" data-n="2">*UART0 = (<span class="t-key">struct</span> uart){<span class="t-num">0</span>};              <span class="t-com">/* writes all of them, in any order */</span>
+</span></code></pre></figure>
+<p>The copy takes a byte out of the receiver. And writing everything may delete flags, or switch off the port before it has finished sending.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="generated-headers">Generated headers</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>SVD files:</strong> the makers describe their chips in XML, in the format <em>CMSIS-SVD</em>. The headers are generated from them, and the debugger shows the registers by name. If a header contains a mistake, it is often already in the SVD file.</li>
+<li><strong>Anonymous unions</strong> in headers, such as <code>union { __IO uint32_t DR; __IO uint8_t DR8; }</code>, offer several widths for the same address. With some SPI peripherals, the width of the access decides whether one or two bytes are sent.</li>
+<li><strong>Padding:</strong> with only <code class="whole">uint32_t</code> members, there are never any gaps in a structure on Arm. As soon as <code class="whole">uint8_t</code> or <code class="whole">uint16_t</code> registers occur, check each offset. <code class="whole">__attribute__((packed))</code> is the <em>wrong</em> remedy here: then the compiler may split accesses into single bytes.</li>
+<li><strong>In C++</strong>, one would use templates for this, and the compiler could refuse wrong combinations of peripheral and bit. In C, <code class="whole">static inline</code> functions with well-chosen types come closest to it.</li>
+<li><strong><code class="whole">SCB-&gt;CPUID</code></strong> is <code class="whole">0xE000ED00</code>, the address that you read by hand in <a href="16-02-inside-a-microcontroller.html">Inside a microcontroller</a>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Where does it lie?</span></h3><p>Without a computer: which four numbers does this program print? All in hexadecimal.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> timer {
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t value;
+</span><span class="ln" data-n="8">    uint32_t reserved1[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t compare[<span class="t-num">4</span>];
+</span><span class="ln" data-n="10">    uint32_t reserved2;
+</span><span class="ln" data-n="11">    <span class="t-key">volatile</span> uint32_t flags;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uintptr_t timer2 = <span class="t-num">0x40001000</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">offsetof</span>(<span class="t-key">struct</span> timer, compare));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%X\n&quot;</span>, (<span class="t-key">unsigned</span>)(timer2 + <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> timer, compare[<span class="t-num">2</span>])));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%X\n&quot;</span>, (<span class="t-key">unsigned</span>)(timer2 + <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> timer, flags)));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-key">sizeof</span>(<span class="t-key">struct</span> timer));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Each member has 4 bytes, and an array has 4 times its number of elements.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10
+40001018
+40001024
+28</samp></pre></figure>
+<p><code class="whole">control</code> 0x00, <code class="whole">value</code> 0x04, the reserved ones 0x08 and 0x0C, <code class="whole">compare</code> from 0x10 to 0x1F, <code class="whole">reserved2</code> 0x20, <code class="whole">flags</code> 0x24. So the structure has 0x28 = 40 bytes.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">From the manual to the structure</span></h3><p>Complete <code class="whole">struct watchdog</code> from this table. All registers have 32 bits. The program checks the places.</p>
+<table>
+<thead>
+<tr>
+  <th>Offset</th>
+  <th>Name</th>
+  <th>Letters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0x000</td>
+  <td>LOAD</td>
+  <td>rw</td>
+</tr>
+<tr>
+  <td>0x004</td>
+  <td>VALUE</td>
+  <td>r</td>
+</tr>
+<tr>
+  <td>0x008</td>
+  <td>CONTROL</td>
+  <td>rw</td>
+</tr>
+<tr>
+  <td>0x00C</td>
+  <td>CLEAR</td>
+  <td>w</td>
+</tr>
+<tr>
+  <td>0xC00</td>
+  <td>LOCK</td>
+  <td>rw</td>
+</tr>
+</tbody>
+</table>
+<p>(This is the real watchdog of our board.)</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> watchdog {
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t load;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t value;            <span class="t-com">/* TODO: only for reading */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t clear;
+</span><span class="ln" data-n="10">    <span class="t-com">/* TODO: a large gap */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">volatile</span> uint32_t lock;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> watchdog, clear) == <span class="t-num">0x00C</span> ? <span class="t-str">&quot;clear ok&quot;</span> : <span class="t-str">&quot;clear wrong&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> watchdog, lock) == <span class="t-num">0xC00</span> ? <span class="t-str">&quot;lock ok&quot;</span> : <span class="t-str">&quot;lock wrong&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-key">_Generic</span>(&amp;((<span class="t-key">struct</span> watchdog *)<span class="t-num">0</span>)-&gt;value,
+</span><span class="ln" data-n="19">                            <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *: <span class="t-str">&quot;value is only for reading&quot;</span>,
+</span><span class="ln" data-n="20">                            <span class="t-key">default</span>: <span class="t-str">&quot;value can be written&quot;</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How many registers fit between 0x010 and 0xC00? You can let the compiler calculate it: <code>uint32_t reserved[(0xC00 - 0x010) / 4];</code></p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> watchdog {
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t load;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t value;
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t clear;
+</span><span class="ln" data-n="10">    uint32_t reserved[(<span class="t-num">0xC00</span> - <span class="t-num">0x010</span>) / <span class="t-num">4</span>];
+</span><span class="ln" data-n="11">    <span class="t-key">volatile</span> uint32_t lock;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> watchdog, clear) == <span class="t-num">0x00C</span> ? <span class="t-str">&quot;clear ok&quot;</span> : <span class="t-str">&quot;clear wrong&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> watchdog, lock) == <span class="t-num">0xC00</span> ? <span class="t-str">&quot;lock ok&quot;</span> : <span class="t-str">&quot;lock wrong&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-key">_Generic</span>(&amp;((<span class="t-key">struct</span> watchdog *)<span class="t-num">0</span>)-&gt;value,
+</span><span class="ln" data-n="19">                            <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *: <span class="t-str">&quot;value is only for reading&quot;</span>,
+</span><span class="ln" data-n="20">                            <span class="t-key">default</span>: <span class="t-str">&quot;value can be written&quot;</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>clear ok
+lock ok
+value is only for reading</samp></pre></figure></div></div></div>
+<p>It is 764 registers. This large structure costs no memory: it only describes places. There is no variable of this type.</p>
+</details><p>Save your program as <code>my-work/16-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The sensor from the North Pole</span></h3><p>A sensor sends 4 bytes: 2 for the temperature in tenths of a degree (it can be negative), and 2 for the air pressure in hectopascals, the large end first in both cases. The program shows nonsense. Repair it without a cast to a pointer. The right output is <code class="whole">19.7 degrees, 1013 hPa</code> and <code class="whole">-30.0 degrees, 990 hPa</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> weather {
+</span><span class="ln" data-n="6">    int16_t temperature;
+</span><span class="ln" data-n="7">    uint16_t pressure;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> weather <span class="t-fn">decode</span>(<span class="t-key">const</span> uint8_t bytes[<span class="t-num">4</span>])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> weather w;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">memcpy</span>(&amp;w, bytes, <span class="t-key">sizeof</span> w);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> w;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> uint8_t messages[][<span class="t-num">4</span>] = {{<span class="t-num">0x00</span>, <span class="t-num">0xC5</span>, <span class="t-num">0x03</span>, <span class="t-num">0xF5</span>}, {<span class="t-num">0xFE</span>, <span class="t-num">0xD4</span>, <span class="t-num">0x03</span>, <span class="t-num">0xDE</span>}};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">struct</span> weather w = <span class="t-fn">decode</span>(messages[i]);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f degrees, %u hPa\n&quot;</span>, w.temperature / <span class="t-num">10.0</span>, w.pressure);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Put each number together from two bytes, first as <code class="whole">uint16_t</code>. The cast to <code class="whole">int16_t</code> then makes the negative number out of it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> weather {
+</span><span class="ln" data-n="5">    int16_t temperature;
+</span><span class="ln" data-n="6">    uint16_t pressure;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint16_t <span class="t-fn">read_big16</span>(<span class="t-key">const</span> uint8_t *bytes)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (uint16_t)(bytes[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | bytes[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> weather <span class="t-fn">decode</span>(<span class="t-key">const</span> uint8_t bytes[<span class="t-num">4</span>])
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> (<span class="t-key">struct</span> weather){
+</span><span class="ln" data-n="17">        .temperature = (int16_t)<span class="t-fn">read_big16</span>(bytes),
+</span><span class="ln" data-n="18">        .pressure = <span class="t-fn">read_big16</span>(bytes + <span class="t-num">2</span>)
+</span><span class="ln" data-n="19">    };
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> uint8_t messages[][<span class="t-num">4</span>] = {{<span class="t-num">0x00</span>, <span class="t-num">0xC5</span>, <span class="t-num">0x03</span>, <span class="t-num">0xF5</span>}, {<span class="t-num">0xFE</span>, <span class="t-num">0xD4</span>, <span class="t-num">0x03</span>, <span class="t-num">0xDE</span>}};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">struct</span> weather w = <span class="t-fn">decode</span>(messages[i]);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f degrees, %u hPa\n&quot;</span>, w.temperature / <span class="t-num">10.0</span>, w.pressure);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>19.7 degrees, 1013 hPa
+-30.0 degrees, 990 hPa</samp></pre></figure></div></div></div>
+<p><code class="whole">memcpy</code> had copied the bytes in the wrong order. On a computer with the large end first, it would even have worked: a mistake that depends on the machine.</p>
+</details><p>Save your program as <code>my-work/16-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">One driver, four motors</span></h3><p>Write <code class="whole">ex4.c</code>. A chip has four equal PWM channels for motors. (PWM: the channel switches on and off quickly, and the share of time in which it is on decides how fast the motor turns.) Each channel has four registers, in this order: CONTROL (bit 0: on), PERIOD, DUTY, and one reserved. They lie directly one behind the other. In the simulation, the array <code>static struct pwm chip[4];</code> is the hardware.</p>
+<p>Write three functions, which all get a pointer to a channel:</p>
+<ul>
+<li><code>bool pwm_set(struct pwm *p, uint32_t period, unsigned int percent)</code> sets PERIOD, and DUTY to this percentage of it, rounded down. <code class="whole">false</code>, without any change, if the period is 0 or more than 65535, or percent is more than 100.</li>
+<li><code>void pwm_on(struct pwm *p)</code> and <code>void pwm_off(struct pwm *p)</code> change only bit 0 of CONTROL.</li>
+</ul>
+<p>The program gets arguments of the form <code class="whole">CHANNEL:PERIOD:PERCENT</code>, for example <code class="whole">0:1000:25</code>. For each one, it sets the channel and switches it on, or prints <code class="whole">refused</code> on standard output. At the end, it prints for all four channels <code class="whole">N: CONTROL PERIOD DUTY</code>. A wrong form or a channel that does not exist: <code>Usage: ex4 CHANNEL:PERIOD:PERCENT ...</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(text, &quot;%u:%u:%u%c&quot;, ...)</code> returns exactly 3 if nothing follows behind the third number.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">period * percent</code> can be up to 6,553,500. Does this fit into 32 bits?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { CHANNELS = <span class="t-num">4</span>, PWM_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, LARGEST_PERIOD = <span class="t-num">65535</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> pwm {
+</span><span class="ln" data-n="8">    <span class="t-key">volatile</span> uint32_t control;          <span class="t-com">/* bit 0: on */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> uint32_t period;
+</span><span class="ln" data-n="10">    <span class="t-key">volatile</span> uint32_t duty;
+</span><span class="ln" data-n="11">    uint32_t reserved;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> pwm) == <span class="t-num">0x10</span>, <span class="t-str">&quot;the channels lie 0x10 apart&quot;</span>);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> pwm chip[CHANNELS];       <span class="t-com">/* the hardware, in the simulation */</span>
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">pwm_set</span>(<span class="t-key">struct</span> pwm *p, uint32_t period, <span class="t-key">unsigned</span> <span class="t-key">int</span> percent)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (period == <span class="t-num">0</span> || period &gt; LARGEST_PERIOD || percent &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    p-&gt;period = period;
+</span><span class="ln" data-n="24">    p-&gt;duty = period * percent / <span class="t-num">100</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">pwm_on</span>(<span class="t-key">struct</span> pwm *p)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    p-&gt;control |= PWM_ON;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">pwm_off</span>(<span class="t-key">struct</span> pwm *p)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    p-&gt;control &amp;= ~(uint32_t)PWM_ON;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">pwm_off</span>(&amp;chip[i]);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="44">        <span class="t-key">unsigned</span> <span class="t-key">int</span> channel = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">        <span class="t-key">unsigned</span> <span class="t-key">int</span> period = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">        <span class="t-key">unsigned</span> <span class="t-key">int</span> percent = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">        <span class="t-key">char</span> rest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(argv[i], <span class="t-str">&quot;%u:%u:%u%c&quot;</span>, &amp;channel, &amp;period, &amp;percent, &amp;rest) != <span class="t-num">3</span>
+</span><span class="ln" data-n="50">            || channel &gt;= CHANNELS) {
+</span><span class="ln" data-n="51">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 CHANNEL:PERIOD:PERCENT ...\n&quot;</span>);
+</span><span class="ln" data-n="52">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (<span class="t-fn">pwm_set</span>(&amp;chip[channel], period, percent)) {
+</span><span class="ln" data-n="55">            <span class="t-fn">pwm_on</span>(&amp;chip[channel]);
+</span><span class="ln" data-n="56">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="57">            <span class="t-fn">printf</span>(<span class="t-str">&quot;refused\n&quot;</span>);
+</span><span class="ln" data-n="58">        }
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="61">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %u %u %u\n&quot;</span>, i, (<span class="t-key">unsigned</span>)chip[i].control, (<span class="t-key">unsigned</span>)chip[i].period,
+</span><span class="ln" data-n="62">               (<span class="t-key">unsigned</span>)chip[i].duty);
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 0:1000:25 2:65535:100 3:0:50</code><button type="button" class="copy" data-copy="./ex4 0:1000:25 2:65535:100 3:0:50">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0:1000:25 2:65535:100 3:0:50)</span></figcaption><pre tabindex="0"><samp>refused
+0: 1 1000 250
+1: 0 0 0
+2: 1 65535 65535
+3: 0 0 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1:3:50 1:0:0)</span></figcaption><pre tabindex="0"><samp>refused
+0: 0 0 0
+1: 1 3 1
+2: 0 0 0
+3: 0 0 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 4:1:1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 CHANNEL:PERIOD:PERCENT ...</samp></pre></figure></div></div></div>
+<p>On the real chip, only one line would change: <code>#define PWM ((struct pwm *)0x40012C00)</code> in place of the array. <code class="whole">PWM[2]</code> is then the third channel.</p>
+</details><p>Save your program as <code>my-work/16-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The header generator</span></h3><p>Nobody likes to type register structures. Write <code class="whole">ex5.c</code>, which generates them. Standard input contains one register per line: name, offset (hexadecimal with <code class="whole">0x</code>), and <code class="whole">rw</code>, <code class="whole">r</code> or <code class="whole">w</code>. The registers are sorted by offset. The argument is the name of the structure. Example:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">LEDS 0x00 rw
+</span><span class="ln" data-n="2">BUTTONS 0x08 r
+</span><span class="ln" data-n="3">CLOCK 0x14 rw
+</span></code></pre></figure>
+<p><code class="whole">./ex5 panel</code> prints:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">struct panel {
+</span><span class="ln" data-n="2">    volatile uint32_t LEDS;
+</span><span class="ln" data-n="3">    uint32_t reserved0[1];
+</span><span class="ln" data-n="4">    const volatile uint32_t BUTTONS;
+</span><span class="ln" data-n="5">    uint32_t reserved1[2];
+</span><span class="ln" data-n="6">    volatile uint32_t CLOCK;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8">_Static_assert(offsetof(struct panel, CLOCK) == 0x14, <span class="t-str">&quot;struct panel&quot;</span>);
+</span></code></pre></figure>
+<p><code class="whole">rw</code> and <code class="whole">w</code> become <code class="whole">volatile</code>, and <code class="whole">r</code> becomes <code class="whole">const volatile</code>. Each gap becomes an array, numbered from 0. Names have at most 30 characters. If a line is wrong (not three words, wrong letters, an offset that is not divisible by 4, or one that is smaller than the end of the previous register), print <code class="whole">line N: wrong</code> to stderr, and return 1. Without exactly one argument, <code class="whole">Usage: ex5 NAME</code> on stderr and 2. Without any line, <code class="whole">no registers</code> on stderr and 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Keep in a variable where the next register would lie without a gap. The difference to the real offset is the gap.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If a mistake is found in line 5, the first lines have already been printed. This is allowed here.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { NAME = <span class="t-num">31</span>, LINE = <span class="t-num">200</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* NULL if the letters are wrong. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">type_for</span>(<span class="t-key">const</span> <span class="t-key">char</span> *letters)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(letters, <span class="t-str">&quot;r&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-str">&quot;const volatile uint32_t&quot;</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(letters, <span class="t-str">&quot;rw&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(letters, <span class="t-str">&quot;w&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-str">&quot;volatile uint32_t&quot;</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> name[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">unsigned</span> <span class="t-key">int</span> offset = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">unsigned</span> <span class="t-key">int</span> next = <span class="t-num">0</span>;                      <span class="t-com">/* here, the last one has ended */</span>
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> gaps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (argc != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 NAME\n&quot;</span>);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="33">        <span class="t-key">char</span> letters[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="34">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        number++;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">        <span class="t-key">int</span> parts = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%30s 0x%x %3s %1s&quot;</span>, name, &amp;offset, letters, rest);
+</span><span class="ln" data-n="39">        <span class="t-key">const</span> <span class="t-key">char</span> *type = <span class="t-fn">type_for</span>(letters);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (parts != <span class="t-num">3</span> || type == NULL || offset % <span class="t-num">4</span> != <span class="t-num">0</span> || offset &lt; next) {
+</span><span class="ln" data-n="42">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="43">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        <span class="t-key">if</span> (number == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;struct %s {\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (offset &gt; next) {
+</span><span class="ln" data-n="49">            <span class="t-fn">printf</span>(<span class="t-str">&quot;    uint32_t reserved%d[%u];\n&quot;</span>, gaps, (offset - next) / <span class="t-num">4</span>);
+</span><span class="ln" data-n="50">            gaps++;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;    %s %s;\n&quot;</span>, type, name);
+</span><span class="ln" data-n="53">        next = offset + <span class="t-num">4</span>;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (number == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no registers\n&quot;</span>);
+</span><span class="ln" data-n="57">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">printf</span>(<span class="t-str">&quot;};\n_Static_assert(offsetof(struct %s, %s) == 0x%02X, \&quot;struct %s\&quot;);\n&quot;</span>,
+</span><span class="ln" data-n="60">           argv[<span class="t-num">1</span>], name, offset, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 panel</code><button type="button" class="copy" data-copy="./ex5 panel">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 panel)</span></figcaption><pre tabindex="0"><samp>LEDS 0x00 rw
+struct panel {
+    volatile uint32_t LEDS;
+BUTTONS 0x08 r
+    uint32_t reserved0[1];
+    const volatile uint32_t BUTTONS;
+CLOCK 0x14 rw
+    uint32_t reserved1[2];
+    volatile uint32_t CLOCK;
+};
+_Static_assert(offsetof(struct panel, CLOCK) == 0x14, &quot;struct panel&quot;);</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 x; exit status 1)</span></figcaption><pre tabindex="0"><samp>A 0x00 rw
+struct x {
+    volatile uint32_t A;
+B 0x02 rw
+line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 NAME</samp></pre></figure></div></div></div>
+<p>The large headers of the makers come into being in just this way, only that the input is an SVD file. Whoever generates code from a table makes a mistake only once, and repairs it only once.</p>
+</details><p>Save your program as <code>my-work/16-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the greatest advantage of a structure for a peripheral?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It is faster than macros</span><span class="fb" hidden>The machine code is the same.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>One function can work with all copies of the peripheral</span><span class="fb" hidden>Yes. It gets a pointer, and does not need to know the address.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It needs less memory</span><span class="fb" hidden>Neither of the two needs any.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Describe once, use for each address.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In the manual, there is a gap between 0x10 and 0x40. What do you write into the structure?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>an array of reserved members</span><span class="fb" hidden>Yes. Otherwise, everything behind it moves up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>nothing, the compiler leaves the gap</span><span class="fb" hidden>It does not know the manual.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">__attribute__((packed))</code></span><span class="fb" hidden>This removes gaps, and does not create any.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>And check the last member with <code class="whole">offsetof</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">FLAGS.received = 1;</code> with a bit-field on a <code class="whole">w1c</code> register. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Only this flag is deleted</span><span class="fb" hidden>That is what one would like.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>a compiler error</span><span class="fb" hidden>It is permitted, and that is the danger.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>All flags that are set are deleted</span><span class="fb" hidden>Yes. The compiler reads, changes one bit, and writes everything back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Bit-fields hide read-modify-write.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The bytes 0x12 0x34 arrive, the large end first. What does <code class="whole">*(uint16_t *)bytes</code> give on a Cortex-M3?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>0x1234</span><span class="fb" hidden>This would need the other byte order.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>0x3412</span><span class="fb" hidden>Yes, if it works at all. The small end stands first in its memory.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>0x0012</span><span class="fb" hidden>Two bytes are read.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Better to calculate: <code class="whole">bytes[0] &lt;&lt; 8 | bytes[1]</code>. This is right everywhere.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">__IO</code> mean in a header from a chip maker?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>input and output of files</span><span class="fb" hidden>There are none here.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>an instruction of the processor</span><span class="fb" hidden>It is only a macro.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">volatile</code></span><span class="fb" hidden>Yes. <code class="whole">__I</code> is <code class="whole">volatile const</code>, and <code class="whole">__O</code> also <code class="whole">volatile</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The letters only say what the register is meant for.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A structure with <code class="whole">volatile uint32_t</code> members describes a peripheral. A pointer puts it onto an address.</li>
+<li>Fill gaps with reserved members, and let the compiler check the places with <code class="whole">offsetof</code>.</li>
+<li>No bit-fields for registers: they hide reading and writing.</li>
+<li>Put numbers from outside together byte by byte. The compiler makes one or two instructions out of it.</li>
+<li>The headers of all makers for Cortex-M have the same form: <code class="whole">PERIPHERAL-&gt;REGISTER</code>, <code class="whole">_Pos</code>, <code class="whole">_Msk</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>describe</td>
+  <td><code>struct uart { volatile uint32_t data; ... };</code></td>
+</tr>
+<tr>
+  <td>put onto an address</td>
+  <td><code>#define UART0 ((struct uart *)0x40004000)</code></td>
+</tr>
+<tr>
+  <td>use</td>
+  <td><code>UART0-&gt;control = UART_SENDER;</code></td>
+</tr>
+<tr>
+  <td>fill a gap</td>
+  <td><code class="whole">uint32_t reserved[6];</code></td>
+</tr>
+<tr>
+  <td>check</td>
+  <td><code>_Static_assert(offsetof(struct uart, divider) == 0x10, &quot;...&quot;);</code></td>
+</tr>
+<tr>
+  <td>large end first</td>
+  <td><code>(uint16_t)(b[0] &lt;&lt; 8 | b[1])</code></td>
+</tr>
+<tr>
+  <td>never</td>
+  <td><code>struct uart copy = *UART0;</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>All the tables in these chapters came from a manual. We have simply believed them. Now it is time to open such a document yourself: how to find in 1000 pages the three that you need, what the drawing with the pins means, and why a button often needs a resistor. This is the subject of <span class="soon" title="This chapter is not written yet">Datasheets and pins</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-05-register-structs-and-vendor-headers"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-04-register-hazards.html"><small>Previous</small>Register hazards</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

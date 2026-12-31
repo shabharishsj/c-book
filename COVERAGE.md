@@ -718,10 +718,10 @@ Before finishing a chapter, check its text against its lines here and update the
 16-04 | reviewed | read-modify-write hazards
 16-04 | reviewed | write-1-to-clear
 16-04 | reviewed | set/clear registers
-16-05 | todo | register structs
-16-05 | todo | why bit-fields are risky here
-16-05 | todo | endianness on a chip
-16-05 | todo | CMSIS and vendor headers
+16-05 | reviewed | register structs
+16-05 | reviewed | why bit-fields are risky here
+16-05 | reviewed | endianness on a chip
+16-05 | reviewed | CMSIS and vendor headers
 16-06 | todo | reading datasheets
 16-06 | todo | simple schematics
 16-06 | todo | pull-ups
