@@ -616,10 +616,10 @@ What happens if it overflows all the same? In the usual arrangement, the stack i
 
 There is a simple trick: turn it round. Put the stack at the very *beginning* of the RAM, and the variables above it:
 
-```memory-map key top="end of the RAM" bottom="0x20000000" alt="The new arrangement from top to bottom: free, variables, and the stack at the lowest addresses. Below the RAM there is nothing."
+```memory-map key top="end of the RAM" alt="The new arrangement from top to bottom: free, variables, and the stack at the lowest addresses. Below the RAM there is nothing."
 free | free
 static | .data and .bss | variables
-stack grows | Stack | 1024 bytes
+stack grows | Stack | 1024 bytes, from 0x20000000 on
 free | nothing | below 0x20000000 there is no memory
 ```
 

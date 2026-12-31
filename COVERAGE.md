@@ -830,7 +830,7 @@ Before finishing a chapter, check its text against its lines here and update the
 18-13 | reviewed | decoding a HardFault
 18-14 | reviewed | MPU overview
 18-14 | reviewed | box: RISC-V differences
-18-99 | todo | part project and mixed revision quiz
+18-99 | reviewed | part project and mixed revision quiz
 
 ## Part 19: RTOS and production firmware
 19-01 | todo | hard vs soft real time

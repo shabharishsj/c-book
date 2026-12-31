@@ -474,8 +474,8 @@ And why was it wrong? Take the address apart into bytes, the lowest one first, a
 The real mistake is in `lamp_name`, which has no limit. It happened long *before* the crash. The place of the crash is only the place where it was noticed. This is the most important lesson when reading crashes: **`pc` shows the victim, not always the culprit.**
 
 ```flow alt="Read the reason. Is there an address? If yes: is it a strange pointer? Look for who has overwritten it. Then find the line of pc and the caller in lr. Does the line explain it? If yes, repair it. If no, look at what lies next to the damaged variable."
-Read the reason and the address -> `pc`: which line has failed? -> `lr`: who has called it? -> Does this line explain it? -yes-> repair it [good]
-Does this line explain it? -no-> look for who has damaged the variable -> what lies beside it in memory?
+Read the reason and the address -> `pc`: the line that has failed -> `lr`: the caller -> Does this line explain it? -yes-> repair it [good]
+Does this line explain it? -no-> look for who has damaged the variable -> look at what lies beside it in memory
 ```
 
 ::: tip Keep the ELF file of every version

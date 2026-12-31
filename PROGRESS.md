@@ -1,12 +1,13 @@
 # Progress
 
 ## Next step
-**Write 18-99 (Part 18 wrap-up)**: thermostat 13 with a burner as a state machine.
+**Write 19-01 (What real time means)**. Part 18 is finished. nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT. FreeRTOS is not on this computer yet: 19-03 needs its source (ask before downloading).
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
+Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
 
 ## Approvals and feedback
+- 2026-12-31: "finish any pending items and complete chapter 18": all of Part 18 written in one session, each chapter checked, reviewed and committed on its own.
 - 2026-12-31: "Finish chapter 17": all of Part 17 written in one session, each chapter checked, reviewed and committed on its own.
 - 2026-12-31: "complete the chapter 16": 16-12, 16-13 and 16-99 written in one session, each one checked, reviewed and committed on its own.
 - 2026-12-31: Wanted more colourful pages with character. Approved after a trial: a colour for each part, coloured boxes, and three themes: White, Warm, Dark. Rejected: a warm dark theme, streaks, animations, pop-ups.
@@ -382,6 +383,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 18-99: thermostat 13 has no real burner and no real flame sensor: the chip version plays the flame. Watchdog, crash note and safe mode ran in QEMU.
 - 18-14: nothing about RISC-V was run: there is no compiler for it here. Subregions and cache attributes of the MPU are only described.
 - 18-13: IMPRECISERR and lockup are only described, because QEMU always reports bus errors exactly.
 - 18-12: brown-out and sleep modes are only described and calculated. The watchdog with its warning and reset was tried in QEMU.
@@ -686,6 +688,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | watchdog | the dead man's pedal in a train, and the stone on it | a chip starts again, and the same can happen once more | 18-12 |
 | fault frame and reason registers | the flight recorder | it has only the last moment, not 25 hours | 18-13 |
 | MPU | the caretaker with a list of eight lines | a caretaker knows the people, the MPU only two kinds of code | 18-14 |
+| rules for a dangerous device | (a rule, not an analogy) | - | 18-99 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -921,6 +924,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-12 | watchdog, feeding, watchdog.h (`watchdog_start`, `watchdog_feed`), NMI as a warning, alive.h (`alive_report`, `alive_all`, `alive_missing`), cause of the reset, safe mode, counting restarts, brown-out, brown-out reset, early warning, sleep modes, `SLEEPDEEP`, tickless, charge, [Deeper] independent, window and external watchdog |
 | 18-13 | fault, MemManage, BusFault, UsageFault, `CFSR` and its bits, `HFSR`, `BFAR`, `MMFAR`, crash.h (`struct crash`, `crash_report`), `noipa`, victim and culprit, pointer that contains text, reading through NULL on a chip, `udf` from the compiler, IMPRECISERR, `ACTLR`, lockup, call chain from the stack |
 | 18-14 | MPU, MMU (difference), region, `RBAR`, `RASR`, XN, mpu.h (`mpu_region`, `mpu_start`), `NULL` guard, stack guard, locking a part of the program in, RISC-V, `__attribute__((interrupt))` there, PMP, `ecall`, `fence`, [Deeper] subregions, C, B, S, TEX |
+| 18-99 | thermostat 13: heater.h (`heater_next`, `heater_output`, `heater_update`, `heater_unlock`), six states of a burner, test of all 96 combinations against rules of what must never happen, `board_burner`, `board_flame`, `struct board_past`, `healthy`, safe mode, `EXPERIMENT`, two versions of the stored format, `%x` in print.c |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1153,6 +1157,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-12 | feed at one place when all have reported success; a reset is a chance, not a cure; do not wake up for nothing | a watchdog in the timer interrupt protects | true story: Clementine and the thruster |
 | 18-13 | `pc` shows the victim, not always the culprit; keep the ELF file of every version; note and restart | a HardFault says nothing | puzzle: five numbers from a customer |
 | 18-14 | a forbidden access is stopped before it happens, so `pc` shows the culprit; on RISC-V the core saves no registers | the MPU also checks the DMA | experiment: three mistakes without a word |
+| 18-99 | write down what must never happen, and test all combinations; ask whether one safety net cancels out another | a single `bool` is enough for a heating | question: what happens at three o'clock when the flame goes out? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1469,7 +1474,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-12-staying-alive | Staying alive | reviewed
 - 18-13-decoding-a-hardfault | Decoding a HardFault | reviewed
 - 18-14-mpu-and-risc-v | MPU and RISC-V | reviewed
-- 18-99 Part 18 wrap-up - todo
+- 18-99 Part 18 wrap-up - reviewed
   - Project: thermostat v13: state machine
 
 ### Part 19: RTOS and production firmware
