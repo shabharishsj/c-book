@@ -379,7 +379,7 @@ the door is open
 21 degrees outside
 ```
 
-Without the lock, the scheduler changes after each word, and the two sentences are woven into each other. With the lock, one line is finished before the other one begins. (Why does the second task come first? Both have the same priority. In this case, FreeRTOS begins with the one that was created last. Never rely on such an order.)
+Without the lock, the scheduler changes after each word, and the two sentences are woven into each other. With the lock, one line is finished before the other one begins. (Which of the two begins is not fixed, because both have the same priority. Never rely on such an order.)
 
 The lock is a **mutex** (from *mutual exclusion*). You know it from [Threads](13-11-threads.md). In FreeRTOS, it is used like this:
 

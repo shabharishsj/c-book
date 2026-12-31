@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Events, timers and ISR-safe calls - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-07" data-slug="19-07-events-timers-and-isr-safe-calls">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Events, timers and ISR-safe calls</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-07</p>
+<h1>Events, timers and ISR-safe calls</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>Think of a small radio with a display, a memory card and a sensor. Inside, there is a task with the name <code class="whole">control</code>, which decides what the device does. These are the events of one second:</p>
+<table>
+<thead>
+<tr>
+  <th>Time</th>
+  <th>What happens</th>
+  <th>What the device should do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0 ms</td>
+  <td>power is switched on</td>
+  <td>wait until sensor, memory card <em>and</em> radio are ready, but at most one second</td>
+</tr>
+<tr>
+  <td>310 ms</td>
+  <td>somebody presses a button: an interrupt</td>
+  <td>the control wakes up at once</td>
+</tr>
+<tr>
+  <td>310 ms</td>
+  <td></td>
+  <td>the light of the display is switched on</td>
+</tr>
+<tr>
+  <td>450 ms</td>
+  <td>the button again</td>
+  <td>the light stays on for a longer time</td>
+</tr>
+<tr>
+  <td>750 ms</td>
+  <td>300 ms without a button</td>
+  <td>the light is switched off</td>
+</tr>
+</tbody>
+</table>
+<p>With what you know so far, you could build this. A task with <code class="whole">vTaskDelay(1)</code> could look again and again whether all is ready. Another one could count milliseconds for the light. But then two tasks with 512 bytes of stack each would exist only to count.</p>
+<p>An RTOS has a finished tool for each of these three things: a way from a handler into a task, a wait for several events at once, and timers that need no task of their own. This chapter is about these three. And about the most frequent beginner's mistake with FreeRTOS, which you make in interrupt handlers.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Wake up a task from an interrupt handler, at once and safely</li>
+<li>Say which interrupts may call FreeRTOS at all</li>
+<li>Wait for several events with an event group</li>
+<li>Let something happen later, once or regularly, with software timers</li>
+<li>Use a task notification as the cheapest signal</li>
+</ul>
+</section>
+
+<h2 id="from-a-handler-into-a-task">From a handler into a task</h2>
+<p>A handler should be short: note it, and go. The long work belongs somewhere else. In <a href="18-02-fast-and-safe-handlers.html">Fast and safe handlers</a>, this was <code class="whole">main</code>, or a second handler with a lower priority. With an RTOS, it is a <em>task</em> that sleeps until the handler wakes it up.</p>
+<p>Here, a button is played by interrupt number 8, which we trigger ourselves. (Its handler has the name <code class="whole">timer0</code> in our <code class="whole">startup.c</code>, but there is no timer in this program.) The control is an important task, and it waits for the button. The display is less important, and it is just drawing when the button is pressed:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">wake.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;nvic.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;semphr.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { BUTTON = <span class="t-num">8</span> };                            <span class="t-com">/* its interrupt number: timer 0 */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> SemaphoreHandle_t pressed;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* The interrupt handler. We trigger it ourselves. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    BaseType_t change = pdFALSE;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">say</span>(<span class="t-str">&quot;  handler\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">xSemaphoreGiveFromISR</span>(pressed, &amp;change);
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (USE_YIELD) {
+</span><span class="ln" data-n="20">        <span class="t-fn">portYIELD_FROM_ISR</span>(change);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_control</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="28">        <span class="t-fn">xSemaphoreTake</span>(pressed, portMAX_DELAY);
+</span><span class="ln" data-n="29">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;    control: woken up at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_display</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="36">    <span class="t-fn">vTaskDelay</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;display: draws at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="38">    <span class="t-fn">nvic_trigger</span>(BUTTON);                       <span class="t-com">/* just now, somebody presses */</span>
+</span><span class="ln" data-n="39">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;display: continues at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="40">    <span class="t-fn">vTaskDelay</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    pressed = <span class="t-fn">xSemaphoreCreateBinary</span>();
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (pressed == NULL || <span class="t-fn">xTaskCreate</span>(run_control, <span class="t-str">&quot;control&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, NULL) != pdPASS
+</span><span class="ln" data-n="48">        || <span class="t-fn">xTaskCreate</span>(run_display, <span class="t-str">&quot;display&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="49">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="50">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">nvic_priority</span>(BUTTON, PRIORITY);
+</span><span class="ln" data-n="53">    <span class="t-fn">nvic_enable</span>(BUTTON);
+</span><span class="ln" data-n="54">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="56">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh wake -DPRIORITY=128 -DUSE_YIELD=1</kbd>
+<kbd>$ board -kernel wake.elf</kbd>
+display: draws at 10
+  handler
+    control: woken up at 10
+display: continues at 10</samp></pre></figure>
+<p>Follow the order. The display is interrupted in the middle. The handler gives the semaphore, and ends. But after the handler, it is not the display that goes on, but the <em>control</em>, because it is more important and has just woken up. Only when it sleeps again does the display continue.</p>
+<p>Three things in the handler are new:</p>
+<p><strong><code class="whole">xSemaphoreGiveFromISR</code></strong> in place of <code class="whole">xSemaphoreGive</code>. ISR stands for <em>interrupt service routine</em>, another name for a handler. Nearly every function of FreeRTOS that a handler could need exists a second time with this ending:</p>
+<table>
+<thead>
+<tr>
+  <th>In a task</th>
+  <th>In a handler</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">xSemaphoreGive(s)</code></td>
+  <td><code>xSemaphoreGiveFromISR(s, &amp;change)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">xQueueSend(q, &amp;x, ticks)</code></td>
+  <td><code>xQueueSendFromISR(q, &amp;x, &amp;change)</code></td>
+</tr>
+<tr>
+  <td><code>xEventGroupSetBits(g, bits)</code></td>
+  <td><code>xEventGroupSetBitsFromISR(g, bits, &amp;change)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">xTaskNotifyGive(task)</code></td>
+  <td><code>vTaskNotifyGiveFromISR(task, &amp;change)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">xTaskGetTickCount()</code></td>
+  <td><code>xTaskGetTickCountFromISR()</code></td>
+</tr>
+<tr>
+  <td><code>xSemaphoreTake(mutex, ...)</code></td>
+  <td>does not exist: a handler cannot wait for a mutex</td>
+</tr>
+</tbody>
+</table>
+<p>The versions for handlers have no parameter for a waiting time, because a handler must never wait. If a queue is full, <code class="whole">xQueueSendFromISR</code> fails at once.</p>
+<p><strong><code class="whole">change</code>.</strong> <code class="whole">BaseType_t</code> is the usual number type of FreeRTOS, with <code class="whole">pdFALSE</code> for 0 and <code class="whole">pdTRUE</code> for 1. The function writes <code class="whole">pdTRUE</code> into this variable if it has woken up a task that is more important than the interrupted one. At the beginning, you must set it to <code class="whole">pdFALSE</code> yourself.</p>
+<p><strong><code>portYIELD_FROM_ISR(change)</code>.</strong> If <code class="whole">change</code> is true, it asks for PendSV. You know the rest: when all handlers are finished, PendSV changes to the most important task.</p>
+<p>What happens if you forget the last line?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh wake -DPRIORITY=128 -DUSE_YIELD=0</kbd>
+<kbd>$ board -kernel wake.elf</kbd>
+display: draws at 10
+  handler
+display: continues at 10
+    control: woken up at 10</samp></pre></figure>
+<p>The control wakes up, but the display goes on first. The change happens only at the next opportunity: at the next tick, or when the display sleeps by itself, as here.</p>
+
+<figure class="diagram timeline" role="img" aria-label="With portYIELD_FROM_ISR, the control runs directly after the handler, and then the display goes on. Without it, the display goes on after the handler, and the control runs only at the end."><div aria-hidden="true"><div class="lane"><b>display (with)</b><div class="track"><span class="bar" style="left:0.00%;width:25.00%">draws</span><span class="bar" style="left:62.50%;width:37.50%">goes on</span></div></div><div class="lane"><b>handler (with)</b><div class="track"><span class="bar" style="left:25.00%;width:12.50%">button</span></div></div><div class="lane"><b>control (with)</b><div class="track"><span class="bar" style="left:37.50%;width:25.00%">works</span></div></div><div class="lane"><b>display (without)</b><div class="track"><span class="bar" style="left:0.00%;width:25.00%">draws</span><span class="bar" style="left:37.50%;width:37.50%">goes on</span></div></div><div class="lane"><b>handler (without)</b><div class="track"><span class="bar" style="left:25.00%;width:12.50%">button</span></div></div><div class="lane"><b>control (without)</b><div class="track"><span class="bar" style="left:75.00%;width:25.00%">works late</span></div></div><div class="lane ticks"><b>Time (steps)</b><div class="track"><span style="left:0.00%">0</span><span style="left:25.00%">2</span><span style="left:37.50%">3</span><span style="left:62.50%">5</span><span style="left:75.00%">6</span><span style="left:100.00%">8</span></div></div></div></figure>
+<p>This is not a crash. It is a delay between nothing and one tick, here one millisecond, and each time a different one. In this way, a fast device becomes a slow one with jitter, and nobody knows why.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The doorbell and the family</span></p><p>Ben is washing the dishes in a small kitchen, which has room for only one person. The doorbell rings. Ben stops, takes the parcel at the door, and puts a note on Anna's door: &quot;there is something for you&quot; (this is the handler, with <code class="whole">GiveFromISR</code>). If Anna's work with the parcel is more important than the dishes, Ben now leaves the kitchen to her at once (<code class="whole">portYIELD_FROM_ISR</code>).</p>
+<p>If Ben forgets this last step, he simply goes back to his dishes. Anna has read the note and is ready, but she has to wait until Ben takes a break.</p>
+<p><strong>Where this breaks down:</strong> in a family, two people can work at the same time. Here, there is only one processor. As long as Anna is working, the dishes stand still.</p>
+</section>
+
+<h2 id="which-interrupts-may-call-freertos">Which interrupts may call FreeRTOS?</h2>
+<p>The handler has the priority 128. With 32, so for a <em>more</em> important interrupt, this happens:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh wake -DPRIORITY=32 -DUSE_YIELD=1</kbd>
+<kbd>$ board -kernel wake.elf</kbd>
+display: draws at 10
+  handler
+FreeRTOS complains: port.c line 803</samp></pre></figure>
+<p><code class="whole">configASSERT</code> has reported a mistake, with a file and a line. If you open this file (<code>portable/GCC/ARM_CM3/port.c</code> in the folder of the kernel) at this line, you find a long comment above it, which describes exactly this problem.</p>
+<p>The reason is in our <code class="whole">FreeRTOSConfig.h</code>: <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> is 64. When FreeRTOS changes its own lists, no handler may disturb it. So it locks the interrupts for a moment. But it does not lock all of them. With <code class="whole">BASEPRI</code>, it locks only those with a number of 64 and more. More important ones, 0 to 63, can come at any moment, even in the middle of a change of the lists. This is good for them, because the RTOS never makes them late. But in return, they must not call FreeRTOS.</p>
+<table>
+<thead>
+<tr>
+  <th>Number in the NVIC</th>
+  <th>Is it locked by FreeRTOS?</th>
+  <th>May it call <code class="whole">...FromISR</code>?</th>
+  <th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0 to 63</td>
+  <td>never</td>
+  <td><strong>no</strong></td>
+  <td>the few very urgent things: motor control, fast sampling</td>
+</tr>
+<tr>
+  <td>64 to 254</td>
+  <td>for short moments</td>
+  <td>yes</td>
+  <td>nearly everything: serial port, buttons, sensors</td>
+</tr>
+<tr>
+  <td>255</td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>tick and PendSV, they belong to FreeRTOS</td>
+</tr>
+</tbody>
+</table>
+<p>So for each interrupt, there are two decisions: is it so urgent that even a few microseconds are too much? Then it gets a number below 64, and works without FreeRTOS. All others get 64 or more.</p>
+<p>After a reset, every interrupt has the priority 0. So if you forget <code class="whole">nvic_priority</code>, your handler is in the forbidden area. This is the most frequent mistake of all with FreeRTOS on a Cortex-M. Without <code class="whole">configASSERT</code>, the program runs, and crashes once a week, when the interrupt comes exactly in the middle of a list.</p>
+<p>On many chips, there are only 16 levels, in the upper 4 bits. The chip makers often write the priorities in their libraries as 0 to 15, but <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> needs the whole byte. Then the 5 of the maker is 5 × 16 = 80 in the register. Our <code class="whole">nvic_priority</code> takes the number for the register, as the configuration does. The function of the makers, <code class="whole">NVIC_SetPriority</code>, takes the small number.</p>
+
+<h2 id="wait-for-several-things">Wait for several things</h2>
+<p>At the start, the control has to wait until three parts are ready. The order in which they are finished is not known. A binary semaphore for each one would work, but it is awkward. An <strong>event group</strong> is a number whose bits a task can wait for. Each bit means one event, as with flags in C:</p>
+
+<figure class="code"><figcaption><span class="file">ready.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;event_groups.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { SENSOR_READY = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, CARD_READY = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, RADIO_READY = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> EventGroupHandle_t started;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> part {
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="12">    uint32_t bit;
+</span><span class="ln" data-n="13">    uint32_t time;                              <span class="t-com">/* so long it takes to start, ms */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> part parts[] = {
+</span><span class="ln" data-n="17">    {<span class="t-str">&quot;sensor&quot;</span>, SENSOR_READY, <span class="t-num">20</span>}, {<span class="t-str">&quot;card&quot;</span>, CARD_READY, <span class="t-num">150</span>}, {<span class="t-str">&quot;radio&quot;</span>, RADIO_READY, <span class="t-num">80</span>}
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_part</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">struct</span> part *part = context;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(part-&gt;time));      <span class="t-com">/* plays the starting */</span>
+</span><span class="ln" data-n="25">    <span class="t-fn">say</span>(part-&gt;name);
+</span><span class="ln" data-n="26">    <span class="t-fn">say_number</span>(<span class="t-str">&quot; is ready at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="27">    <span class="t-fn">xEventGroupSetBits</span>(started, part-&gt;bit);
+</span><span class="ln" data-n="28">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_control</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> EventBits_t all = SENSOR_READY | CARD_READY | RADIO_READY;
+</span><span class="ln" data-n="34">    EventBits_t bits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="37">    <span class="t-com">/* Leave the bits set afterwards (pdFALSE), and wait for all (pdTRUE). */</span>
+</span><span class="ln" data-n="38">    bits = <span class="t-fn">xEventGroupWaitBits</span>(started, all, pdFALSE, pdTRUE, <span class="t-fn">pdMS_TO_TICKS</span>(LIMIT));
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> ((bits &amp; all) == all) {
+</span><span class="ln" data-n="40">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;control: begins at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="41">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="42">        <span class="t-fn">say_hex</span>(<span class="t-str">&quot;control: gives up, bits&quot;</span>, bits);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    BaseType_t ok = pdPASS;
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    started = <span class="t-fn">xEventGroupCreate</span>();
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (started == NULL || <span class="t-fn">xTaskCreate</span>(run_control, <span class="t-str">&quot;control&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="53">        ok = pdFAIL;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span> &amp;&amp; ok == pdPASS; i++) {
+</span><span class="ln" data-n="56">        ok = <span class="t-fn">xTaskCreate</span>(run_part, parts[i].name, <span class="t-num">128</span>, (<span class="t-key">void</span> *)&amp;parts[i], <span class="t-num">1</span>, NULL);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (ok != pdPASS) {
+</span><span class="ln" data-n="59">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="63">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="64">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh ready -DLIMIT=1000</kbd>
+<kbd>$ board -kernel ready.elf</kbd>
+sensor is ready at 20
+radio is ready at 80
+card is ready at 150
+control: begins at 150
+<kbd>$ bash build.sh ready -DLIMIT=100</kbd>
+<kbd>$ board -kernel ready.elf</kbd>
+sensor is ready at 20
+radio is ready at 80
+control: gives up, bits 0x00000005</samp></pre></figure>
+<p><code class="whole">xEventGroupWaitBits</code> has five parameters:</p>
+<table>
+<thead>
+<tr>
+  <th>Parameter</th>
+  <th>Here</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>group</td>
+  <td><code class="whole">started</code></td>
+  <td>the handle</td>
+</tr>
+<tr>
+  <td>bits</td>
+  <td><code class="whole">all</code></td>
+  <td>which bits interest us</td>
+</tr>
+<tr>
+  <td>delete them?</td>
+  <td><code class="whole">pdFALSE</code></td>
+  <td>after waking up, should the bits be set to 0?</td>
+</tr>
+<tr>
+  <td>all of them?</td>
+  <td><code class="whole">pdTRUE</code></td>
+  <td><code class="whole">pdTRUE</code>: wait until <em>all</em> are set. <code class="whole">pdFALSE</code>: <em>one</em> is enough</td>
+</tr>
+<tr>
+  <td>time</td>
+  <td>1000 or 100 ms</td>
+  <td>the longest waiting time</td>
+</tr>
+</tbody>
+</table>
+<p>The function also returns if the time is over and not all bits are set. How can one tell the two cases apart? It returns the bits as they were when the task woke up. So always check them. In the second run, the memory card needed too long. The bits are 5, in binary <code class="whole">101</code>. So the sensor (bit 0) and the radio (bit 2) are there, and the card (bit 1) is missing. The device can now say <em>what</em> is missing, and perhaps go on without the card.</p>
+
+<section class="activity bits" data-bits="{&quot;width&quot;: 8, &quot;value&quot;: 5, &quot;goal&quot;: 7, &quot;names&quot;: &quot;- - - - - RADIO CARD SENSOR&quot;}"><p class="act-head">Bit playground</p><p>Which bits must be set so that the control begins?</p><div class="bits-ui"><p class="note">This activity needs JavaScript.</p></div></section>
+<p>An event group remembers only <em>that</em> something has happened, not how many times, as with every flag. If a bit is set twice before somebody looks, it was one event. If the number matters, take a counting semaphore. If a value belongs to it, take a queue.</p>
+
+<h2 id="later-please-software-timers">Later, please: software timers</h2>
+<p>The light of a display should go off 300 milliseconds after the last key. (On a real device, it would be 30 seconds.) For this, one needs no task of its own. A <strong>software timer</strong> calls a function of yours when its time has come:</p>
+
+<figure class="code"><figcaption><span class="file">light.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;timers.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> TimerHandle_t light;                     <span class="t-com">/* once: switches the light off */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> TimerHandle_t blink;                     <span class="t-com">/* again and again */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">light_off</span>(TimerHandle_t timer)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)timer;
+</span><span class="ln" data-n="12">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;light off at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">toggle</span>(TimerHandle_t timer)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)timer;
+</span><span class="ln" data-n="18">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;    LED at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">key</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;key at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="24">    <span class="t-fn">xTimerReset</span>(light, <span class="t-num">0</span>);                      <span class="t-com">/* begins again from now on */</span>
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_user</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="30">    <span class="t-fn">xTimerStart</span>(blink, <span class="t-num">0</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">key</span>();
+</span><span class="ln" data-n="32">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">200</span>));
+</span><span class="ln" data-n="33">    <span class="t-fn">key</span>();
+</span><span class="ln" data-n="34">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">100</span>));
+</span><span class="ln" data-n="35">    <span class="t-fn">key</span>();
+</span><span class="ln" data-n="36">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">900</span>));
+</span><span class="ln" data-n="37">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    light = <span class="t-fn">xTimerCreate</span>(<span class="t-str">&quot;light&quot;</span>, <span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">300</span>), pdFALSE, NULL, light_off);
+</span><span class="ln" data-n="43">    blink = <span class="t-fn">xTimerCreate</span>(<span class="t-str">&quot;blink&quot;</span>, <span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">250</span>), pdTRUE, NULL, toggle);
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (light == NULL || blink == NULL
+</span><span class="ln" data-n="45">        || <span class="t-fn">xTaskCreate</span>(run_user, <span class="t-str">&quot;user&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="46">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh light</kbd>
+<kbd>$ board -kernel light.elf</kbd>
+key at 0
+key at 200
+    LED at 250
+key at 300
+    LED at 500
+light off at 600
+    LED at 750
+    LED at 1000</samp></pre></figure>
+<p><code class="whole">xTimerCreate</code> gets a name, a time in ticks, the kind, a number that we do not need, and the function. There are two kinds:</p>
+<ul>
+<li><strong>once</strong> (<code class="whole">pdFALSE</code>): the function is called one time. <code class="whole">light</code> is of this kind.</li>
+<li><strong>again and again</strong> (<code class="whole">pdTRUE</code>): the timer starts itself anew each time. <code class="whole">blink</code> is of this kind.</li>
+</ul>
+<p>A new timer does not run yet. <code class="whole">xTimerStart</code> starts it, and <code class="whole">xTimerStop</code> stops it. <code class="whole">xTimerReset</code> lets the time begin again, and also starts it if it was not running. What is the <code class="whole">0</code> at the end of these calls? They only send an order to the task that looks after the timers, through a queue. If this queue is full, one could wait here. With 0, we do not.</p>
+<p>Look at the output: the keys came at 0, 200 and 300. Each one has moved the end, so the light went off at 300 + 300 = 600. This is the typical use of a timer that is called once: something should happen if nothing has happened for a certain time. The time limit for an answer on a serial line works in the same way.</p>
+<p>A software timer is not a hardware timer. There can be as many of them as you like, but they are not more exact than one tick, and all of their functions are called by <em>one</em> task, the <strong>timer task</strong>. FreeRTOS creates it itself, with the priority <code>configTIMER_TASK_PRIORITY</code>.</p>
+
+<h3 id="the-timer-task-has-only-one-pair-of-hands">The timer task has only one pair of hands</h3>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Work in the function of a timer</span></p><p>Here, a beep comes every 50 milliseconds. At 120, some data are saved once, and this takes about 100 milliseconds:</p>
+
+<figure class="code"><figcaption><span class="file">busy.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;timers.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Busy for about so many milliseconds of its own time. Measured in QEMU. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">work</span>(uint32_t ms)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">volatile</span> uint32_t i = <span class="t-num">0</span>; i &lt; ms * <span class="t-num">4600</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-com">/* busy */</span>
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">beep</span>(TimerHandle_t timer)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)timer;
+</span><span class="ln" data-n="17">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;beep at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* BROKEN - do not copy: a long job in the function of a timer. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">save</span>(TimerHandle_t timer)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    (<span class="t-key">void</span>)timer;
+</span><span class="ln" data-n="24">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;  saving begins at&quot;</span>, <span class="t-fn">xTaskGetTickCount</span>());
+</span><span class="ln" data-n="25">    <span class="t-fn">work</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">say</span>(<span class="t-str">&quot;  saving ends\n&quot;</span>);
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_end</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="32">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">290</span>));
+</span><span class="ln" data-n="33">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    TimerHandle_t beeps = <span class="t-fn">xTimerCreate</span>(<span class="t-str">&quot;beep&quot;</span>, <span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">50</span>), pdTRUE, NULL, beep);
+</span><span class="ln" data-n="39">    TimerHandle_t once = <span class="t-fn">xTimerCreate</span>(<span class="t-str">&quot;save&quot;</span>, <span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">120</span>), pdFALSE, NULL, save);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">if</span> (beeps == NULL || once == NULL || <span class="t-fn">xTimerStart</span>(beeps, <span class="t-num">0</span>) != pdPASS
+</span><span class="ln" data-n="42">        || <span class="t-fn">xTimerStart</span>(once, <span class="t-num">0</span>) != pdPASS
+</span><span class="ln" data-n="43">        || <span class="t-fn">xTaskCreate</span>(run_end, <span class="t-str">&quot;end&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="44">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh busy</kbd>
+<kbd>$ board -kernel busy.elf</kbd>
+beep at 50
+beep at 100
+  saving begins at 120
+  saving ends
+beep at 223
+beep at 223
+beep at 250</samp></pre></figure>
+<p><strong>What you see:</strong> the beep that was due at 150 comes at 223, and the one that was due at 200 directly behind it. (223 and not 220, because our &quot;about 100 milliseconds&quot; are a little longer.)</p>
+<p><strong>Why:</strong> both functions are called by the same task, one after the other. As long as <code class="whole">save</code> works, no other timer can do anything. With <code class="whole">vTaskDelay</code> in such a function, it would be the same: the timer task would sleep, and all timers with it.</p>
+<p><strong>How to avoid it:</strong> the function of a timer follows the same rules as a handler: short, and never wait. It gives a semaphore or sends to a queue with a waiting time of 0. The work is done by a task.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The timer that silenced the sky</span></p><p>On 14 September 2004, the air traffic controllers of Los Angeles suddenly could not talk to any aircraft. In their area, there were about 800 aircraft. The controllers saw on their screens how some of them came too close to each other, and could not warn the pilots. They used their own mobile phones to call other control centres. Nobody was hurt, but there were several dangerous situations.</p>
+<p>The radio system contained a counter that counted down in milliseconds, from the largest number with 32 bits. This takes 49.7 days. At 0, the system switched itself off. The mistake was known. Until it was corrected, there was a rule: a technician has to restart the system in good time, so that the counter begins again. This time, the restart had been forgotten.</p>
+<p>A timer that runs out must have a meaning that somebody has thought about. And a rule that people must remember is not a repair. Afterwards, the software was changed so that it sets the counter back by itself.</p>
+</section>
+
+<h2 id="the-cheapest-signal-notifications">The cheapest signal: notifications</h2>
+<p>A semaphore needs memory of its own, and must be created. But often, there is exactly one task that waits, and this is known. For this case, each task has a small counter built in: the <strong>task notification</strong>. The handler makes it larger by one, and the task sleeps until it is not 0:</p>
+
+<figure class="code"><figcaption><span class="file">notify.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;nvic.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { RECEIVER = <span class="t-num">8</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> TaskHandle_t reader;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">timer0</span>(<span class="t-key">void</span>)                               <span class="t-com">/* plays a byte that has arrived */</span>
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    BaseType_t change = pdFALSE;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">vTaskNotifyGiveFromISR</span>(reader, &amp;change);
+</span><span class="ln" data-n="16">    <span class="t-fn">portYIELD_FROM_ISR</span>(change);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_reader</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="23">        <span class="t-com">/* Sleeps until the counter is not 0, sets it to 0, returns the old value. */</span>
+</span><span class="ln" data-n="24">        uint32_t events = <span class="t-fn">ulTaskNotifyTake</span>(pdTRUE, portMAX_DELAY);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;reader: events&quot;</span>, events);
+</span><span class="ln" data-n="27">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">20</span>));          <span class="t-com">/* works for a while */</span>
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_hardware</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="35">        <span class="t-fn">nvic_trigger</span>(RECEIVER);
+</span><span class="ln" data-n="36">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">8</span>));
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">50</span>));
+</span><span class="ln" data-n="39">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_reader, <span class="t-str">&quot;reader&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">3</span>, &amp;reader) != pdPASS
+</span><span class="ln" data-n="45">        || <span class="t-fn">xTaskCreate</span>(run_hardware, <span class="t-str">&quot;hardware&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="46">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">nvic_priority</span>(RECEIVER, <span class="t-num">128</span>);
+</span><span class="ln" data-n="50">    <span class="t-fn">nvic_enable</span>(RECEIVER);
+</span><span class="ln" data-n="51">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh notify</kbd>
+<kbd>$ board -kernel notify.elf</kbd>
+reader: events 1
+reader: events 2
+reader: events 2
+reader: events 1</samp></pre></figure>
+<p>A byte arrives every 8 milliseconds, at 0, 8, 16, 24, 32 and 40. But the reader is busy for 20 milliseconds each time. (We play this with a <code class="whole">vTaskDelay</code>.) So it takes the first one at 0. At 20, it finds two, those of 8 and 16. At 40, it finds those of 24 and 32. The last one remains for the next round. <code>ulTaskNotifyTake(pdTRUE, ...)</code> returns how many there were, and sets the counter back to 0. So nothing is lost: 1 + 2 + 2 + 1 = 6.</p>
+<p>FreeRTOS says that this is clearly faster than a semaphore, and it needs no additional memory. So for &quot;a handler wakes up <em>one</em> certain task&quot;, it is the first choice. For everything else, the other tools are clearer:</p>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>wake up one certain task from a handler</td>
+  <td>task notification</td>
+</tr>
+<tr>
+  <td>something has happened, anybody may wait</td>
+  <td>binary or counting semaphore</td>
+</tr>
+<tr>
+  <td>a value has to be passed on</td>
+  <td>queue</td>
+</tr>
+<tr>
+  <td>wait for several events, all or one of them</td>
+  <td>event group</td>
+</tr>
+<tr>
+  <td>several tasks should wake up from the same event</td>
+  <td>event group</td>
+</tr>
+<tr>
+  <td>do something later, or regularly, and short</td>
+  <td>software timer</td>
+</tr>
+<tr>
+  <td>protect a common thing</td>
+  <td>mutex, or better a gatekeeper</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Draw your tasks</span></p><p>Before you write the first line, draw a picture: a box for each task and each handler, and an arrow for each queue, semaphore or notification between them. Write the priority into each box. If there are more than about eight boxes, or arrows in a circle, think again. This picture belongs into the documentation, because nobody can read it from the source code.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The serial port, now with a task</span></p><p>In <a href="17-09-uart-with-interrupts.html">UART with interrupts</a>, the handler put each byte into a ring, and <code class="whole">main</code> looked there from time to time. With an RTOS, the handler puts the byte into a <em>stream buffer</em> (<code class="whole">xStreamBufferSendFromISR</code>), and the task sleeps in <code class="whole">xStreamBufferReceive</code> until something comes, or until 100 milliseconds have passed without a byte. This last case is useful: it means &quot;the message is finished&quot;, or &quot;the cable is broken&quot;.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li><code class="whole">xSemaphoreGive</code> without <code class="whole">FromISR</code> in a handler. With <code class="whole">configASSERT</code>, you get a message from <code class="whole">port.c</code>. Without it, the lists are destroyed at some time.</li>
+<li><code class="whole">change</code> is not set to <code class="whole">pdFALSE</code> at the beginning. Then it contains any value.</li>
+<li><code class="whole">portYIELD_FROM_ISR</code> in the middle of the handler. It works on a Cortex-M, but on other processors, the rest of the handler is not executed. Always put it at the very end.</li>
+<li><code class="whole">xTimerStart</code> before <code class="whole">vTaskStartScheduler</code> is allowed. But the time of the timer begins to run only when the scheduler has started.</li>
+<li>Bits 24 to 31 of an event group are used by FreeRTOS itself. So 24 bits are left for you.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why are there two versions of each function at all?</strong> The one for tasks may let the task sleep, and asks the scheduler itself for a change. Neither makes sense in a handler. Some other systems have only one version, which checks at each call where it is. This is more convenient, but a little slower.</p>
+<p><strong>Can a handler interrupt the scheduler?</strong> Handlers with a number below 64 can, at any time. The others can do so except in the short locked pieces. This is why these pieces belong to the calculation of the latency in <a href="18-02-fast-and-safe-handlers.html">chapter 18-02</a>.</p>
+<p><strong>Which priority should the timer task have?</strong> Usually a high one, because its functions are short, and nobody wants them to be late. If it is low, all timers wait as long as any more important task is working.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="work-from-a-handler-without-a-task">Work from a handler without a task</h2><span class="tag">Deeper</span></summary><p>Sometimes, a handler has something to do that is too long for it, but it is not worth a task of its own. With <code>xTimerPendFunctionCallFromISR</code>, it can hand over a function and two parameters to the timer task. The function is then called there, as if it were the function of a timer. (In <code class="whole">FreeRTOSConfig.h</code>, <code>INCLUDE_xTimerPendFunctionCall</code> must be 1.)</p>
+<p>By the way, <code>xEventGroupSetBitsFromISR</code> works in this way inside. To set bits, one has to look through the list of all waiting tasks, and nobody knows how long it is. This would be too long for a handler. So the timer task does it, and the same setting is needed for this function. The consequence: if the timer task has a low priority, the bits are set late, although the handler has long finished.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-07/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">When does the light go off?</span></h3><p>What does this program print? It plays a timer that is called once, in steps of 100 milliseconds. A <code class="whole">k</code> means that a key is pressed.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { STEP = <span class="t-num">100</span>, TIME = <span class="t-num">300</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *keys = <span class="t-str">&quot;k..k.k.....k....&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> on = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> off_at = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; keys[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="13">        <span class="t-key">int</span> now = i * STEP;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (on &amp;&amp; now == off_at) {
+</span><span class="ln" data-n="16">            on = <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d off\n&quot;</span>, now);
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (keys[i] == <span class="t-str">&#x27;k&#x27;</span>) {
+</span><span class="ln" data-n="20">            off_at = now + TIME;
+</span><span class="ln" data-n="21">            <span class="t-key">if</span> (!on) {
+</span><span class="ln" data-n="22">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d on\n&quot;</span>, now);
+</span><span class="ln" data-n="23">            }
+</span><span class="ln" data-n="24">            on = <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Look closely at what happens at 300. The light goes off, and a key is pressed.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 on
+300 off
+300 on
+800 off
+1100 on
+1400 off</samp></pre></figure>
+<p>At 300, the timer has just run out, and the key switches the light on again in the same moment. In a real device, one would see a short flicker. The key at 500 moves the end from 600 to 800.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Is it enough?</span></h3><p>Complete <code class="whole">is_satisfied</code>. It decides whether a task that waits for an event group may wake up. <code class="whole">wanted</code> are the bits it waits for. If <code class="whole">all</code> is <code class="whole">true</code>, all of them must be set, otherwise at least one. Other bits do not matter.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_satisfied</span>(uint32_t bits, uint32_t wanted, <span class="t-key">bool</span> all)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)bits;
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)wanted;
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)all;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint32_t bits[] = {<span class="t-num">0x0</span>, <span class="t-num">0x1</span>, <span class="t-num">0x5</span>, <span class="t-num">0x7</span>, <span class="t-num">0xF8</span>};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x: all %d, one %d\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)bits[i], <span class="t-fn">is_satisfied</span>(bits[i], <span class="t-num">0x7</span>, <span class="t-key">true</span>),
+</span><span class="ln" data-n="20">               <span class="t-fn">is_satisfied</span>(bits[i], <span class="t-num">0x7</span>, <span class="t-key">false</span>));
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">bits &amp; wanted</code> leaves only the bits that are both set and wanted.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_satisfied</span>(uint32_t bits, uint32_t wanted, <span class="t-key">bool</span> all)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    uint32_t found = bits &amp; wanted;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> all ? found == wanted : found != <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> uint32_t bits[] = {<span class="t-num">0x0</span>, <span class="t-num">0x1</span>, <span class="t-num">0x5</span>, <span class="t-num">0x7</span>, <span class="t-num">0xF8</span>};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x: all %d, one %d\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)bits[i], <span class="t-fn">is_satisfied</span>(bits[i], <span class="t-num">0x7</span>, <span class="t-key">true</span>),
+</span><span class="ln" data-n="18">               <span class="t-fn">is_satisfied</span>(bits[i], <span class="t-num">0x7</span>, <span class="t-key">false</span>));
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>00: all 0, one 0
+01: all 0, one 1
+05: all 0, one 1
+07: all 1, one 1
+f8: all 0, one 0</samp></pre></figure></div></div></div>
+<p><code class="whole">0xF8</code> contains many bits, but none of the wanted ones.</p>
+</details><p>Save your program as <code>my-work/19-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Who may call FreeRTOS?</span></h3><p>This program checks a list of interrupts. An interrupt that calls FreeRTOS must have a number of <code class="whole">LIMIT</code> or more, but less than 256. An interrupt that does not call it may have any number from 0 to 255. The author has mixed up what &quot;more important&quot; means, and has forgotten the limits 0 and 255. Correct <code class="whole">is_right</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LIMIT = <span class="t-num">64</span> };                    <span class="t-com">/* configMAX_SYSCALL_INTERRUPT_PRIORITY */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> interrupt {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> calls_rtos;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_right</span>(<span class="t-key">const</span> <span class="t-key">struct</span> interrupt *n)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> !n-&gt;calls_rtos || n-&gt;priority &lt;= LIMIT;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">struct</span> interrupt list[] = {
+</span><span class="ln" data-n="20">        {<span class="t-str">&quot;motor&quot;</span>, <span class="t-num">0</span>, <span class="t-key">false</span>}, {<span class="t-str">&quot;button&quot;</span>, <span class="t-num">0</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;serial&quot;</span>, <span class="t-num">64</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;sensor&quot;</span>, <span class="t-num">128</span>, <span class="t-key">true</span>},
+</span><span class="ln" data-n="21">        {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">63</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;clock&quot;</span>, <span class="t-num">300</span>, <span class="t-key">false</span>}
+</span><span class="ln" data-n="22">    };
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, list[i].name, <span class="t-fn">is_right</span>(&amp;list[i]) ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;WRONG&quot;</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>First check the range that is valid for all. Then check the additional condition.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LIMIT = <span class="t-num">64</span> };                    <span class="t-com">/* configMAX_SYSCALL_INTERRUPT_PRIORITY */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> interrupt {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> calls_rtos;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_right</span>(<span class="t-key">const</span> <span class="t-key">struct</span> interrupt *n)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> n-&gt;priority &gt;= <span class="t-num">0</span> &amp;&amp; n-&gt;priority &lt;= <span class="t-num">255</span> &amp;&amp; (!n-&gt;calls_rtos || n-&gt;priority &gt;= LIMIT);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">struct</span> interrupt list[] = {
+</span><span class="ln" data-n="20">        {<span class="t-str">&quot;motor&quot;</span>, <span class="t-num">0</span>, <span class="t-key">false</span>}, {<span class="t-str">&quot;button&quot;</span>, <span class="t-num">0</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;serial&quot;</span>, <span class="t-num">64</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;sensor&quot;</span>, <span class="t-num">128</span>, <span class="t-key">true</span>},
+</span><span class="ln" data-n="21">        {<span class="t-str">&quot;radio&quot;</span>, <span class="t-num">63</span>, <span class="t-key">true</span>}, {<span class="t-str">&quot;clock&quot;</span>, <span class="t-num">300</span>, <span class="t-key">false</span>}
+</span><span class="ln" data-n="22">    };
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, list[i].name, <span class="t-fn">is_right</span>(&amp;list[i]) ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;WRONG&quot;</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>motor: ok
+button: WRONG
+serial: ok
+sensor: ok
+radio: WRONG
+clock: WRONG</samp></pre></figure></div></div></div>
+<p>The button has the priority 0, probably because somebody has forgotten to set it. This is exactly the mistake that the wrong version of the check would have approved.</p>
+</details><p>Save your program as <code>my-work/19-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Your own timers</span></h3><p>Write <code class="whole">ex4.c</code>, which plays the timer task. <code class="whole">./ex4 END</code> reads one timer per line from standard input: <code class="whole">NAME once MS</code> or <code class="whole">NAME every MS</code>. All of them are started at time 0. The program prints each call until the time END (inclusive), in the order of the time. For <code class="whole">./ex4 600</code> and</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">blink every 250
+</span><span class="ln" data-n="2">light once 300
+</span><span class="ln" data-n="3">beep every 200
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">200 beep
+</span><span class="ln" data-n="2">250 blink
+</span><span class="ln" data-n="3">300 light
+</span><span class="ln" data-n="4">400 beep
+</span><span class="ln" data-n="5">500 blink
+</span><span class="ln" data-n="6">600 beep
+</span></code></pre></figure>
+<p>If several are due at the same time, they come in the order of the input. NAME has at most 15 characters, MS is from 1 to 1,000,000, END from 0 to 1,000,000. There are from 0 to 20 timers. A wrong line, or too many: <code class="whole">line N: wrong</code> on stderr and exit status 2. A wrong END: <code class="whole">Usage: ex4 END</code> on stderr and 2. Otherwise, the exit status is 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>Note for each timer when it is due next. Again and again, look for the one with the smallest time.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After the call, a timer of the kind <code class="whole">once</code> is due &quot;never&quot;. Use a very large number for this, such as <code class="whole">LONG_MAX</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MOST = <span class="t-num">20</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> timer {
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> name[<span class="t-num">17</span>];
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> period;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> due;
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> again;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">struct</span> timer *t)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> kind[<span class="t-num">7</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %6s %ld %1s&quot;</span>, t-&gt;name, kind, &amp;t-&gt;period, rest) != <span class="t-num">3</span>
+</span><span class="ln" data-n="22">        || <span class="t-fn">strlen</span>(t-&gt;name) &gt; <span class="t-num">15</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    t-&gt;again = <span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;every&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    t-&gt;due = t-&gt;period;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> (t-&gt;again || <span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;once&quot;</span>) == <span class="t-num">0</span>) &amp;&amp; t-&gt;period &gt;= <span class="t-num">1</span> &amp;&amp; t-&gt;period &lt;= LARGEST;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">struct</span> timer timers[MOST] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="33">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="34">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="35">    <span class="t-key">long</span> last = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || last &lt; <span class="t-num">0</span> || last &gt; LARGEST) {
+</span><span class="ln" data-n="39">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 END\n&quot;</span>);
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (count == MOST || !<span class="t-fn">parse</span>(line, &amp;timers[count])) {
+</span><span class="ln" data-n="44">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count + <span class="t-num">1</span>);
+</span><span class="ln" data-n="45">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        count++;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="50">        <span class="t-key">struct</span> timer *next = NULL;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="53">            <span class="t-key">if</span> (next == NULL || timers[i].due &lt; next-&gt;due) {
+</span><span class="ln" data-n="54">                next = &amp;timers[i];
+</span><span class="ln" data-n="55">            }
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">        <span class="t-key">if</span> (next == NULL || next-&gt;due &gt; last) {
+</span><span class="ln" data-n="58">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">        }
+</span><span class="ln" data-n="60">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld %s\n&quot;</span>, next-&gt;due, next-&gt;name);
+</span><span class="ln" data-n="61">        next-&gt;due = next-&gt;again ? next-&gt;due + next-&gt;period : LONG_MAX;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 600</code><button type="button" class="copy" data-copy="./ex4 600">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 600)</span></figcaption><pre tabindex="0"><samp>200 beep
+250 blink
+300 light
+400 beep
+500 blink
+600 beep</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10)</span></figcaption><pre tabindex="0"><samp>5 a
+5 b
+10 a
+10 c</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10; exit status 2)</span></figcaption><pre tabindex="0"><samp>a often 5
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 END</samp></pre></figure></div></div></div>
+<p>FreeRTOS keeps the timers in a list that is sorted by time. So it only has to look at the first one. If it is not due yet, the timer task sleeps until exactly then.</p>
+</details><p>Save your program as <code>my-work/19-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Who wakes up?</span></h3><p>Write <code class="whole">ex5.c</code>. It plays an event group with 8 bits and up to 10 waiting tasks. At the beginning, all bits are 0. The commands on standard input, one per line:</p>
+<ul>
+<li><code class="whole">wait NAME all BITS</code> or <code class="whole">wait NAME one BITS</code>: the task waits. BITS is a hexadecimal number from 1 to ff. If the condition is already true, it goes on at once.</li>
+<li><code class="whole">take NAME all BITS</code> or <code class="whole">take NAME one BITS</code>: the same, but when the task wakes up, the bits it has waited for are deleted.</li>
+<li><code class="whole">set BITS</code>: sets these bits.</li>
+<li><code class="whole">clear BITS</code>: deletes these bits.</li>
+</ul>
+<p>When a task goes on, print its name and the bits as they were at this moment, before anything is deleted: <code class="whole">NAME xx</code>. If one <code class="whole">set</code> wakes up several tasks, <em>all</em> of them see the same bits, and only then are the bits deleted that anybody wants to have deleted. The tasks are printed in the order in which they began to wait. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">wait control all 7
+</span><span class="ln" data-n="2">take button one 8
+</span><span class="ln" data-n="3">set 1
+</span><span class="ln" data-n="4">set e
+</span><span class="ln" data-n="5">set 8
+</span><span class="ln" data-n="6">clear 1
+</span><span class="ln" data-n="7">wait late one 1
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">control 0f
+</span><span class="ln" data-n="2">button 0f
+</span><span class="ln" data-n="3">end: bits 0e, waiting: late
+</span></code></pre></figure>
+<p>The last line always shows the bits and the names of all that still wait, separated by one blank, or <code class="whole">nobody</code>. A task that is already waiting cannot wait again. NAME has at most 15 characters. A wrong line, or an 11th waiting task: <code class="whole">line N: wrong</code> on stderr and exit status 2. Otherwise, the exit status is 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read hexadecimal numbers with <code class="whole">%x</code> into an <code class="whole">unsigned int</code>. After <code class="whole">set</code>, go through all waiting tasks, and collect in a variable which bits are to be deleted.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Handle <code class="whole">wait</code> and <code class="whole">take</code> in the same way: put the task into the list, and then call the function that wakes up everybody whose condition is true.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> waiting {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">17</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> wanted;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> all;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> take;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> waiting list[MOST];
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> bits;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Wakes up everybody whose condition is true. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wake</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">unsigned</span> <span class="t-key">int</span> taken = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> left = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">unsigned</span> <span class="t-key">int</span> found = bits &amp; list[i].wanted;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (list[i].all ? found == list[i].wanted : found != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %02x\n&quot;</span>, list[i].name, bits);
+</span><span class="ln" data-n="29">            taken |= list[i].take ? list[i].wanted : <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="31">            list[left] = list[i];               <span class="t-com">/* close the gap */</span>
+</span><span class="ln" data-n="32">            left++;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    count = left;
+</span><span class="ln" data-n="36">    bits &amp;= ~taken;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">begin_waiting</span>(<span class="t-key">const</span> <span class="t-key">char</span> *command, <span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *how, <span class="t-key">unsigned</span> <span class="t-key">int</span> n)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">struct</span> waiting *w = &amp;list[count];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (count == MOST || <span class="t-fn">strlen</span>(name) &gt; <span class="t-num">15</span> || (<span class="t-fn">strcmp</span>(how, <span class="t-str">&quot;all&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(how, <span class="t-str">&quot;one&quot;</span>) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(list[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">snprintf</span>(w-&gt;name, <span class="t-key">sizeof</span> w-&gt;name, <span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="52">    w-&gt;wanted = n;
+</span><span class="ln" data-n="53">    w-&gt;all = how[<span class="t-num">0</span>] == <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="54">    w-&gt;take = command[<span class="t-num">0</span>] == <span class="t-str">&#x27;t&#x27;</span>;
+</span><span class="ln" data-n="55">    count++;
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">execute</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">char</span> command[<span class="t-num">6</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">char</span> name[<span class="t-num">17</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="63">    <span class="t-key">char</span> how[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="64">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="65">    <span class="t-key">unsigned</span> <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%5s %x %1s&quot;</span>, command, &amp;n, rest) == <span class="t-num">2</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= <span class="t-num">0xff</span>) {
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;set&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="69">            bits |= n;
+</span><span class="ln" data-n="70">            <span class="t-fn">wake</span>();
+</span><span class="ln" data-n="71">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="72">        }
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;clear&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="74">            bits &amp;= ~n;
+</span><span class="ln" data-n="75">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%5s %16s %3s %x %1s&quot;</span>, command, name, how, &amp;n, rest) != <span class="t-num">4</span> || n &lt; <span class="t-num">1</span> || n &gt; <span class="t-num">0xff</span>
+</span><span class="ln" data-n="79">        || (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;wait&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;take&quot;</span>) != <span class="t-num">0</span>)
+</span><span class="ln" data-n="80">        || !<span class="t-fn">begin_waiting</span>(command, name, how, n)) {
+</span><span class="ln" data-n="81">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    <span class="t-fn">wake</span>();
+</span><span class="ln" data-n="84">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="85">}
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="88">{
+</span><span class="ln" data-n="89">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="92">        <span class="t-key">if</span> (!<span class="t-fn">execute</span>(line)) {
+</span><span class="ln" data-n="93">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="94">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="95">        }
+</span><span class="ln" data-n="96">    }
+</span><span class="ln" data-n="97">    <span class="t-fn">printf</span>(<span class="t-str">&quot;end: bits %02x, waiting:&quot;</span>, bits);
+</span><span class="ln" data-n="98">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="99">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %s&quot;</span>, list[i].name);
+</span><span class="ln" data-n="100">    }
+</span><span class="ln" data-n="101">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, count == <span class="t-num">0</span> ? <span class="t-str">&quot; nobody&quot;</span> : <span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="102">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="103">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>control 0f
+button 0f
+end: bits 0e, waiting: late</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a 03
+end: bits 02, waiting: b</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>end: bits 00, waiting: nobody</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>wait a all 0
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>wait a all 1
+wait a one 2
+line 2: wrong</samp></pre></figure></div></div></div>
+<p><code class="whole">set e</code> sets three bits at once, and both tasks have their condition with it. That everybody sees the same bits before something is deleted is also what FreeRTOS promises. Otherwise, it would depend on the order whether a task wakes up.</p>
+</details><p>Save your program as <code>my-work/19-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A handler has the NVIC priority 0 and calls <code class="whole">xQueueSendFromISR</code>. <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> is 64. What is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>This is good, because it is the most important interrupt.</span><span class="fb" hidden>Exactly for this reason, it must not call FreeRTOS.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>This is a mistake: only interrupts with a number of 64 or more may do so.</span><span class="fb" hidden>Yes. FreeRTOS does not lock the others.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It does not matter, because the function ends with <code class="whole">FromISR</code>.</span><span class="fb" hidden>The name alone is not enough.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After a reset, all priorities are 0. Always set them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code>portYIELD_FROM_ISR(change)</code> do?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>It makes sure that a more important task that has just woken up runs directly after the handler.</span><span class="fb" hidden>Yes. Without it, this happens only at some later time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It ends the handler at once.</span><span class="fb" hidden>The handler should be finished anyway at this point.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It gives the semaphore to the task.</span><span class="fb" hidden>This has already been done by <code class="whole">...GiveFromISR</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It asks for PendSV if <code class="whole">change</code> is true.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A task should begin only when the card <em>and</em> the radio are ready. What fits best?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a queue</span><span class="fb" hidden>No values are passed on here.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>a mutex</span><span class="fb" hidden>Nothing has to be protected.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>an event group with two bits</span><span class="fb" hidden>Yes, with &quot;all of them&quot; as the condition.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One bit per event, and one can wait for all or for one of them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The function of a software timer writes to a memory card and needs 50 ms. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Nothing special, each timer has a task of its own.</span><span class="fb" hidden>All of them share a single one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>All other timers are up to 50 ms late.</span><span class="fb" hidden>Yes. The function should only wake up a task.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The tick stops for 50 ms.</span><span class="fb" hidden>The tick is an interrupt and goes on.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One timer task for all timers.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">xTimerReset</code> is called for a timer of 300 ms after 200 ms. When does its function run?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>after 300 ms</span><span class="fb" hidden>This was the old end.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>after 500 ms</span><span class="fb" hidden>Yes, 200 + 300. The time begins again.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>at once</span><span class="fb" hidden>Resetting does not call the function.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In this way, one says &quot;after 300 ms of quiet&quot;.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Handler: <code class="whole">...FromISR</code>, then <code>portYIELD_FROM_ISR(change)</code> at the very end. <code class="whole">change</code> begins with <code class="whole">pdFALSE</code>.</li>
+<li>Only interrupts with a number of <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> or more may call FreeRTOS. Priority 0 may not.</li>
+<li>Event group: one bit per event. Wait for all or for one, and check the returned bits.</li>
+<li>Software timer: once or again and again. All functions run in one timer task, so they must be short.</li>
+<li><code class="whole">xTimerReset</code>: &quot;after so much time of quiet&quot;.</li>
+<li>Task notification: the cheapest way to wake up one certain task.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>&quot;FreeRTOS complains&quot;, <code class="whole">port.c</code>, in a handler</td>
+  <td>priority below 64, or <code class="whole">FromISR</code> is missing</td>
+</tr>
+<tr>
+  <td>reacts sometimes a millisecond late</td>
+  <td><code class="whole">portYIELD_FROM_ISR</code> is missing</td>
+</tr>
+<tr>
+  <td>all timers are late together</td>
+  <td>a long function in the timer task</td>
+</tr>
+<tr>
+  <td>waits forever at the start</td>
+  <td>one bit is never set, and there is no time limit</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now build a complete device with tasks. But one number was always only a guess: <code class="whole">128</code>, the size of the stacks. If it is too large, the RAM is soon full. If it is too small, something much worse happens. How to find the right size, and how FreeRTOS notices a stack that is too small, is in the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-07-events-timers-and-isr-safe-calls"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-06-locks-and-priority-inversion.html"><small>Previous</small>Locks and priority inversion</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

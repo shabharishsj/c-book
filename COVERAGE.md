@@ -850,9 +850,9 @@ Before finishing a chapter, check its text against its lines here and update the
 19-06 | reviewed | semaphore
 19-06 | reviewed | RTOS deadlock
 19-06 | reviewed | priority inversion
-19-07 | todo | event groups
-19-07 | todo | software timers
-19-07 | todo | ISR-safe calls
+19-07 | reviewed | event groups
+19-07 | reviewed | software timers
+19-07 | reviewed | ISR-safe calls
 19-08 | todo | stack overflow checks
 19-08 | todo | sizing task stacks
 19-09 | todo | bootloader
