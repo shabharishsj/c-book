@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pthreads - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-07" data-slug="15-07-pthreads">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>pthreads</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-07</p>
+<h1>pthreads</h1>
+<p>A program wants to start a thread with a very small stack. This fails, and the program reports it like this:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">success.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> argument;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    pthread_attr_t wishes;
+</span><span class="ln" data-n="12">    pthread_t helper;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">pthread_attr_init</span>(&amp;wishes);
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">pthread_attr_setstacksize</span>(&amp;wishes, <span class="t-num">1000</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">perror</span>(<span class="t-str">&quot;cannot set the size of the stack&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;helper, &amp;wishes, work, NULL) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-fn">perror</span>(<span class="t-str">&quot;cannot start a thread&quot;</span>);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">pthread_attr_destroy</span>(&amp;wishes);
+</span><span class="ln" data-n="24">    <span class="t-fn">pthread_join</span>(helper, NULL);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic success.c -o success</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic success.c -o success">Copy</button></div><div class="cmd"><code>./success</code><button type="button" class="copy" data-copy="./success">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>cannot set the size of the stack: Success</samp></pre></figure></div></div></div>
+<p>It failed because of: success. Such messages really appear in log files, and they have cost many people many hours.</p>
+<p>Something has failed, and the program has noticed it. It has asked <code class="whole">errno</code> for the reason, as you have learned in this part. But <code class="whole">errno</code> is 0. The functions for threads on Linux follow a different rule, which one has to know.</p>
+<p>In <a href="13-11-threads.html">Threads</a>, you worked with <code class="whole">&lt;threads.h&gt;</code> from the C standard. It is pleasantly small. But nearly every existing program on Linux and macOS uses its older sister, <strong>pthreads</strong>. You will be able to read it quickly, because the ideas are the same. This chapter shows what is different, and what is additionally possible.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Translate between <code class="whole">&lt;threads.h&gt;</code> and pthreads</li>
+<li>Report errors of pthread functions correctly</li>
+<li>Give a thread its task, and get a result back</li>
+<li>Use what only pthreads have: read-write locks, checking mutexes, and wishes for the stack</li>
+<li>Decide which of the two you take</li>
+</ul>
+</section>
+
+<h2 id="the-same-thing-with-other-names">The same thing with other names</h2>
+<p>The standard for POSIX threads appeared in 1995, 16 years before the threads of C11. The committee for C took over the ideas, and shortened the names:</p>
+<table>
+<thead>
+<tr>
+  <th><code class="whole">&lt;threads.h&gt;</code></th>
+  <th><code class="whole">&lt;pthread.h&gt;</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">thrd_t</code>, <code class="whole">mtx_t</code>, <code class="whole">cnd_t</code></td>
+  <td><code class="whole">pthread_t</code>, <code class="whole">pthread_mutex_t</code>, <code class="whole">pthread_cond_t</code></td>
+</tr>
+<tr>
+  <td><code class="whole">thrd_create(&amp;t, f, arg)</code></td>
+  <td><code>pthread_create(&amp;t, NULL, f, arg)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">thrd_join(t, &amp;number)</code></td>
+  <td><code>pthread_join(t, &amp;pointer)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">mtx_init(&amp;m, mtx_plain)</code></td>
+  <td><code>pthread_mutex_init(&amp;m, NULL)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">mtx_lock</code>, <code class="whole">mtx_unlock</code></td>
+  <td><code class="whole">pthread_mutex_lock</code>, <code class="whole">pthread_mutex_unlock</code></td>
+</tr>
+<tr>
+  <td><code class="whole">cnd_wait</code>, <code class="whole">cnd_signal</code>, <code class="whole">cnd_broadcast</code></td>
+  <td><code class="whole">pthread_cond_wait</code>, <code class="whole">pthread_cond_signal</code>, <code class="whole">pthread_cond_broadcast</code></td>
+</tr>
+<tr>
+  <td><code class="whole">call_once(&amp;flag, f)</code></td>
+  <td><code class="whole">pthread_once(&amp;flag, f)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">int f(void *)</code></td>
+  <td><code class="whole">void *f(void *)</code></td>
+</tr>
+</tbody>
+</table>
+<p>So two functions that belong together look like this:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">first.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> *number = argument;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    *number = *number * *number;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    pthread_t helper;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> number = <span class="t-num">12</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> error = <span class="t-fn">pthread_create</span>(&amp;helper, NULL, work, &amp;number);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot start a thread: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">pthread_join</span>(helper, NULL);
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;the helper says %d\n&quot;</span>, number);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic first.c -o first</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic first.c -o first">Copy</button></div><div class="cmd"><code>./first</code><button type="button" class="copy" data-copy="./first">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the helper says 144</samp></pre></figure></div></div></div>
+<p>There are four differences:</p>
+<ol>
+<li><strong>The second argument</strong> of <code class="whole">pthread_create</code> contains special wishes, for example for the stack. <code class="whole">NULL</code> means: none.</li>
+<li><strong>The function returns a <code class="whole">void *</code></strong>, and not an <code class="whole">int</code>. We will come to this in a moment.</li>
+<li><strong>The error is the return value.</strong> 0 means that everything went well. Any other number <em>is</em> the reason. <code class="whole">errno</code> is not touched. So one does not use <code class="whole">perror</code>, but <code class="whole">strerror(error)</code>.</li>
+<li><strong>A mutex can be ready from the start</strong>, without a function: <code>static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;</code>. This is practical for global ones. <code class="whole">&lt;threads.h&gt;</code> has nothing like this.</li>
+</ol>
+<p>The third point solves the riddle from the beginning. The correct lines are:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> error = <span class="t-fn">pthread_attr_setstacksize</span>(&amp;wishes, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="4">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot set the size of the stack: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>Then, <code class="whole">Invalid argument</code> appears. 1000 bytes are too few for a stack. The smallest permitted number is <code class="whole">PTHREAD_STACK_MIN</code> (from <code class="whole">&lt;limits.h&gt;</code>), which is 16,384 on many systems.</p>
+<p>When compiling, one adds <code class="whole">-pthread</code>: <code>gcc -std=gnu17 -pthread first.c -o first</code>. On new systems, it is no longer necessary, but it does no harm.</p>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why do these functions not simply use <code class="whole">errno</code>?</span></p><p>When they were designed, <code class="whole">errno</code> was a single global variable on many systems. With several threads, this does not work: one thread would overwrite the error of the other. So the designers returned the error directly. Today, each thread has its own <code class="whole">errno</code>, so this problem no longer exists. But the rule has remained.</p>
+</section>
+
+<h2 id="give-a-task-get-a-result">Give a task, get a result</h2>
+<p>A thread gets exactly one pointer. If it needs more, one hands over a structure. The result goes into the same structure. So each thread has its own sheet of paper, on which stands what it has to do, and on which it writes its answer:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">parts.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { THREADS = <span class="t-num">4</span>, COUNT = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">int</span> *values;          <span class="t-com">/* in: the piece of this thread */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> <span class="t-key">long</span> sum;              <span class="t-com">/* out */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">add_up</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> task *t = argument;
+</span><span class="ln" data-n="16">    <span class="t-key">long</span> <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; t-&gt;count; i++) {
+</span><span class="ln" data-n="19">        sum += t-&gt;values[i];
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    t-&gt;sum = sum;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">int</span> values[COUNT];
+</span><span class="ln" data-n="28">    pthread_t helpers[THREADS];
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> task tasks[THREADS];
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> started = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">long</span> <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="34">        values[i] = i % <span class="t-num">10</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">int</span> from = i * (COUNT / THREADS);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        tasks[i] = (<span class="t-key">struct</span> task){.values = &amp;values[from], .count = COUNT / THREADS};
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-key">int</span> error = <span class="t-fn">pthread_create</span>(&amp;helpers[i], NULL, add_up, &amp;tasks[i]);
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot start a thread: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="45">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        started++;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; started; i++) {
+</span><span class="ln" data-n="50">        <span class="t-fn">pthread_join</span>(helpers[i], NULL);
+</span><span class="ln" data-n="51">        total += tasks[i].sum;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (started &lt; THREADS) {
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %lld\n&quot;</span>, total);
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic parts.c -o parts</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic parts.c -o parts">Copy</button></div><div class="cmd"><code>./parts</code><button type="button" class="copy" data-copy="./parts">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sum 4500000</samp></pre></figure></div></div></div>
+<p>No mutex is needed. Each thread only writes into its own <code class="whole">struct task</code>, and <code class="whole">main</code> reads only after <code class="whole">pthread_join</code>. Notice also that only the threads that have really been started are joined.</p>
+
+<figure class="diagram layers" role="img" aria-label="The array of values is divided into four pieces. Each thread has its own task structure with a pointer to its piece and a place for its sum."><div aria-hidden="true"><div class="grid" style="--cols:4"><div class="layer"><b><strong>values</strong></b><span>0 ... 249,999</span><span>250,000 ... 499,999</span><span>500,000 ... 749,999</span><span>750,000 ... 999,999</span></div><div class="layer"><b><strong>thread</strong></b><span>1</span><span>2</span><span>3</span><span>4</span></div><div class="layer"><b><strong>writes to</strong></b><span><code class="whole">tasks[0].sum</code></span><span><code class="whole">tasks[1].sum</code></span><span><code class="whole">tasks[2].sum</code></span><span><code class="whole">tasks[3].sum</code></span></div></div></div></figure>
+
+<h3 id="the-returned-pointer">The returned pointer</h3>
+<p><code class="whole">pthread_join(t, &amp;result)</code> delivers the pointer that the function has returned. It must point to something that is still there when the thread has ended, for example memory from <code class="whole">malloc</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">returned.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> *result = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *result);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (result != NULL) {
+</span><span class="ln" data-n="11">        *result = <span class="t-num">42</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    pthread_t helper;
+</span><span class="ln" data-n="19">    <span class="t-key">void</span> *place = NULL;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;helper, NULL, work, NULL) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">pthread_join</span>(helper, &amp;place);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> *result = place;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (result != NULL) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, *result);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">free</span>(result);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic returned.c -o returned</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic returned.c -o returned">Copy</button></div><div class="cmd"><code>./returned</code><button type="button" class="copy" data-copy="./returned">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>42</samp></pre></figure></div></div></div>
+<p>The thread reserves the memory, and <code class="whole">main</code> has to free it. The structure from above is usually simpler.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A pointer into a stack that no longer exists</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> result = <span class="t-num">42</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> &amp;result;             <span class="t-com">/* wrong: result dies with the thread */</span>
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> sometimes 42, sometimes nonsense, sometimes a crash.</p>
+<p><strong>Why:</strong> each thread has its own stack, and local variables lie on it. When the thread ends, they are gone. It is the same mistake as with a normal function that returns the address of a local variable, only harder to see.</p>
+<p><strong>How to avoid it:</strong> write the result into the structure that the caller has handed over.</p>
+<p>The same mistake exists in the other direction: <code>pthread_create(&amp;t[i], NULL, work, &amp;i)</code> in a loop. All threads get the address of the <em>same</em> <code class="whole">i</code>, and while they are starting, <code class="whole">i</code> goes on counting. So give each thread an address of its own, as <code class="whole">&amp;tasks[i]</code> above.</p>
+</section>
+
+<h2 id="what-only-pthreads-can-do">What only pthreads can do</h2>
+
+<h3 id="locks-for-reading-and-for-writing">Locks for reading and for writing</h3>
+<p>A normal mutex lets only one thread in. But if many threads only <em>read</em>, they do not disturb each other. For this, there is the <strong>read-write lock</strong>: any number of readers at the same time, <em>or</em> one single writer.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">shared-settings.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { READERS = <span class="t-num">3</span>, TURNS = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Both numbers always belong together: high is low + 10. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">struct</span> { <span class="t-key">int</span> low; <span class="t-key">int</span> high; } limits = {<span class="t-num">0</span>, <span class="t-num">10</span>};
+</span><span class="ln" data-n="8"><span class="t-key">static</span> pthread_rwlock_t lock = PTHREAD_RWLOCK_INITIALIZER;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">reader</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> *wrong = argument;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; TURNS; i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">pthread_rwlock_rdlock</span>(&amp;lock);           <span class="t-com">/* together with other readers */</span>
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (limits.high - limits.low != <span class="t-num">10</span>) {
+</span><span class="ln" data-n="17">            (*wrong)++;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-fn">pthread_rwlock_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    pthread_t readers[READERS];
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> wrong[READERS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READERS; i++) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;readers[i], NULL, reader, &amp;wrong[i]) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; TURNS; i++) {
+</span><span class="ln" data-n="36">        <span class="t-fn">pthread_rwlock_wrlock</span>(&amp;lock);           <span class="t-com">/* alone */</span>
+</span><span class="ln" data-n="37">        limits.low++;
+</span><span class="ln" data-n="38">        limits.high++;
+</span><span class="ln" data-n="39">        <span class="t-fn">pthread_rwlock_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; READERS; i++) {
+</span><span class="ln" data-n="42">        <span class="t-fn">pthread_join</span>(readers[i], NULL);
+</span><span class="ln" data-n="43">        total += wrong[i];
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;limits %d to %d, %d times wrong\n&quot;</span>, limits.low, limits.high, total);
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic shared-settings.c -o shared-settings</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic shared-settings.c -o shared-settings">Copy</button></div><div class="cmd"><code>./shared-settings</code><button type="button" class="copy" data-copy="./shared-settings">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>limits 1000 to 1010, 0 times wrong</samp></pre></figure></div></div></div>
+<p>Is it always better than a mutex? No. It has more to manage, so each locking and unlocking takes longer. It pays off only if one reads much more often than one writes, <em>and</em> if the readers need the lock for a longer time. For two numbers as here, a mutex would be faster. So measure first.</p>
+
+<h3 id="a-mutex-that-notices-mistakes">A mutex that notices mistakes</h3>
+<p>If a thread locks a normal mutex twice, it waits for itself, for ever. For testing, there is a kind that reports this:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">checking.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    pthread_mutexattr_t wishes;
+</span><span class="ln" data-n="8">    pthread_mutex_t lock;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">pthread_mutexattr_init</span>(&amp;wishes);
+</span><span class="ln" data-n="11">    <span class="t-fn">pthread_mutexattr_settype</span>(&amp;wishes, PTHREAD_MUTEX_ERRORCHECK);
+</span><span class="ln" data-n="12">    <span class="t-fn">pthread_mutex_init</span>(&amp;lock, &amp;wishes);
+</span><span class="ln" data-n="13">    <span class="t-fn">pthread_mutexattr_destroy</span>(&amp;wishes);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;lock:   %s\n&quot;</span>, <span class="t-fn">strerror</span>(<span class="t-fn">pthread_mutex_lock</span>(&amp;lock)));
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;again:  %s\n&quot;</span>, <span class="t-fn">strerror</span>(<span class="t-fn">pthread_mutex_lock</span>(&amp;lock)));
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;unlock: %s\n&quot;</span>, <span class="t-fn">strerror</span>(<span class="t-fn">pthread_mutex_unlock</span>(&amp;lock)));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;again:  %s\n&quot;</span>, <span class="t-fn">strerror</span>(<span class="t-fn">pthread_mutex_unlock</span>(&amp;lock)));
+</span><span class="ln" data-n="19">    <span class="t-fn">pthread_mutex_destroy</span>(&amp;lock);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic checking.c -o checking</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic checking.c -o checking">Copy</button></div><div class="cmd"><code>./checking</code><button type="button" class="copy" data-copy="./checking">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>lock:   Success
+again:  Resource deadlock avoided
+unlock: Success
+again:  Operation not permitted</samp></pre></figure></div></div></div>
+<p>(<code class="whole">strerror(0)</code> is <code class="whole">Success</code>.) The second <code class="whole">lock</code> would have waited for ever with a normal mutex. The second <code class="whole">unlock</code> was refused, because the mutex was no longer locked.</p>
+<p>The pattern with the wishes is the same everywhere in pthreads. The types for wishes have <code class="whole">attr</code> in their names, short for <em>attributes</em>. <code class="whole">pthread_mutexattr_init</code> prepares a set of wishes, and <code>pthread_mutexattr_settype</code> changes one of them. Then one hands the set over when creating the mutex. After that, it is no longer needed, and <code>pthread_mutexattr_destroy</code> ends it.</p>
+<p>There is also <code class="whole">PTHREAD_MUTEX_RECURSIVE</code>: here, the same thread may lock several times, and must unlock as often. It is often a sign that nobody knows any more who holds which lock.</p>
+
+<h3 id="wishes-for-the-stack">Wishes for the stack</h3>
+<p>On Linux with the usual C library, each thread gets 8 megabytes for its stack. On the small Linux system Alpine, which is popular for containers, it is only 128 kilobytes. A program with a large local array works on the one system, and crashes on the other with a segmentation fault. If you need a certain size, say so:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">pthread_attr_t wishes;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-fn">pthread_attr_init</span>(&amp;wishes);
+</span><span class="ln" data-n="4"><span class="t-fn">pthread_attr_setstacksize</span>(&amp;wishes, <span class="t-num">1024</span> * <span class="t-num">1024</span>);        <span class="t-com">/* 1 MiB */</span>
+</span><span class="ln" data-n="5">error = <span class="t-fn">pthread_create</span>(&amp;helper, &amp;wishes, work, &amp;task);
+</span><span class="ln" data-n="6"><span class="t-fn">pthread_attr_destroy</span>(&amp;wishes);
+</span></code></pre></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>pthread_mutex_lock(&amp;lock)</code> returns 35. How do you find out what this means?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">perror(&quot;lock&quot;)</code></span><span class="fb" hidden>It asks <code class="whole">errno</code>, and pthread functions do not set it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">strerror(35)</code></span><span class="fb" hidden>Yes. The returned number is the error itself. (On Linux, 35 is <code class="whole">EDEADLK</code>.)</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">strerror(errno)</code></span><span class="fb" hidden>The same as <code class="whole">perror</code>: the wrong source.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Not -1 and <code class="whole">errno</code>, but the number directly.</p></details></fieldset>
+
+<h2 id="which-one-should-i-take">Which one should I take?</h2>
+<table>
+<thead>
+<tr>
+  <th>Take <code class="whole">&lt;threads.h&gt;</code></th>
+  <th>Take pthreads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>for learning, and for small new programs</td>
+  <td>if the existing code already uses them</td>
+</tr>
+<tr>
+  <td>if the program should also run on systems without POSIX</td>
+  <td>if it should run on macOS: <code class="whole">&lt;threads.h&gt;</code> is missing there</td>
+</tr>
+<tr>
+  <td>if a thread, a mutex and a condition variable are enough</td>
+  <td>if you need read-write locks, stack sizes, names or priorities</td>
+</tr>
+<tr>
+  <td></td>
+  <td>if you want to use ThreadSanitizer: it knows pthreads best</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">&lt;threads.h&gt;</code> is optional in the standard. If <code class="whole">__STDC_NO_THREADS__</code> is defined, it does not exist. So in practice, pthreads are often the more portable choice, although they do not belong to C.</p>
+<p>On Linux, both are the same thing inside. Nevertheless, do not mix them for the same object: do not lock a <code class="whole">mtx_t</code> with <code class="whole">pthread_mutex_lock</code>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Two keyboards for the same instrument</span></p><p><code class="whole">&lt;threads.h&gt;</code> and pthreads are like a small keyboard and a large organ that play the same pipes. Whoever knows the melody can play it on both. The small one has fewer keys, and one learns it faster. The large one can do more, and one needs it rarely, but then nothing else will do.</p>
+<p><strong>Where this breaks down:</strong> on some systems, only one of the two is there.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Give your threads names</span></p><p><code>pthread_setname_np(pthread_self(), &quot;network&quot;)</code> gives the running thread a name of at most 15 characters on Linux. It then appears in gdb with <code class="whole">info threads</code>, and in <code class="whole">top -H</code>. With ten threads, this saves a lot of guessing. (<code class="whole">_np</code> means <em>non-portable</em>: other systems have it in a different form, or not at all.)</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Pthreads on small chips</span></p><p>Some operating systems for microcontrollers, such as Zephyr and NuttX, offer a part of pthreads in addition to their own functions. So one can take over existing code. But the stack becomes really important there: 8 megabytes are more than the whole memory of the chip. Usually, a task gets 512 bytes to 4 kilobytes, and one has to measure how much of it is used.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="signals-in-a-program-with-threads">Signals in a program with threads</h2><span class="tag">Deeper</span></summary><p>A signal for the process can be delivered to any thread. So a handler could run in a thread that is just holding a lock. If the handler wants the same lock, the thread waits for itself, for ever. The clean solution is: all threads block the signals, and one single thread waits for them with <code class="whole">sigwait</code>.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">signal-thread.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> stop = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">signal_thread</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> sigset_t *wanted = argument;
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">sigwait</span>(wanted, &amp;number);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;signal thread: SIGTERM\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">pthread_mutex_lock</span>(&amp;lock);                  <span class="t-com">/* everything is allowed here */</span>
+</span><span class="ln" data-n="19">    stop = <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">    <span class="t-fn">pthread_cond_broadcast</span>(&amp;changed);
+</span><span class="ln" data-n="21">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> sigset_t wanted;
+</span><span class="ln" data-n="28">    pthread_t helper;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">sigemptyset</span>(&amp;wanted);
+</span><span class="ln" data-n="31">    <span class="t-fn">sigaddset</span>(&amp;wanted, SIGTERM);
+</span><span class="ln" data-n="32">    <span class="t-fn">pthread_sigmask</span>(SIG_BLOCK, &amp;wanted, NULL);  <span class="t-com">/* before the first thread */</span>
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;helper, NULL, signal_thread, &amp;wanted) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">kill</span>(<span class="t-fn">getpid</span>(), SIGTERM);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">pthread_mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (!stop) {
+</span><span class="ln" data-n="40">        <span class="t-fn">pthread_cond_wait</span>(&amp;changed, &amp;lock);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="43">    <span class="t-fn">pthread_join</span>(helper, NULL);
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;main: finished\n&quot;</span>);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic signal-thread.c -o signal-thread</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic signal-thread.c -o signal-thread">Copy</button></div><div class="cmd"><code>./signal-thread</code><button type="button" class="copy" data-copy="./signal-thread">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>signal thread: SIGTERM
+main: finished</samp></pre></figure></div></div></div>
+<p><code class="whole">pthread_sigmask</code> works like <code class="whole">sigprocmask</code>, but for the calling thread, because each thread has a mask of its own. A new thread inherits the mask of the one that creates it. So it must be set <em>before</em> the first <code class="whole">pthread_create</code>. If one does it afterwards, the thread that was already created does not block the signal, and <code class="whole">SIGTERM</code> simply ends the program there.</p>
+<p><strong>Waiting with a time limit:</strong> <code class="whole">pthread_cond_timedwait</code> waits until a certain moment, by default measured with the normal clock of the computer, the one that shows date and time. If somebody sets the clock in the meantime, the waiting becomes longer or shorter. Pthreads can avoid this: with <code>pthread_condattr_setclock(&amp;wishes, CLOCK_MONOTONIC)</code>, the clock that never jumps is used. <code class="whole">&lt;threads.h&gt;</code> cannot do this.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="cancelling-sharing-and-robust-locks">Cancelling, sharing, and robust locks</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">pthread_cancel(t)</code></strong> asks a thread to end. It then ends at the next <em>cancellation point</em>, for example in <code class="whole">read</code> or <code class="whole">pthread_cond_wait</code>. If it is just holding a lock or has memory from <code class="whole">malloc</code>, functions must have been registered beforehand with <code class="whole">pthread_cleanup_push</code>. This is so easy to get wrong that most projects forbid it. A <code class="whole">stop</code> variable is better.</li>
+<li><strong><code class="whole">pthread_detach(t)</code></strong>: nobody will wait for this thread. The kernel and the library free its stack automatically when it ends. But then you never know whether it has finished, and at the end of <code class="whole">main</code>, it is simply cut off.</li>
+<li><strong><code class="whole">return</code> from <code class="whole">main</code> ends all threads.</strong> <code class="whole">pthread_exit(NULL)</code> in <code class="whole">main</code> ends only the thread of <code class="whole">main</code>, and the others go on.</li>
+<li><strong>Mutexes between processes:</strong> with the wish <code class="whole">PTHREAD_PROCESS_SHARED</code>, a mutex can lie in memory that several processes share (<span class="soon" title="This chapter is not written yet">next chapter</span>), and be used by several processes. If one of them dies while holding it, all others would wait for ever. With <code class="whole">PTHREAD_MUTEX_ROBUST</code>, the next one gets the error <code class="whole">EOWNERDEAD</code>, and can repair the data.</li>
+<li><strong>Priorities:</strong> a thread with low priority that holds a lock can hold up an important one. With <code class="whole">PTHREAD_PRIO_INHERIT</code>, it temporarily gets the higher priority. You will need this with real-time operating systems.</li>
+<li><strong>How a mutex works inside:</strong> on Linux, it is an <code class="whole">int</code> in your memory. If it is free, one atomic instruction is enough, without any system call. Only if a thread really has to wait does it call the kernel, with <code class="whole">futex</code>. That is why a lock without competition costs only about 20 nanoseconds.</li>
+<li><strong><code class="whole">fork</code> in a program with threads:</strong> only the calling thread exists in the child. (See <a href="15-04-processes.html">Processes</a>.)</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What do they return?</span></h3><p>A small number can also be hidden in the pointer itself, without any memory. Then the pointer does not point to anything, and nobody may follow it. It is only used as a transport for the number. <code class="whole">intptr_t</code> from <code class="whole">&lt;stdint.h&gt;</code> is an integer type that is as large as a pointer. This is an old trick that you will see in the code of others. Which three lines appear?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">twice</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    intptr_t number = (intptr_t)argument;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> (<span class="t-key">void</span> *)(number * <span class="t-num">2</span>);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    pthread_t a;
+</span><span class="ln" data-n="15">    pthread_t b;
+</span><span class="ln" data-n="16">    <span class="t-key">void</span> *result = NULL;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;a, NULL, twice, (<span class="t-key">void</span> *)(intptr_t)<span class="t-num">21</span>) != <span class="t-num">0</span>
+</span><span class="ln" data-n="19">        || <span class="t-fn">pthread_create</span>(&amp;b, NULL, twice, (<span class="t-key">void</span> *)(intptr_t)<span class="t-num">5</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">pthread_join</span>(b, &amp;result);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)(intptr_t)result);
+</span><span class="ln" data-n="24">    <span class="t-fn">pthread_join</span>(a, &amp;result);
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)(intptr_t)result);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">pthread_create</span>(&amp;a, NULL, twice, NULL));
+</span><span class="ln" data-n="27">    <span class="t-fn">pthread_join</span>(a, NULL);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Is the order always the same, although both threads run at the same time?</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">pthread_join(b, ...)</code> waits for <code class="whole">b</code>, no matter which one is finished first.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10
+42
+0</samp></pre></figure>
+<p>The order is always the same, because <code class="whole">main</code> prints, and decides itself for whom it waits first. The last line shows that <code class="whole">pthread_create</code> returns 0 for success.</p>
+<p>The conversion between <code class="whole">intptr_t</code> and <code class="whole">void *</code> is implementation-defined. It works on all usual systems. The structure is cleaner.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The largest one</span></h3><p>Complete the program. Three threads each search for the largest value in their own part of the array. <code class="whole">main</code> then takes the largest of the three. Use no global variables.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { THREADS = <span class="t-num">3</span>, PART = <span class="t-num">4</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">int</span> *values;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> largest;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* TODO: the function for the threads */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">int</span> values[THREADS * PART] = {<span class="t-num">4</span>, <span class="t-num">9</span>, <span class="t-num">2</span>, <span class="t-num">7</span>, <span class="t-num">15</span>, <span class="t-num">3</span>, <span class="t-num">8</span>, <span class="t-num">1</span>, <span class="t-num">6</span>, <span class="t-num">12</span>, <span class="t-num">11</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> task tasks[THREADS];
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-com">/* TODO: start three threads, wait for them, and compare */</span>
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)values;
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)tasks;
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest: %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Two loops in <code class="whole">main</code>: in the first one, all are started. In the second one, <code class="whole">main</code> waits. If you wait in the first one, the threads work one after the other.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { THREADS = <span class="t-num">3</span>, PART = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">int</span> *values;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> largest;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">search</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> task *t = argument;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    t-&gt;largest = t-&gt;values[<span class="t-num">0</span>];
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; PART; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (t-&gt;values[i] &gt; t-&gt;largest) {
+</span><span class="ln" data-n="19">            t-&gt;largest = t-&gt;values[i];
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">int</span> values[THREADS * PART] = {<span class="t-num">4</span>, <span class="t-num">9</span>, <span class="t-num">2</span>, <span class="t-num">7</span>, <span class="t-num">15</span>, <span class="t-num">3</span>, <span class="t-num">8</span>, <span class="t-num">1</span>, <span class="t-num">6</span>, <span class="t-num">12</span>, <span class="t-num">11</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> task tasks[THREADS];
+</span><span class="ln" data-n="29">    pthread_t helpers[THREADS];
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="33">        tasks[i].values = &amp;values[i * PART];
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        <span class="t-key">int</span> error = <span class="t-fn">pthread_create</span>(&amp;helpers[i], NULL, search, &amp;tasks[i]);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot start a thread: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="39">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">pthread_join</span>(helpers[i], NULL);
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (i == <span class="t-num">0</span> || tasks[i].largest &gt; largest) {
+</span><span class="ln" data-n="45">            largest = tasks[i].largest;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest: %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>largest: 15</samp></pre></figure></div></div></div>
+<p>If the second <code class="whole">pthread_create</code> fails, this program simply ends, and with it the first thread. For such a small program, this is fine.</p>
+</details><p>Save your program as <code>my-work/15-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The account that nobody can open any more</span></h3><p>Two threads withdraw money from an account, each 5 times 30, and there are 200 on it. The program hangs. Find the mistake, and repair it. It should print <code>6 times paid out, 20 left</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> balance = <span class="t-num">200</span>;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> paid = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">withdraw</span>(<span class="t-key">int</span> amount)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">pthread_mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (balance &lt; amount) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    balance -= amount;
+</span><span class="ln" data-n="16">    paid++;
+</span><span class="ln" data-n="17">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">customer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">withdraw</span>(<span class="t-num">30</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    pthread_t a;
+</span><span class="ln" data-n="33">    pthread_t b;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;a, NULL, customer, NULL) != <span class="t-num">0</span>
+</span><span class="ln" data-n="36">        || <span class="t-fn">pthread_create</span>(&amp;b, NULL, customer, NULL) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">pthread_join</span>(a, NULL);
+</span><span class="ln" data-n="40">    <span class="t-fn">pthread_join</span>(b, NULL);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d times paid out, %d left\n&quot;</span>, paid, balance);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Follow each way out of <code class="whole">withdraw</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> balance = <span class="t-num">200</span>;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> paid = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">withdraw</span>(<span class="t-key">int</span> amount)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> possible = <span class="t-key">false</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">pthread_mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (balance &gt;= amount) {
+</span><span class="ln" data-n="15">        balance -= amount;
+</span><span class="ln" data-n="16">        paid++;
+</span><span class="ln" data-n="17">        possible = <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> possible;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">customer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="27">        <span class="t-fn">withdraw</span>(<span class="t-num">30</span>);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    pthread_t a;
+</span><span class="ln" data-n="35">    pthread_t b;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;a, NULL, customer, NULL) != <span class="t-num">0</span>
+</span><span class="ln" data-n="38">        || <span class="t-fn">pthread_create</span>(&amp;b, NULL, customer, NULL) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">pthread_join</span>(a, NULL);
+</span><span class="ln" data-n="42">    <span class="t-fn">pthread_join</span>(b, NULL);
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d times paid out, %d left\n&quot;</span>, paid, balance);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>6 times paid out, 20 left</samp></pre></figure></div></div></div>
+<p>The first refusal left the function without <code class="whole">pthread_mutex_unlock</code>. From then on, everybody waited. The best protection: one single way out, with the <code class="whole">unlock</code> directly before it.</p>
+<p><code class="whole">main</code> reads <code class="whole">paid</code> and <code class="whole">balance</code> without the lock. This is allowed, because both threads have ended, and <code class="whole">pthread_join</code> creates the necessary order.</p>
+</details><p>Save your program as <code>my-work/15-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Counting prime numbers</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 T N</code> counts the prime numbers from 2 to N with T threads, and prints <code class="whole">N: COUNT primes</code>. T from 1 to 16, N from 2 to 10,000,000. The number must be the same for every T. Wrong use: <code class="whole">Usage: ex4 T N</code> on stderr and 2.</p>
+<p>Large numbers need longer than small ones. If each thread gets one piece in a row, the last one works the longest. So let thread number k take the numbers k + 2, k + 2 + T, k + 2 + 2T and so on. Then everybody gets small and large ones.</p>
+<p>Compare the times: <code class="whole">time ./ex4 1 5000000</code> and <code class="whole">time ./ex4 4 5000000</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>For testing whether n is prime, it is enough to try all divisors d with d · d &lt;= n.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MOST_THREADS = <span class="t-num">16</span>, LARGEST = <span class="t-num">10000000</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> first;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> step;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> last;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> count;                 <span class="t-com">/* out */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_prime</span>(<span class="t-key">long</span> n)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (n % <span class="t-num">2</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> n == <span class="t-num">2</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">long</span> d = <span class="t-num">3</span>; d * d &lt;= n; d += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (n % d == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">count_primes</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">struct</span> task *t = argument;
+</span><span class="ln" data-n="32">    <span class="t-key">long</span> count = <span class="t-num">0</span>;             <span class="t-com">/* local: no thread disturbs another one */</span>
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">long</span> n = t-&gt;first; n &lt;= t-&gt;last; n += t-&gt;step) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">is_prime</span>(n)) {
+</span><span class="ln" data-n="36">            count++;
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    t-&gt;count = count;
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-com">/* The number in text, or 0 if it is not from 1 to largest. */</span>
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> largest)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="47">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= largest ? n : <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">long</span> threads = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], MOST_THREADS) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    <span class="t-key">long</span> last = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], LARGEST) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">    pthread_t helpers[MOST_THREADS];
+</span><span class="ln" data-n="57">    <span class="t-key">struct</span> task tasks[MOST_THREADS];
+</span><span class="ln" data-n="58">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">    <span class="t-key">if</span> (threads == <span class="t-num">0</span> || last &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="61">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 T N\n&quot;</span>);
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; threads; i++) {
+</span><span class="ln" data-n="65">        tasks[i] = (<span class="t-key">struct</span> task){.first = i + <span class="t-num">2</span>, .step = threads, .last = last};
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">        <span class="t-key">int</span> error = <span class="t-fn">pthread_create</span>(&amp;helpers[i], NULL, count_primes, &amp;tasks[i]);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="70">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex4: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="71">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="72">        }
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; threads; i++) {
+</span><span class="ln" data-n="75">        <span class="t-fn">pthread_join</span>(helpers[i], NULL);
+</span><span class="ln" data-n="76">        total += tasks[i].count;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld: %ld primes\n&quot;</span>, last, total);
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 4 100000</code><button type="button" class="copy" data-copy="./ex4 4 100000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 4 100000)</span></figcaption><pre tabindex="0"><samp>100000: 9592 primes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1 100000)</span></figcaption><pre tabindex="0"><samp>100000: 9592 primes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16 10)</span></figcaption><pre tabindex="0"><samp>10: 4 primes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 17 10; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 T N</samp></pre></figure></div></div></div>
+<p>One point deserves attention: with an even number of threads, one half of them only gets even numbers, and is finished at once. With T = 4, only two threads really work. Better: let the threads fetch the next piece from a common counter, one that is protected by a mutex or atomic. Then nobody is idle, whatever the numbers look like. That is the idea of the next task.</p>
+</details><p>Save your program as <code>my-work/15-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A pool of workers</span></h3><p>Starting a new thread for each small task is expensive. So one starts a few <strong>workers</strong> once, and gives them the tasks through a queue. This is a <em>thread pool</em>.</p>
+<p>Write <code class="whole">ex5.c</code>. It reads whole numbers from 1 to 1,000,000 from standard input (at most 1000 of them), and calculates for each one how many steps it takes to reach 1 with the following rule: an even n becomes n / 2, an odd n becomes 3n + 1. The numbers are calculated by 4 workers. The queue has only 8 places, so <code class="whole">main</code> sometimes has to wait. At the end, all results are printed in the order of the input, as <code class="whole">N: S steps</code>. After invalid input, or at the end, no more numbers are read.</p>
+
+<details class="hint"><summary>Hint</summary><p>Put into the queue only the <em>index</em> of the task in an array. Each task has its own place for the result there.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The end: a member <code class="whole">closed</code> in the structure of the queue. After the last task, <code class="whole">main</code> sets it, and wakes all workers with <code class="whole">pthread_cond_broadcast</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { WORKERS = <span class="t-num">4</span>, PLACES = <span class="t-num">8</span>, MOST = <span class="t-num">1000</span>, LARGEST = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> number;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> steps;                          <span class="t-com">/* out */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">struct</span> queue {
+</span><span class="ln" data-n="14">    pthread_mutex_t lock;               <span class="t-com">/* protects everything below */</span>
+</span><span class="ln" data-n="15">    pthread_cond_t changed;
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> task *items[PLACES];
+</span><span class="ln" data-n="17">    <span class="t-key">unsigned</span> <span class="t-key">int</span> in;
+</span><span class="ln" data-n="18">    <span class="t-key">unsigned</span> <span class="t-key">int</span> out;
+</span><span class="ln" data-n="19">    <span class="t-key">bool</span> closed;
+</span><span class="ln" data-n="20">};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put</span>(<span class="t-key">struct</span> queue *q, <span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">pthread_mutex_lock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (q-&gt;in - q-&gt;out == PLACES) {
+</span><span class="ln" data-n="26">        <span class="t-fn">pthread_cond_wait</span>(&amp;q-&gt;changed, &amp;q-&gt;lock);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    q-&gt;items[q-&gt;in % PLACES] = t;
+</span><span class="ln" data-n="29">    q-&gt;in++;
+</span><span class="ln" data-n="30">    <span class="t-fn">pthread_cond_broadcast</span>(&amp;q-&gt;changed);
+</span><span class="ln" data-n="31">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-com">/* NULL: the queue is closed and empty. */</span>
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">struct</span> task *<span class="t-fn">take</span>(<span class="t-key">struct</span> queue *q)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> task *t = NULL;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-fn">pthread_mutex_lock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="40">    <span class="t-key">while</span> (q-&gt;in == q-&gt;out &amp;&amp; !q-&gt;closed) {
+</span><span class="ln" data-n="41">        <span class="t-fn">pthread_cond_wait</span>(&amp;q-&gt;changed, &amp;q-&gt;lock);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (q-&gt;in != q-&gt;out) {
+</span><span class="ln" data-n="44">        t = q-&gt;items[q-&gt;out % PLACES];
+</span><span class="ln" data-n="45">        q-&gt;out++;
+</span><span class="ln" data-n="46">        <span class="t-fn">pthread_cond_broadcast</span>(&amp;q-&gt;changed);
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> t;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">close_queue</span>(<span class="t-key">struct</span> queue *q)
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-fn">pthread_mutex_lock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="55">    q-&gt;closed = <span class="t-key">true</span>;
+</span><span class="ln" data-n="56">    <span class="t-fn">pthread_cond_broadcast</span>(&amp;q-&gt;changed);
+</span><span class="ln" data-n="57">    <span class="t-fn">pthread_mutex_unlock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count_steps</span>(<span class="t-key">long</span> <span class="t-key">long</span> n)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">while</span> (n != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="65">        n = n % <span class="t-num">2</span> == <span class="t-num">0</span> ? n / <span class="t-num">2</span> : <span class="t-num">3</span> * n + <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">        steps++;
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> steps;
+</span><span class="ln" data-n="69">}
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">worker</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="72">{
+</span><span class="ln" data-n="73">    <span class="t-key">struct</span> queue *q = argument;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">for</span> (<span class="t-key">struct</span> task *t = <span class="t-fn">take</span>(q); t != NULL; t = <span class="t-fn">take</span>(q)) {
+</span><span class="ln" data-n="76">        t-&gt;steps = <span class="t-fn">count_steps</span>(t-&gt;number);      <span class="t-com">/* without the lock */</span>
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="79">}
+</span><span class="ln" data-n="80"> 
+</span><span class="ln" data-n="81"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="82">{
+</span><span class="ln" data-n="83">    <span class="t-key">static</span> <span class="t-key">struct</span> task tasks[MOST];
+</span><span class="ln" data-n="84">    <span class="t-key">static</span> <span class="t-key">struct</span> queue q = {
+</span><span class="ln" data-n="85">        .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER
+</span><span class="ln" data-n="86">    };
+</span><span class="ln" data-n="87">    pthread_t workers[WORKERS];
+</span><span class="ln" data-n="88">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">    <span class="t-key">long</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; WORKERS; i++) {
+</span><span class="ln" data-n="92">        <span class="t-key">int</span> error = <span class="t-fn">pthread_create</span>(&amp;workers[i], NULL, worker, &amp;q);
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94">        <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="95">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s\n&quot;</span>, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="96">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">    }
+</span><span class="ln" data-n="99">    <span class="t-key">while</span> (count &lt; MOST &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%ld&quot;</span>, &amp;number) == <span class="t-num">1</span> &amp;&amp; number &gt;= <span class="t-num">1</span> &amp;&amp; number &lt;= LARGEST) {
+</span><span class="ln" data-n="100">        tasks[count].number = number;
+</span><span class="ln" data-n="101">        <span class="t-fn">put</span>(&amp;q, &amp;tasks[count]);
+</span><span class="ln" data-n="102">        count++;
+</span><span class="ln" data-n="103">    }
+</span><span class="ln" data-n="104">    <span class="t-fn">close_queue</span>(&amp;q);
+</span><span class="ln" data-n="105">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; WORKERS; i++) {
+</span><span class="ln" data-n="106">        <span class="t-fn">pthread_join</span>(workers[i], NULL);
+</span><span class="ln" data-n="107">    }
+</span><span class="ln" data-n="108">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="109">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld: %d steps\n&quot;</span>, tasks[i].number, tasks[i].steps);
+</span><span class="ln" data-n="110">    }
+</span><span class="ln" data-n="111">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="112">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>27
+1
+97
+6
+871
+1000000
+end
+27: 111 steps
+1: 0 steps
+97: 118 steps
+6: 8 steps
+871: 178 steps
+1000000: 152 steps</samp></pre></figure></div></div></div>
+<p>The expensive calculation takes place outside of the lock. Inside, only a few lines are executed. If <code class="whole">count_steps</code> were called while holding the lock, the workers would work strictly one after the other, and the pool would be useless.</p>
+<p><code class="whole">tasks[i].steps</code> needs no lock: each worker writes only into the tasks that it has taken out of the queue, and <code class="whole">main</code> reads only after <code class="whole">pthread_join</code>.</p>
+</details><p>Save your program as <code>my-work/15-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does a pthread function report an error?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>with -1 and <code class="whole">errno</code></span><span class="fb" hidden>That is how system calls do it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>with <code class="whole">thrd_error</code></span><span class="fb" hidden>This belongs to <code class="whole">&lt;threads.h&gt;</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>it returns the number of the error, and 0 for success</span><span class="fb" hidden>Yes. So use <code class="whole">strerror(error)</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why <code class="whole">perror</code> can print &quot;Success&quot; after an error.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is wrong with <code>pthread_create(&amp;t[i], NULL, work, &amp;i);</code> in a loop?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>All threads get the address of the same <code class="whole">i</code></span><span class="fb" hidden>Yes. When they look, it may already contain another value.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">i</code> must be <code class="whole">static</code></span><span class="fb" hidden>Then it would still be the same for all.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>A thread must not get an <code class="whole">int *</code></span><span class="fb" hidden>It may get any address.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each thread needs an address of its own, for example <code class="whole">&amp;tasks[i]</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When does a read-write lock pay off?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>always, because it can do more</span><span class="fb" hidden>It costs more, too.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>with many readers that hold the lock for longer, and few writers</span><span class="fb" hidden>Yes. Then they really do something at the same time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>with many writers</span><span class="fb" hidden>They have to go in one by one anyway.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Measure it. With short sections, a mutex often wins.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A thread writes its result into its own structure, and <code class="whole">main</code> reads it after <code class="whole">pthread_join</code>. Is a mutex missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Yes, two threads access the same memory</span><span class="fb" hidden>But never at the same time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Yes, but only on computers with several cores</span><span class="fb" hidden>The number of cores does not matter for this question.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>No, <code class="whole">pthread_join</code> creates the order</span><span class="fb" hidden>Yes. Everything that the thread has done is visible afterwards.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Starting and joining are points of synchronisation, just as a mutex.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program must also run on macOS. What do you take?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">&lt;threads.h&gt;</code>, because it is in the standard</span><span class="fb" hidden>It is optional there, and macOS does not have it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>pthreads</span><span class="fb" hidden>Yes. macOS follows POSIX.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">fork</code></span><span class="fb" hidden>This would be a completely different design.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The standard permits an implementation to leave <code class="whole">&lt;threads.h&gt;</code> out.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>pthreads and <code class="whole">&lt;threads.h&gt;</code> have the same ideas and different names.</li>
+<li>pthread functions return the error itself. Use <code class="whole">strerror(error)</code>, and never <code class="whole">perror</code>.</li>
+<li>Give each thread a structure of its own, for the task and for the result. Never the address of a loop variable.</li>
+<li>Only pthreads have: <code>PTHREAD_MUTEX_INITIALIZER</code>, read-write locks, checking mutexes, stack sizes.</li>
+<li>Many small tasks: a pool of workers and a queue.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>start</td>
+  <td><code>int error = pthread_create(&amp;t, NULL, f, &amp;task);</code></td>
+</tr>
+<tr>
+  <td>report</td>
+  <td><code>if (error != 0) ... strerror(error)</code></td>
+</tr>
+<tr>
+  <td>wait</td>
+  <td><code class="whole">pthread_join(t, NULL);</code></td>
+</tr>
+<tr>
+  <td>lock</td>
+  <td><code>static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;</code></td>
+</tr>
+<tr>
+  <td>many readers</td>
+  <td><code class="whole">pthread_rwlock_rdlock</code>, <code class="whole">pthread_rwlock_wrlock</code></td>
+</tr>
+<tr>
+  <td>find double locking</td>
+  <td><code class="whole">PTHREAD_MUTEX_ERRORCHECK</code></td>
+</tr>
+<tr>
+  <td>signals</td>
+  <td><code class="whole">pthread_sigmask</code> before the first thread, one thread with <code class="whole">sigwait</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Threads share all their memory, processes share nothing. Is there something in between? Yes: two processes can agree on a piece of memory that both of them see. And in the same way, a file can become a piece of memory that one reads like an array: <span class="soon" title="This chapter is not written yet">Mapping and sharing memory</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-07-pthreads"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-06-handling-signals-properly.html"><small>Previous</small>Handling signals properly</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

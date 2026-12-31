@@ -684,8 +684,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-05 | reviewed | redirecting with dup2
 15-06 | reviewed | sigaction
 15-06 | reviewed | async-signal-safe functions
-15-07 | todo | pthreads
-15-07 | todo | pthreads vs C11 threads
+15-07 | reviewed | pthreads
+15-07 | reviewed | pthreads vs C11 threads
 15-08 | todo | mmap
 15-08 | todo | shared memory
 15-09 | todo | TCP sockets
