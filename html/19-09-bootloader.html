@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bootloader - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-09" data-slug="19-09-bootloader">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Bootloader</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-09</p>
+<h1>Bootloader</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>Here are two programs. They were built separately, and neither of them contains the other one. Together, they are in the flash of one chip:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">boot: starting version 3
+</span><span class="ln" data-n="2">  app: running, started is 42
+</span><span class="ln" data-n="3">  app: 100 ticks have come
+</span><span class="ln" data-n="4">  app: an update, please
+</span><span class="ln" data-n="5">boot: the application has asked me to stay
+</span></code></pre></figure>
+<p>The first one runs directly after the reset. It looks at the second one, finds that it is complete, and starts it. The second one does its work, with its own variables, its own stack and its own interrupts. When it wants a new version of itself, it leaves a note and restarts the chip. Then the first one runs again, finds the note, and does not start the second one.</p>
+<p>The first program is a <strong>bootloader</strong>. The second one is the <strong>application</strong>, the real program of the device. You need this division as soon as a device is to get a new version without a debug probe. A program cannot replace itself while it is running: it would erase the instructions that it is just executing. Somebody else must do it, somebody who is always there and is never erased.</p>
+<p>In this chapter, you build this pair. The next one adds the update itself.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Divide the flash between a bootloader and an application</li>
+<li>Put a header with a size and a checksum in front of a program</li>
+<li>Check a program before it is started</li>
+<li>Jump into another program, with its stack and its vector table</li>
+<li>Let the application talk to the bootloader over a restart</li>
+</ul>
+</section>
+
+<h2 id="who-lies-where">Who lies where?</h2>
+<p>After a reset, the core always reads the first two words of the flash, as you know from <a href="16-08-startup-code.html">Startup code</a>. So the bootloader must lie at the beginning. The application comes behind it. Between them, we put a small header that describes the application:</p>
+
+<figure class="diagram layers" role="img" aria-label="The flash from low to high addresses: the bootloader from 0 on with 16 KB, the header from 0x4000 on with 256 bytes, the application from 0x4100 on. Behind it, the rest of the 48 KB is free."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>0x0000</b><span>bootloader</span><span>16 KB, never erased</span></div><div class="layer"><b>0x4000</b><span>header</span><span>256 bytes: magic number, version, size, CRC</span></div><div class="layer"><b>0x4100</b><span>application</span><span>begins with its own vector table</span></div><div class="layer"><b>behind it</b><span>free</span><span>up to 0x10000</span></div></div></div></figure>
+<p>(Here, low addresses are at the top.) Why these numbers?</p>
+<ul>
+<li><strong>16 KB for the bootloader.</strong> Ours has only about 1 KB. But flash can only be erased in whole sectors, and a bootloader with encryption and a serial port quickly grows. Its size can never be changed later, because the application is linked for a fixed address. So one is generous.</li>
+<li><strong>0x4000 is the beginning of a sector.</strong> Otherwise, erasing the application would also erase a part of the bootloader.</li>
+<li><strong>256 bytes for the header</strong>, although it needs only 16. The vector table of the application must lie at an address that is divisible by a power of two at least as large as the table. Ours has 48 entries of 4 bytes, so 192 bytes. The next power of two is 256, and 0x4100 is divisible by 256.</li>
+</ul>
+<p>Each of the two programs has its own linker script. They differ in two numbers only:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ grep &#x27;(rx)&#x27; boot.ld app.ld</kbd>
+boot.ld:    flash (rx)  : ORIGIN = 0x00000000, LENGTH = 16K
+app.ld:    flash (rx)  : ORIGIN = 0x00004100, LENGTH = 48K - 256
+<kbd>$ grep &#x27;(rwx)&#x27; boot.ld app.ld</kbd>
+boot.ld:    ram   (rwx) : ORIGIN = 0x20000000, LENGTH = 20K - 16
+app.ld:    ram   (rwx) : ORIGIN = 0x20000000, LENGTH = 20K - 16</samp></pre></figure>
+<p>Both use the same RAM. This is no problem, because they never run at the same time. The last 16 bytes belong to neither of them. They are for the note, which comes later.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The night porter</span></p><p>In a hotel, the night porter is always the first one in the house. Every morning, the porter looks at whether the day team is complete and has valid papers. If so, the porter hands over the keys and leaves the house completely: the desk is empty, the phone is switched over to the day team. If somebody is missing, the porter stays, and the hotel remains closed. But the porter can still call for help.</p>
+<p><strong>Where this breaks down:</strong> a porter can come back at any time. A bootloader has given away everything, even the stack. It comes back only with a restart.</p>
+</section>
+
+<h2 id="the-header">The header</h2>
+<p>How does the bootloader know that there is a complete program at 0x4100? It cannot see this from the bytes alone. Therefore, there is a structure in front of it, on which both sides agree:</p>
+
+<figure class="code"><figcaption><span class="file">image.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> IMAGE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> IMAGE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The memory of our device. Both programs and the tool on the PC use this. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> {
+</span><span class="ln" data-n="9">    IMAGE_PLACE = <span class="t-num">0x4000</span>,                       <span class="t-com">/* the header begins here */</span>
+</span><span class="ln" data-n="10">    HEADER_SIZE = <span class="t-num">0x100</span>,                        <span class="t-com">/* behind it, the program */</span>
+</span><span class="ln" data-n="11">    IMAGE_MOST = <span class="t-num">0xC000</span>                         <span class="t-com">/* largest header + program: 48 KB */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> IMAGE_MAGIC <span class="t-num">0x31474D49u</span>                 <span class="t-com">/* &quot;IMG1&quot; */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">struct</span> header {
+</span><span class="ln" data-n="17">    uint32_t magic;
+</span><span class="ln" data-n="18">    uint32_t version;
+</span><span class="ln" data-n="19">    uint32_t size;                              <span class="t-com">/* of the program, without header */</span>
+</span><span class="ln" data-n="20">    uint32_t crc;                               <span class="t-com">/* CRC-32 of the program */</span>
+</span><span class="ln" data-n="21">};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">enum</span> image_state { IMAGE_GOOD, IMAGE_NONE, IMAGE_SIZE, IMAGE_DAMAGED };
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-com">/* image: the header, with the program HEADER_SIZE bytes behind it. */</span>
+</span><span class="ln" data-n="28"><span class="t-key">enum</span> image_state <span class="t-fn">image_check</span>(<span class="t-key">const</span> <span class="t-key">void</span> *image);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>This header file is used three times: in the bootloader, in the application, and in a tool on your PC. So the layout exists in only one place.</p>
+<p>Each member answers one question:</p>
+<table>
+<thead>
+<tr>
+  <th>Member</th>
+  <th>Question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">magic</code></td>
+  <td>is there anything at all? Erased flash contains <code class="whole">0xFFFFFFFF</code></td>
+</tr>
+<tr>
+  <td><code class="whole">version</code></td>
+  <td>which one is it?</td>
+</tr>
+<tr>
+  <td><code class="whole">size</code></td>
+  <td>how far must the check go?</td>
+</tr>
+<tr>
+  <td><code class="whole">crc</code></td>
+  <td>is each byte right?</td>
+</tr>
+</tbody>
+</table>
+<p>And this is the check:</p>
+
+<figure class="code"><figcaption><span class="file">image.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p = data;
+</span><span class="ln" data-n="6">    uint32_t crc = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="9">        crc ^= p[i];
+</span><span class="ln" data-n="10">        <span class="t-key">for</span> (<span class="t-key">int</span> bit = <span class="t-num">0</span>; bit &lt; <span class="t-num">8</span>; bit++) {
+</span><span class="ln" data-n="11">            crc = crc &gt;&gt; <span class="t-num">1</span> ^ (crc &amp; <span class="t-num">1</span> ? <span class="t-num">0xEDB88320</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> ~crc;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">enum</span> image_state <span class="t-fn">image_check</span>(<span class="t-key">const</span> <span class="t-key">void</span> *image)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">struct</span> header *h = image;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (h-&gt;magic != IMAGE_MAGIC) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> IMAGE_NONE;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (h-&gt;size &lt; <span class="t-num">8</span> || h-&gt;size &gt; IMAGE_MOST - HEADER_SIZE) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> IMAGE_SIZE;                      <span class="t-com">/* check this before the CRC */</span>
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (<span class="t-fn">crc32</span>((<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *)image + HEADER_SIZE, h-&gt;size) != h-&gt;crc) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> IMAGE_DAMAGED;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> IMAGE_GOOD;
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+<p>You know the CRC-32 from <a href="18-11-crc.html">CRC</a>. Pay attention to the order. The size comes <em>before</em> the CRC. If the header is damaged, <code class="whole">size</code> may contain 4 billion. Then the calculation of the CRC would read far beyond the end of the flash, and the bootloader itself would crash. So: never use a number from outside before it has been checked.</p>
+
+<h3 id="a-tool-for-the-pc">A tool for the PC</h3>
+<p>The linker does not know our header. So a small program on the PC reads the finished application, calculates the CRC, and writes the header and the program into one file:</p>
+
+<figure class="code"><figcaption><span class="file">pack.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* On the PC: puts a header in front of a program. */</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> image[IMAGE_MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> header h = {.magic = IMAGE_MAGIC};
+</span><span class="ln" data-n="12">    FILE *file = NULL;
+</span><span class="ln" data-n="13">    size_t total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (argc != <span class="t-num">4</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: pack PROGRAM.bin IMAGE VERSION\n&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    file = <span class="t-fn">fopen</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;rb&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (file == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">perror</span>(argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">memset</span>(image, <span class="t-num">0xFF</span>, HEADER_SIZE);                   <span class="t-com">/* like erased flash */</span>
+</span><span class="ln" data-n="25">    h.size = (uint32_t)<span class="t-fn">fread</span>(image + HEADER_SIZE, <span class="t-num">1</span>, <span class="t-key">sizeof</span> image - HEADER_SIZE, file);
+</span><span class="ln" data-n="26">    <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="27">    total = HEADER_SIZE + h.size;
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (total &gt; IMAGE_MOST) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s is too large\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    h.version = (uint32_t)<span class="t-fn">strtoul</span>(argv[<span class="t-num">3</span>], NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="33">    h.crc = <span class="t-fn">crc32</span>(image + HEADER_SIZE, h.size);
+</span><span class="ln" data-n="34">    <span class="t-fn">memcpy</span>(image, &amp;h, <span class="t-key">sizeof</span> h);                        <span class="t-com">/* PC and chip: both little-endian */</span>
+</span><span class="ln" data-n="35">    file = <span class="t-fn">fopen</span>(argv[<span class="t-num">2</span>], <span class="t-str">&quot;wb&quot;</span>);
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (file == NULL || <span class="t-fn">fwrite</span>(image, <span class="t-num">1</span>, total, file) != total || <span class="t-fn">fclose</span>(file) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">        <span class="t-fn">perror</span>(argv[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: version %u, %u bytes, crc %08x\n&quot;</span>, argv[<span class="t-num">2</span>], (<span class="t-key">unsigned</span> <span class="t-key">int</span>)h.version,
+</span><span class="ln" data-n="41">           (<span class="t-key">unsigned</span> <span class="t-key">int</span>)h.size, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)h.crc);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre></figure>
+<p><code class="whole">image.c</code> is compiled here for the PC, and later for the chip. So both calculate exactly the same. The result is called an <strong>image</strong>: the bytes as they are to lie in the flash.</p>
+
+<h2 id="the-jump">The jump</h2>
+<p>This is the bootloader:</p>
+
+<figure class="code"><figcaption><span class="file">boot.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;image.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;restart.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> VTOR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED08</span>)
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Our own tick. The bootloader does not use it. See the text. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">say</span>(<span class="t-str">&quot;boot: a tick that is not for me\n&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Starts the program with this vector table, as the core does after a reset. */</span>
+</span><span class="ln" data-n="16"><span class="t-fn">__attribute__</span>((noreturn)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">start</span>(<span class="t-key">const</span> uint32_t *table)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (SET_VTOR) {
+</span><span class="ln" data-n="19">        VTOR = (uint32_t)table;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb\n\t&quot;</span>
+</span><span class="ln" data-n="22">                      <span class="t-str">&quot;isb\n\t&quot;</span>
+</span><span class="ln" data-n="23">                      <span class="t-str">&quot;msr msp, %0\n\t&quot;</span>         <span class="t-com">/* its own stack */</span>
+</span><span class="ln" data-n="24">                      <span class="t-str">&quot;bx %1&quot;</span>                   <span class="t-com">/* and off to its reset */</span>
+</span><span class="ln" data-n="25">                      : : <span class="t-str">&quot;r&quot;</span> (table[<span class="t-num">0</span>]), <span class="t-str">&quot;r&quot;</span> (table[<span class="t-num">1</span>]));
+</span><span class="ln" data-n="26">    <span class="t-fn">__builtin_unreachable</span>();
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">struct</span> header *h = (<span class="t-key">const</span> <span class="t-key">struct</span> header *)IMAGE_PLACE;
+</span><span class="ln" data-n="32">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> problems[] = {
+</span><span class="ln" data-n="33">        [IMAGE_GOOD] = <span class="t-str">&quot;&quot;</span>, [IMAGE_NONE] = <span class="t-str">&quot;boot: there is no program\n&quot;</span>,
+</span><span class="ln" data-n="34">        [IMAGE_SIZE] = <span class="t-str">&quot;boot: impossible size\n&quot;</span>,
+</span><span class="ln" data-n="35">        [IMAGE_DAMAGED] = <span class="t-str">&quot;boot: the program is damaged\n&quot;</span>
+</span><span class="ln" data-n="36">    };
+</span><span class="ln" data-n="37">    <span class="t-key">enum</span> image_state state = <span class="t-fn">image_check</span>(h);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (NOTE == NOTE_STAY) {
+</span><span class="ln" data-n="40">        NOTE = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">        <span class="t-fn">say</span>(<span class="t-str">&quot;boot: the application has asked me to stay\n&quot;</span>);
+</span><span class="ln" data-n="42">        <span class="t-fn">stop</span>();                                 <span class="t-com">/* here, an update would begin */</span>
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (state != IMAGE_GOOD) {
+</span><span class="ln" data-n="45">        <span class="t-fn">say</span>(problems[state]);
+</span><span class="ln" data-n="46">        <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;boot: starting version&quot;</span>, h-&gt;version);
+</span><span class="ln" data-n="49">    <span class="t-fn">start</span>((<span class="t-key">const</span> uint32_t *)(IMAGE_PLACE + HEADER_SIZE));
+</span><span class="ln" data-n="50">}
+</span></code></pre></figure>
+<p>(<code class="whole">SET_VTOR</code> is a macro from the command line. We will switch it off once, to see what happens. In a real bootloader, there is no <code class="whole">if</code>.)</p>
+<p>The function <code class="whole">start</code> does by hand what the core does after a reset. There are only three steps:</p>
+<ol>
+<li><strong><code class="whole">VTOR</code></strong> gets the address of the new vector table. From now on, all interrupts go to the handlers of the application.</li>
+<li><strong>The stack pointer</strong> <code class="whole">msp</code> gets the first word of this table.</li>
+<li><strong>The jump</strong> goes to the second word, the address of <code class="whole">reset</code> in the application.</li>
+</ol>
+<p>From there on, the startup code of the application does its normal work: copy <code class="whole">.data</code>, clear <code class="whole">.bss</code>, call <code class="whole">main</code>. It does not know that somebody was there before.</p>
+<p><code class="whole">start</code> never returns. There would be nobody to return to, because the stack now belongs to somebody else. Therefore, the attribute <code class="whole">noreturn</code> is right here, and the last two steps are in <em>one</em> assembly block. If the compiler could put something in between, it might look for a local variable on the old stack, with the new stack pointer.</p>
+
+<h3 id="the-application">The application</h3>
+
+<figure class="code"><figcaption><span class="file">app.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;restart.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t started = <span class="t-num">42</span>;                   <span class="t-com">/* needs a correct startup code */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    ticks++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;  app: running, started is&quot;</span>, started);
+</span><span class="ln" data-n="17">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (ticks &lt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="19">        <span class="t-com">/* let some ticks come */</span>
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">say</span>(<span class="t-str">&quot;  app: 100 ticks have come\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">say</span>(<span class="t-str">&quot;  app: an update, please\n&quot;</span>);
+</span><span class="ln" data-n="23">    NOTE = NOTE_STAY;
+</span><span class="ln" data-n="24">    <span class="t-fn">restart</span>();
+</span><span class="ln" data-n="25">}
+</span></code></pre></figure>
+<p>There is nothing special in it, except for the last two lines. <code class="whole">started</code> shows that <code class="whole">.data</code> was copied from the right place, and <code class="whole">ticks</code> shows that the interrupts arrive.</p>
+
+<h3 id="all-together">All together</h3>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -Wpedantic pack.c image.c -o pack</kbd>
+<kbd>$ arm -T boot.ld boot.c image.c -DSET_VTOR=1 -o boot.elf</kbd>
+<kbd>$ arm -T app.ld app.c -o app.elf</kbd>
+<kbd>$ arm-none-eabi-objcopy -O binary app.elf app.bin</kbd>
+<kbd>$ ./pack app.bin app.img 3</kbd>
+app.img: version 3, 764 bytes, crc 39fee035
+<kbd>$ od -A d -t x1 -N 16 app.img</kbd>
+0000000 49 4d 47 31 03 00 00 00 fc 02 00 00 35 e0 fe 39
+0000016
+<kbd>$ od -A d -t x1 -j 256 -N 8 app.img</kbd>
+0000256 f0 4f 00 20 c3 41 00 00
+0000264</samp></pre></figure>
+<p>(<code class="whole">arm</code> stands for the long command with <code class="whole">arm-none-eabi-gcc</code>, as <code class="whole">build</code> does otherwise.)</p>
+<p>In the first 16 bytes of the image, you see the four members of the header, each with the smallest byte first: <code class="whole">49 4d 47 31</code> is &quot;IMG1&quot;, then follow the version 3, the size and the CRC. At 256, the application begins, with its vector table. The first word is <code class="whole">0x20004ff0</code>, the end of the RAM minus the 16 bytes. The second word is the address of <code class="whole">reset</code> plus 1 (the bit for Thumb). It is a little larger than 0x4100, as it should be.</p>
+<p>Now we put both into the emulator. <code class="whole">-device loader</code> puts a file to an address in the memory, as a flash tool would do. <code class="whole">image app.img</code> stands for this option:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel boot.elf $(image app.img)</kbd>
+boot: starting version 3
+  app: running, started is 42
+  app: 100 ticks have come
+  app: an update, please
+boot: the application has asked me to stay</samp></pre></figure>
+<p>And this is what happens if there is no application, or if a single byte in it is wrong:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel boot.elf</kbd>
+boot: there is no program
+<kbd>$ cp app.img damaged.img</kbd>
+<kbd>$ printf &#x27;\x55&#x27; | dd of=damaged.img bs=1 seek=400 conv=notrunc status=none</kbd>
+<kbd>$ board -kernel boot.elf $(image damaged.img)</kbd>
+boot: the program is damaged</samp></pre></figure>
+<p>A damaged program is not started. This is the most valuable property of a bootloader. Without the check, the device would run into the wrong byte at some time, and nobody would know why. With it, the device knows that something is wrong, and can wait for help.</p>
+
+<h2 id="what-the-bootloader-leaves-behind">What the bootloader leaves behind</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The interrupts go to the wrong program</span></p><p>Here is the same bootloader, but without the line with <code class="whole">VTOR</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm -T boot.ld boot.c image.c -DSET_VTOR=0 -o wrong.elf</kbd>
+<kbd>$ board -kernel wrong.elf $(image app.img)</kbd>
+boot: starting version 3
+  app: running, started is 42
+boot: a tick that is not for me</samp></pre></figure>
+<p><strong>What you see:</strong> the application begins normally. It prints, and its variables are right. At the first tick, the <em>bootloader</em> is suddenly there again.</p>
+<p><strong>Why:</strong> the core still uses the vector table at address 0. In it, <code class="whole">systick</code> is the function of the bootloader. If it had none of its own, the default handler would be called, and the device would stand still.</p>
+<p><strong>How to avoid it:</strong> set <code class="whole">VTOR</code> before the jump. Some startup codes of the chip makers do it at the beginning of the application as well. Make sure that they do not set it back to the beginning of the flash.</p>
+</section>
+<p>A program that starts after a reset may rely on something: everything is as in the manual. All peripherals are off, and no interrupt is waiting. After a bootloader, this is only true if the bootloader has tidied up. Ours has used only the serial port. A real one has perhaps set the clock, started SysTick, and permitted an interrupt for the serial port. Then the following must be done before the jump:</p>
+<table>
+<thead>
+<tr>
+  <th>What</th>
+  <th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>lock all interrupts</td>
+  <td><code class="whole">cpsid i</code>, and unlock them after everything else is done, because the application expects them to be unlocked</td>
+</tr>
+<tr>
+  <td>stop SysTick</td>
+  <td><code class="whole">SYSTICK_CONTROL = 0</code></td>
+</tr>
+<tr>
+  <td>forbid and forget all interrupts in the NVIC</td>
+  <td>write <code class="whole">0xFFFFFFFF</code> to all <code class="whole">ICER</code> and <code class="whole">ICPR</code></td>
+</tr>
+<tr>
+  <td>switch off the used peripherals</td>
+  <td>reset them, see the manual of the chip</td>
+</tr>
+<tr>
+  <td>clock</td>
+  <td>back to the state after the reset, or the application must be prepared for it</td>
+</tr>
+</tbody>
+</table>
+<p>There is a simpler way, which many bootloaders use: <em>do not tidy up at all, but restart</em>. The bootloader writes a note &quot;start the application&quot;, and triggers a reset. After it, everything is really as in the manual. The very first lines of the bootloader find the note, and jump at once, before anything has been set up.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A character at the wrong moment</span></p><p><strong>What you see:</strong> on the desk, bootloader and application work. At the customer's, the application sometimes stands still a few seconds after the start.</p>
+<p><strong>Why:</strong> the bootloader has received something over the serial port, with an interrupt, and has not switched off this interrupt before the jump. In the application, a character comes in. If its vector table has no handler for the serial port, the default handler is called, and it never returns. On the desk, nobody has ever sent a character at the wrong moment.</p>
+<p><strong>How to avoid it:</strong> the state that you leave behind belongs to your interface, like a return value. Tidy up everything in the table above, or start the application after a restart.</p>
+</section>
+
+<h2 id="a-note-over-the-restart">A note over the restart</h2>
+<p>How does the application say &quot;an update, please&quot;? It could jump into the bootloader. But then the same problem would exist in the other direction. The clean way is again a restart. Only a small note has to survive it:</p>
+
+<figure class="code"><figcaption><span class="file">restart.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> RESTART_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> RESTART_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* A note that survives a restart. It lies above the end of the RAM that the</span>
+</span><span class="ln" data-n="7"><span class="t-com">   linker scripts give to the programs, so nobody clears it. */</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> NOTE (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x20004FF0</span>)
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> NOTE_STAY <span class="t-num">0x59415453u</span>                   <span class="t-com">/* &quot;STAY&quot; */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> AIRCR (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000ED0C</span>)
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">restart</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;dsb&quot;</span>);
+</span><span class="ln" data-n="16">    AIRCR = <span class="t-num">0x05FA0004</span>;                         <span class="t-com">/* key, and the bit SYSRESETREQ */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="18">        <span class="t-com">/* the reset comes in a moment */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>After a restart, the RAM keeps its contents, as long as the power does not fail. But the startup code clears <code class="whole">.bss</code> and fills <code class="whole">.data</code>. So the note must lie where neither of the two programs touches anything. For this, both linker scripts have left the last 16 bytes of the RAM free. In <a href="18-12-staying-alive.html">Staying alive</a>, it was the section <code class="whole">.noinit</code>. Here, <em>two</em> programs must know the place, so a fixed address is simpler.</p>
+<p><code class="whole">AIRCR</code> is the register for a restart by the program. The upper half contains a key, <code class="whole">0x05FA</code>. Without it, the core ignores the write. So a program that has gone wild does not restart the chip by accident.</p>
+<p>After switching on, the RAM contains nonsense. Therefore, the note is not a 1, but a number that hardly appears by chance. And the bootloader deletes it as soon as it has read it. Otherwise, it would stay forever.</p>
+
+<figure class="diagram flow" role="img" aria-label="The decision of the bootloader: is there a note? Then stay and wait for an update. Is the image good? If not, stay as well. Otherwise start the application."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Is there a note?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span>Delete it, wait for an update</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is the image good?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Wait for an update</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node good"><span>Set VTOR and stack, jump</span></span></div></div></div></figure>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Pulling oneself up by one's own bootstraps</span></p><p>The word <em>boot</em> comes from <em>bootstrap</em>, the loop at the back of a boot with which one pulls it on. To pull oneself up by one's own bootstraps is an old saying for something impossible.</p>
+<p>The first computers had exactly this problem. To load a program from a paper tape, one needs a program that reads the tape. But how does this one get into the memory? With many machines of the 1960s and 70s, a person had to enter it by hand, over a row of switches at the front: set the switches for one word, press a button, next word. On the PDP-8, it was some dozen words, and operators knew them by heart. This tiny program was just good enough to read a larger loader from the tape, and that one read the real program.</p>
+<p>Today, the first program is fixed in the chip. But it is still the same chain: a small one starts a larger one.</p>
+</section>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+<p>The first one, <code class="whole">VTOR</code>, was above. More, in one line each:</p>
+<ul>
+<li>The application is linked for address 0, but lies at 0x4100. It crashes at the first jump. Each application must be linked for its place.</li>
+<li>The header is in the first 16 bytes, and the vector table directly behind it, at an address that is not divisible by 256. The core then reads wrong handlers.</li>
+<li>The bootloader is changed later, and becomes larger than 16 KB. It overwrites the header. Let the linker check this: the <code class="whole">LENGTH</code> in <code class="whole">boot.ld</code> is there for exactly this.</li>
+<li>Bootloader and application use the watchdog. The bootloader starts it, and the application does not know about it, and is restarted again and again. A watchdog cannot be switched off on many chips.</li>
+<li>The bootloader can be erased by the application, because of a wrong address. Many chips can lock single sectors against writing. Use this for the bootloader.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Keep it as small as possible</span></p><p>A mistake in the application can be corrected with an update. A mistake in the bootloader cannot, because it is the one that makes updates. So put into it only what is absolutely necessary: check, start, receive in an emergency. No display, no RTOS, no comfortable menu. And test it more than everything else.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">You need not always write one</span></p><p>For many chips, there are finished bootloaders. <strong>MCUboot</strong> is free software and is used by Zephyr and others. It has the same idea of a header in front of an image, and does all that the next two chapters are about. In addition, most chips contain a fixed one from the maker, for a serial port or USB. It is good for the factory. But it does not check your program, and somebody has to pull a pin to a certain level.</p>
+<p>Write your own if the finished ones are too large or do not fit your way of transfer. But read the source of one of them before.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does the bootloader need much time?</strong> The CRC over 48 KB takes about 50,000 × 8 rounds of the inner loop, so perhaps some 100 milliseconds at 25 MHz. With a table (see <a href="18-11-crc.html">CRC</a>), it is about eight times faster, and many chips have a unit that does it in hardware.</p>
+<p><strong>Can the application call functions of the bootloader?</strong> Yes, over a table of function pointers at a fixed address. Sometimes, this is done to save flash. But then both are tied to each other: the bootloader can never be changed, and the application must check whether its version fits.</p>
+<p><strong>What if the power fails while the bootloader is running?</strong> Nothing. It only reads. It becomes dangerous only when it begins to erase. This is the subject of the next chapter.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="two-applications-or-a-chain">Two applications, or a chain</h2><span class="tag">Deeper</span></summary><p>Nothing limits this to two steps. Large systems have a chain. A Linux board, for example, starts like this: a fixed program in the ROM of the chip loads a small first loader from the memory card into the internal RAM. This one switches on the large external RAM, and loads a second loader (often U-Boot). The second one knows file systems and networks, and loads the kernel of Linux. The kernel starts the first process.</p>
+<p>Each step is there because the one before has too little memory or knows too little. And each one could check the next one before it starts it. If all of them do so, one has a chain of trust. This is the idea of <em>secure boot</em> in <span class="soon" title="This chapter is not written yet">Trusted firmware</span>.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-09/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Where may the table lie?</span></h3><p>A vector table with 16 + N entries of 4 bytes each must lie at an address that is divisible by a power of two at least as large as the table, and at least by 128. What does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> interrupts[] = {<span class="t-num">8</span>, <span class="t-num">16</span>, <span class="t-num">32</span>, <span class="t-num">48</span>, <span class="t-num">60</span>, <span class="t-num">112</span>};
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">unsigned</span> <span class="t-key">int</span> size = (<span class="t-num">16</span> + interrupts[i]) * <span class="t-num">4</span>;
+</span><span class="ln" data-n="9">        <span class="t-key">unsigned</span> <span class="t-key">int</span> align = <span class="t-num">128</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">        <span class="t-key">while</span> (align &lt; size) {
+</span><span class="ln" data-n="12">            align *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u interrupts: %u bytes, divisible by 0x%x, 0x4100 %s\n&quot;</span>, interrupts[i], size,
+</span><span class="ln" data-n="15">               align, <span class="t-num">0x4100</span> % align == <span class="t-num">0</span> ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;does not fit&quot;</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Go through the powers of two: 128, 256, 512. <code class="whole">0x4100</code> is 0x4000 + 256.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8 interrupts: 96 bytes, divisible by 0x80, 0x4100 fits
+16 interrupts: 128 bytes, divisible by 0x80, 0x4100 fits
+32 interrupts: 192 bytes, divisible by 0x100, 0x4100 fits
+48 interrupts: 256 bytes, divisible by 0x100, 0x4100 fits
+60 interrupts: 304 bytes, divisible by 0x200, 0x4100 does not fit
+112 interrupts: 512 bytes, divisible by 0x200, 0x4100 does not fit</samp></pre></figure>
+<p>A chip with 60 interrupts needs a header of 512 bytes, or a different place for it. 0x4000 itself fits in all cases. So some systems put the header <em>behind</em> the application.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Check the image</span></h3><p>Complete <code class="whole">image_check</code>. Check in this order: the magic number, the size (from 8 to <code class="whole">MOST</code>), and the checksum. To keep it simple, the checksum is the sum of all bytes here. The program lies directly behind the header.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MOST = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MAGIC <span class="t-num">0x31474D49u</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> image {
+</span><span class="ln" data-n="9">    uint32_t magic;
+</span><span class="ln" data-n="10">    uint32_t size;
+</span><span class="ln" data-n="11">    uint32_t sum;
+</span><span class="ln" data-n="12">    uint8_t program[MOST];
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">image_check</span>(<span class="t-key">const</span> <span class="t-key">struct</span> image *image)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-com">/* TODO: &quot;no program&quot;, &quot;impossible size&quot;, &quot;damaged&quot; or &quot;good&quot; */</span>
+</span><span class="ln" data-n="18">    (<span class="t-key">void</span>)image;
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-str">&quot;good&quot;</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">struct</span> image images[] = {
+</span><span class="ln" data-n="25">        {.magic = MAGIC, .size = <span class="t-num">8</span>, .sum = <span class="t-num">36</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>, <span class="t-num">7</span>, <span class="t-num">8</span>}},
+</span><span class="ln" data-n="26">        {.magic = <span class="t-num">0xFFFFFFFF</span>, .size = <span class="t-num">0xFFFFFFFF</span>, .sum = <span class="t-num">0xFFFFFFFF</span>},
+</span><span class="ln" data-n="27">        {.magic = MAGIC, .size = <span class="t-num">4000000000</span>, .sum = <span class="t-num">36</span>},
+</span><span class="ln" data-n="28">        {.magic = MAGIC, .size = <span class="t-num">8</span>, .sum = <span class="t-num">36</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>, <span class="t-num">7</span>, <span class="t-num">9</span>}},
+</span><span class="ln" data-n="29">        {.magic = MAGIC, .size = <span class="t-num">4</span>, .sum = <span class="t-num">10</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>}}
+</span><span class="ln" data-n="30">    };
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">image_check</span>(&amp;images[i]));
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Three times <code>if (...) { return &quot;...&quot;; }</code>, and at the end <code class="whole">return &quot;good&quot;;</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MOST = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MAGIC <span class="t-num">0x31474D49u</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> image {
+</span><span class="ln" data-n="9">    uint32_t magic;
+</span><span class="ln" data-n="10">    uint32_t size;
+</span><span class="ln" data-n="11">    uint32_t sum;
+</span><span class="ln" data-n="12">    uint8_t program[MOST];
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">image_check</span>(<span class="t-key">const</span> <span class="t-key">struct</span> image *image)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (image-&gt;magic != MAGIC) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-str">&quot;no program&quot;</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (image-&gt;size &lt; <span class="t-num">8</span> || image-&gt;size &gt; MOST) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-str">&quot;impossible size&quot;</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; image-&gt;size; i++) {
+</span><span class="ln" data-n="26">        sum += image-&gt;program[i];
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> sum == image-&gt;sum ? <span class="t-str">&quot;good&quot;</span> : <span class="t-str">&quot;damaged&quot;</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">struct</span> image images[] = {
+</span><span class="ln" data-n="34">        {.magic = MAGIC, .size = <span class="t-num">8</span>, .sum = <span class="t-num">36</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>, <span class="t-num">7</span>, <span class="t-num">8</span>}},
+</span><span class="ln" data-n="35">        {.magic = <span class="t-num">0xFFFFFFFF</span>, .size = <span class="t-num">0xFFFFFFFF</span>, .sum = <span class="t-num">0xFFFFFFFF</span>},
+</span><span class="ln" data-n="36">        {.magic = MAGIC, .size = <span class="t-num">4000000000</span>, .sum = <span class="t-num">36</span>},
+</span><span class="ln" data-n="37">        {.magic = MAGIC, .size = <span class="t-num">8</span>, .sum = <span class="t-num">36</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>, <span class="t-num">7</span>, <span class="t-num">9</span>}},
+</span><span class="ln" data-n="38">        {.magic = MAGIC, .size = <span class="t-num">4</span>, .sum = <span class="t-num">10</span>, .program = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>}}
+</span><span class="ln" data-n="39">    };
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">image_check</span>(&amp;images[i]));
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>good
+no program
+impossible size
+damaged
+impossible size</samp></pre></figure></div></div></div>
+<p>Why at least 8? A program without a stack address and a start address cannot be started.</p>
+</details><p>Save your program as <code>my-work/19-09/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-09 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-09 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-09#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The note that never goes away</span></h3><p>This program plays several restarts. After the application has asked once for an update, the bootloader stays forever, even after the user has switched the device off and on. (On a chip, this happens if the RAM keeps its contents during a short power failure.) The output should be <code class="whole">application</code>, <code class="whole">update</code>, <code class="whole">application</code>, <code class="whole">application</code>. Correct <code class="whole">boot</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> NOTE_STAY <span class="t-num">0x59415453u</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t note = <span class="t-num">0x7F3A9910</span>;              <span class="t-com">/* nonsense after switching on */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">boot</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (note == NOTE_STAY) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;update\n&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;application\n&quot;</span>);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="20">    note = NOTE_STAY;                           <span class="t-com">/* the application asks */</span>
+</span><span class="ln" data-n="21">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="22">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="23">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Whoever reads the note deletes it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> NOTE_STAY <span class="t-num">0x59415453u</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t note = <span class="t-num">0x7F3A9910</span>;              <span class="t-com">/* nonsense after switching on */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">boot</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (note == NOTE_STAY) {
+</span><span class="ln" data-n="11">        note = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;update\n&quot;</span>);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;application\n&quot;</span>);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="21">    note = NOTE_STAY;                           <span class="t-com">/* the application asks */</span>
+</span><span class="ln" data-n="22">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="23">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="24">    <span class="t-fn">boot</span>();
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>application
+update
+application
+application</samp></pre></figure></div></div></div>
+<p>The note is deleted <em>before</em> the update begins. If the update crashes the bootloader, the next start is a normal one again.</p>
+</details><p>Save your program as <code>my-work/19-09/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-09 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-09 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-09#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Divide the flash</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 FLASH SECTOR</code> gets the size of the flash and of a sector in KB, and reads the parts in the order in which they are to lie in the flash, one per line: <code class="whole">NAME BYTES</code>. Each part begins at the beginning of a sector. For <code class="whole">./ex4 128 4</code> and</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">boot 9000
+</span><span class="ln" data-n="2">header+app 61440
+</span><span class="ln" data-n="3">settings 100
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0x00000 boot: 3 sectors, 3288 bytes unused
+</span><span class="ln" data-n="2">0x03000 header+app: 15 sectors, 0 bytes unused
+</span><span class="ln" data-n="3">0x12000 settings: 1 sectors, 3996 bytes unused
+</span><span class="ln" data-n="4">free: 13 sectors
+</span></code></pre></figure>
+<p>If a part does not fit any more, print <code class="whole">NAME does not fit</code> in place of its line, and end with exit status 1, without the last line. FLASH is from 1 to 1024, SECTOR from 1 to FLASH, and FLASH must be divisible by SECTOR. NAME has at most 15 characters, BYTES is from 1 to 10,000,000. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2. Wrong use: <code class="whole">Usage: ex4 FLASH SECTOR</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>The number of sectors is a division that is rounded up. Print the address with <code class="whole">0x%05lx</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> most, <span class="t-key">long</span> *value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    *value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *value &gt;= <span class="t-num">1</span> &amp;&amp; *value &lt;= most;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> flash = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">long</span> sector = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">long</span> used = <span class="t-num">0</span>;                              <span class="t-com">/* sectors */</span>
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">1024</span>, &amp;flash) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], flash, &amp;sector)
+</span><span class="ln" data-n="22">        || flash % sector != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 FLASH SECTOR\n&quot;</span>);
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">long</span> all = flash / sector;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    sector *= <span class="t-num">1024</span>;                             <span class="t-com">/* from here on in bytes */</span>
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="31">        <span class="t-key">char</span> name[<span class="t-num">17</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="32">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33">        <span class="t-key">long</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %ld %1s&quot;</span>, name, &amp;bytes, rest) != <span class="t-num">2</span> || <span class="t-fn">strlen</span>(name) &gt; <span class="t-num">15</span> || bytes &lt; <span class="t-num">1</span>
+</span><span class="ln" data-n="36">            || bytes &gt; <span class="t-num">10000000</span>) {
+</span><span class="ln" data-n="37">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="38">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-key">long</span> count = (bytes + sector - <span class="t-num">1</span>) / sector;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (count &gt; all - used) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s does not fit\n&quot;</span>, name);
+</span><span class="ln" data-n="45">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%05lx %s: %ld sectors, %ld bytes unused\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">long</span>)(used * sector), name,
+</span><span class="ln" data-n="48">               count, count * sector - bytes);
+</span><span class="ln" data-n="49">        used += count;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;free: %ld sectors\n&quot;</span>, all - used);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 128 4</code><button type="button" class="copy" data-copy="./ex4 128 4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 128 4)</span></figcaption><pre tabindex="0"><samp>0x00000 boot: 3 sectors, 3288 bytes unused
+0x03000 header+app: 15 sectors, 0 bytes unused
+0x12000 settings: 1 sectors, 3996 bytes unused
+free: 13 sectors</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16 4; exit status 1)</span></figcaption><pre tabindex="0"><samp>0x00000 boot: 1 sectors, 0 bytes unused
+app does not fit</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16 16)</span></figcaption><pre tabindex="0"><samp>free: 1 sectors</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16 4; exit status 2)</span></figcaption><pre tabindex="0"><samp>boot 0
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10 4; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 FLASH SECTOR</samp></pre></figure></div></div></div>
+<p>Settings get a sector of their own, although they need only 100 bytes. If they were in the same sector as the application, each update would erase them.</p>
+</details><p>Save your program as <code>my-work/19-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The image under the microscope</span></h3><p>Write <code class="whole">ex5.c</code>. It checks an image, as the bootloader does, but it says everything it finds. Standard input contains the bytes as hexadecimal numbers with two digits, separated by blanks or new lines: first the header with 16 bytes (magic number, version, size, CRC-32, each with the smallest byte first), and directly behind it the program. (Here, there is no gap up to 256.) For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">49 4d 47 31 03 00 00 00 0c 00 00 00 d9 7a 03 8b
+</span><span class="ln" data-n="2">f0 4f 00 20 09 41 00 00 78 56 34 12
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">version 3
+</span><span class="ln" data-n="2">size 12
+</span><span class="ln" data-n="3">crc 8b037ad9 ok
+</span><span class="ln" data-n="4">stack 0x20004ff0 ok
+</span><span class="ln" data-n="5">reset 0x00004109 ok
+</span></code></pre></figure>
+<ul>
+<li>If the magic number is not <code class="whole">0x31474d49</code>, print only <code class="whole">no image</code>.</li>
+<li>If fewer or more bytes follow the header than <code class="whole">size</code> says, print <code>crc: size is wrong, N bytes found</code> in place of the line with the CRC, and nothing more.</li>
+<li>Behind the CRC, there is <code class="whole">ok</code>, or <code>WRONG, calculated XXXXXXXX</code>. The last two lines are printed in both cases.</li>
+<li><code class="whole">stack</code> is the first word of the program. It is <code class="whole">ok</code> if it is larger than 0x20000000, at most 0x20005000, and divisible by 8. Otherwise <code class="whole">WRONG</code>.</li>
+<li><code class="whole">reset</code> is the second word. It is <code class="whole">ok</code> if it is odd, and lies from 0x4100 up to less than 0x4100 + size. Otherwise <code class="whole">WRONG</code>.</li>
+</ul>
+<p>If the program has fewer than 8 bytes, but the size is right, print <code class="whole">too small</code> in place of the last two lines. The exit status is 0 if everything is ok, otherwise 1. There are at most 4096 bytes altogether. Something that is not a byte, too many, or fewer than 16: <code class="whole">wrong input</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read all bytes into an array first: <code class="whole">scanf(&quot;%2s&quot;, text)</code> and <code class="whole">strtoul(text, &amp;end, 16)</code>. But take care: this must not divide <code class="whole">123</code> into two bytes. Read with <code class="whole">%3s</code>, and check that there are exactly two characters.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The function <code>read_u32(const unsigned char *p)</code> puts four bytes together. The CRC-32 is in this chapter.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MOST = <span class="t-num">4096</span>, HEADER = <span class="t-num">16</span>, PLACE = <span class="t-num">0x4100</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t <span class="t-fn">read_u32</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (uint32_t)p[<span class="t-num">0</span>] | (uint32_t)p[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span> | (uint32_t)p[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">16</span> | (uint32_t)p[<span class="t-num">3</span>] &lt;&lt; <span class="t-num">24</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> uint32_t <span class="t-fn">crc32</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p, size_t size)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    uint32_t crc = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="19">        crc ^= p[i];
+</span><span class="ln" data-n="20">        <span class="t-key">for</span> (<span class="t-key">int</span> bit = <span class="t-num">0</span>; bit &lt; <span class="t-num">8</span>; bit++) {
+</span><span class="ln" data-n="21">            crc = crc &gt;&gt; <span class="t-num">1</span> ^ (crc &amp; <span class="t-num">1</span> ? <span class="t-num">0xEDB88320</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> ~crc;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-com">/* All bytes of the input. false: something is wrong. */</span>
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_bytes</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[], size_t *count)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">char</span> text[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%3s&quot;</span>, text) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="33">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="34">        <span class="t-key">unsigned</span> <span class="t-key">long</span> value = <span class="t-fn">strtoul</span>(text, &amp;end, <span class="t-num">16</span>);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(text) != <span class="t-num">2</span> || end != text + <span class="t-num">2</span> || *count == MOST) {
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        bytes[*count] = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)value;
+</span><span class="ln" data-n="40">        (*count)++;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> *count &gt;= HEADER;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-com">/* The two first words. Returns whether both are right. */</span>
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">check_start</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *program, uint32_t size)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (size &lt; <span class="t-num">8</span>) {
+</span><span class="ln" data-n="49">        <span class="t-fn">printf</span>(<span class="t-str">&quot;too small\n&quot;</span>);
+</span><span class="ln" data-n="50">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    uint32_t stack = <span class="t-fn">read_u32</span>(program);
+</span><span class="ln" data-n="54">    uint32_t reset = <span class="t-fn">read_u32</span>(program + <span class="t-num">4</span>);
+</span><span class="ln" data-n="55">    <span class="t-key">bool</span> stack_ok = stack &gt; <span class="t-num">0x20000000</span> &amp;&amp; stack &lt;= <span class="t-num">0x20005000</span> &amp;&amp; stack % <span class="t-num">8</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">bool</span> reset_ok = reset % <span class="t-num">2</span> == <span class="t-num">1</span> &amp;&amp; reset &gt;= PLACE &amp;&amp; reset - PLACE &lt; size;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-fn">printf</span>(<span class="t-str">&quot;stack 0x%08x %s\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)stack, stack_ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;WRONG&quot;</span>);
+</span><span class="ln" data-n="59">    <span class="t-fn">printf</span>(<span class="t-str">&quot;reset 0x%08x %s\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)reset, reset_ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;WRONG&quot;</span>);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> stack_ok &amp;&amp; reset_ok;
+</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="64">{
+</span><span class="ln" data-n="65">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[MOST];
+</span><span class="ln" data-n="66">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (!<span class="t-fn">read_bytes</span>(bytes, &amp;count)) {
+</span><span class="ln" data-n="69">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong input\n&quot;</span>);
+</span><span class="ln" data-n="70">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">if</span> (<span class="t-fn">read_u32</span>(bytes) != <span class="t-num">0x31474D49</span>) {
+</span><span class="ln" data-n="73">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no image\n&quot;</span>);
+</span><span class="ln" data-n="74">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    uint32_t size = <span class="t-fn">read_u32</span>(bytes + <span class="t-num">8</span>);
+</span><span class="ln" data-n="78">    uint32_t wanted = <span class="t-fn">read_u32</span>(bytes + <span class="t-num">12</span>);
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-fn">printf</span>(<span class="t-str">&quot;version %u\nsize %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)<span class="t-fn">read_u32</span>(bytes + <span class="t-num">4</span>), (<span class="t-key">unsigned</span> <span class="t-key">int</span>)size);
+</span><span class="ln" data-n="81">    <span class="t-key">if</span> (size != count - HEADER) {
+</span><span class="ln" data-n="82">        <span class="t-fn">printf</span>(<span class="t-str">&quot;crc: size is wrong, %zu bytes found\n&quot;</span>, count - HEADER);
+</span><span class="ln" data-n="83">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85"> 
+</span><span class="ln" data-n="86">    uint32_t crc = <span class="t-fn">crc32</span>(bytes + HEADER, size);
+</span><span class="ln" data-n="87">    <span class="t-key">bool</span> ok = crc == wanted;
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="90">        <span class="t-fn">printf</span>(<span class="t-str">&quot;crc %08x ok\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)crc);
+</span><span class="ln" data-n="91">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="92">        <span class="t-fn">printf</span>(<span class="t-str">&quot;crc %08x WRONG, calculated %08x\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)wanted, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)crc);
+</span><span class="ln" data-n="93">    }
+</span><span class="ln" data-n="94">    ok = <span class="t-fn">check_start</span>(bytes + HEADER, size) &amp;&amp; ok;
+</span><span class="ln" data-n="95">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="96">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>version 3
+size 12
+crc 8b037ad9 ok
+stack 0x20004ff0 ok
+reset 0x00004109 ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>version 3
+size 12
+crc 8b037ad9 WRONG, calculated 10a636b6
+stack 0x20004ff1 WRONG
+reset 0x00004109 ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>version 3
+size 12
+crc: size is wrong, 2 bytes found</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>no image</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>wrong input</samp></pre></figure></div></div></div>
+<p>In the second example, one bit is different, and two checks notice it. The check of the two addresses seems to be unnecessary if the CRC is right. But it finds a different mistake: an application that was linked for the wrong place. Its CRC is perfect.</p>
+</details><p>Save your program as <code>my-work/19-09/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-09 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-09 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-09#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why can the application not simply replace itself?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>because flash can only be written with a debug probe</span><span class="fb" hidden>Programs on the chip can write to it, too.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>because it would erase the instructions that it is just executing</span><span class="fb" hidden>Yes. So somebody else must do it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>because the application does not know its own address</span><span class="fb" hidden>The linker has fixed it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The bootloader is never erased, and so it is always there.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What must be set before the jump into the application?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span><code class="whole">VTOR</code> and the main stack pointer</span><span class="fb" hidden>Yes, both from its vector table.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>only the program counter</span><span class="fb" hidden>Then interrupts would go to the bootloader, and the stack would be the wrong one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>all variables of the application</span><span class="fb" hidden>Its own startup code does this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The bootloader does what the core does after a reset.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The header says size = 4,000,000,000. What should the bootloader do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>calculate the CRC, it will be wrong anyway</span><span class="fb" hidden>While doing so, it would read beyond the memory, and crash.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>refuse the image before calculating the CRC</span><span class="fb" hidden>Yes. Check each number before using it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>take the largest possible size in its place</span><span class="fb" hidden>A damaged header should not be repaired by guessing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The checker itself must survive every input.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does the application tell the bootloader that it wants an update?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>with a global variable in <code class="whole">.bss</code></span><span class="fb" hidden>The startup code of the bootloader deletes it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>with a note in a part of the RAM that nobody clears, and a restart</span><span class="fb" hidden>Yes. After the restart, everything else is clean.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>by calling <code class="whole">main</code> of the bootloader</span><span class="fb" hidden>Then the stack, the interrupts and the variables would be mixed up.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A restart is the cleanest border between two programs.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why should a bootloader be small?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>so that it starts faster</span><span class="fb" hidden>This is pleasant, but not the reason.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>because the flash behind it cannot be used otherwise</span><span class="fb" hidden>The size is fixed anyway.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>because its mistakes cannot be corrected with an update</span><span class="fb" hidden>Yes. Each line in it must be right.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is the only part that is never replaced.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Bootloader at the beginning of the flash, header and application behind it, each with its own linker script.</li>
+<li>Header: magic number, version, size, CRC. Check in this order, and check the size before using it.</li>
+<li>Jump: <code class="whole">VTOR</code>, stack pointer, then the address of <code class="whole">reset</code> from the table. No way back.</li>
+<li>Leave the chip as after a reset: no interrupts, no SysTick. Or restart, with a note.</li>
+<li>A note over the restart: a rare number in RAM that nobody clears. Delete it after reading.</li>
+<li>The bootloader stays small, and its sectors are locked.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the application runs until its first interrupt</td>
+  <td><code class="whole">VTOR</code></td>
+</tr>
+<tr>
+  <td>crash at the very beginning</td>
+  <td>linked for the wrong address</td>
+</tr>
+<tr>
+  <td>runs only without a bootloader</td>
+  <td>an interrupt or a clock that was left behind</td>
+</tr>
+<tr>
+  <td>never leaves the bootloader</td>
+  <td>the note was not deleted</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The bootloader now recognises a damaged program. But then it stands there, and the device no longer works. It would be better if the old program were still there. In August 2017, 500 front doors no longer opened because of a wrong update. How to prevent this is in the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-09-bootloader"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-08-watching-task-stacks.html"><small>Previous</small>Watching task stacks</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

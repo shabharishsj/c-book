@@ -855,8 +855,8 @@ Before finishing a chapter, check its text against its lines here and update the
 19-07 | reviewed | ISR-safe calls
 19-08 | reviewed | stack overflow checks
 19-08 | reviewed | sizing task stacks
-19-09 | todo | bootloader
-19-09 | todo | jumping to an application
+19-09 | reviewed | bootloader
+19-09 | reviewed | jumping to an application
 19-10 | todo | firmware update
 19-10 | todo | A/B images
 19-10 | todo | rollback
