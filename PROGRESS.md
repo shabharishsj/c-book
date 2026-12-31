@@ -4,7 +4,7 @@
 **Write 16-10 (Attributes and placement)**. The linker script small.ld and the startup file from 16-08 can be reused (functions that run from the RAM were announced in 16-09).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
+Thermostat v10 is in 15-99 (module ring, events, recorder, network service). v11 (16-99) starts from there: only the library control moves onto the chip.
 
 ## Approvals and feedback
 - 2026-12-31: "Continue the book, I am going to sleep. keep going until you hit your limit": several chapters in a row from 14-01 on, each one checked, reviewed and committed on its own. Not pushed.
