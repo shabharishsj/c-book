@@ -99,7 +99,7 @@
 </tr>
 </tbody>
 </table>
-<p>With a clock of 25 MHz, this program calculates how much of the core is used up. For polling, it looks twice as often as events come, so that none is lost. A DMA block has 64 values:</p>
+<p>With a clock of 25 MHz, this program calculates how much of the core is used up. For polling, it looks twice as often as events come. The events do not come at quite regular times, so looking exactly as often would sometimes miss one. A DMA block has 64 values. (With 115,200 baud, each character needs 10 bits, so 11,520 characters come per second. The display gets 10 million bits per second over SPI, so 1.25 million bytes.)</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">costs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"> 
@@ -144,11 +144,12 @@ display over SPI      100.00%    300.00%   23.44%</samp></pre></figure></div></d
 <li>With the display, an interrupt for each byte needs three times as much time as there is. Only DMA is possible, or polling with a core that does nothing else in the meantime.</li>
 </ul>
 
-<figure class="diagram flow" role="img" aria-label="May it wait for one round of the main loop? If yes: polling. If no: do more than a few thousand come per second? If no: interrupt. If yes: are they blocks? If yes: DMA. If no: interrupt with a queue, or a faster chip."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>May it wait for one round of the loop?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>polling</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>More than about 20,000 per second?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>interrupt</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Many values in a row?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>DMA</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>timer hardware, or a faster chip</span></span></div></div></div></figure>
+<figure class="diagram flow" role="img" aria-label="May it wait for one round of the main loop? If yes: polling. If no: do more than about 20,000 come per second? If no: interrupt. If yes: do many values come in a row? If yes: DMA. If no: let a timer or a faster chip do it."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>May it wait for one round of the loop?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>polling</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>More than about 20,000 per second?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>interrupt</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Many values in a row?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>DMA</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>let a timer do it</span></span></div></div></div></figure>
+<p>(The border of 20,000 is only a rough value for a clock of 25 MHz. The last box means, for example, counting edges: a timer with <a href="17-04-input-capture-and-encoders.html">input capture</a> does this without the program.)</p>
 
 <h3 id="the-mixture">The mixture</h3>
-<p>And the solution of the two engineers? They mixed the ways. The <em>first</em> packet reports with an interrupt. Its handler switches this interrupt off, and only says &quot;there is something to do&quot;. The program then fetches packets by polling until none are left, but at most a fixed number, so that others get their turn. Only then is the interrupt switched on again. Under low load, one has the short reaction of an interrupt. Under high load, there is no interrupt at all any more. Linux still receives network packets in this way today, under the name NAPI.</p>
-<p>On a small chip, you have the same if a DMA collects the characters of a serial port, and one interrupt reports the pause at the end of the message. You know this from <a href="17-13-dma.html">DMA</a>.</p>
+<p>And the solution of the two engineers? They mixed the ways. The <em>first</em> packet reports with an interrupt. Its handler switches this interrupt off, and only says &quot;there is something to do&quot;. The program then fetches packets by polling, in each round at most a fixed number, so that other work also gets its turn. If packets are left, it goes on in the next round, still without an interrupt. Only when none are left is the interrupt switched on again. Under low load, one has the short reaction of an interrupt. Under high load, there is no interrupt at all any more. Linux still receives network packets in this way today, under the name NAPI.</p>
+<p>On a small chip, you can get a similar effect with DMA: the DMA collects the characters of a serial port, and a single interrupt reports the pause at the end of the message. So there is one interrupt per message, and not one per character. You know this from <a href="17-13-dma.html">DMA</a>.</p>
 
 <h2 id="one-loop-for-everything">One loop for everything</h2>
 <p>Whatever way the data come in, somebody has to work with them. In small devices, this is a single endless loop in <code class="whole">main</code>. It is called the <strong>super loop</strong>:</p>
@@ -162,8 +163,8 @@ display over SPI      100.00%    300.00%   23.44%</samp></pre></figure></div></d
 </span><span class="ln" data-n="7">    <span class="t-fn">board_sleep</span>();
 </span><span class="ln" data-n="8">}
 </span></code></pre></figure>
-<p>There is no operating system, and nothing runs at the same time, except for the interrupt handlers. This has a great advantage: two functions of the loop never interrupt each other. So between them, there are no races, and no locks. Millions of devices work in this way.</p>
-<p>It works well as long as one rule is kept: <strong>nobody waits.</strong> Each function looks at whether it has something to do, does it quickly, and returns. The longest time for one complete round is the time that a command, a button or an alarm has to wait in the worst case.</p>
+<p><code class="whole">board_start</code> sets up the hardware, and <code class="whole">board_sleep</code> waits with <code class="whole">wfi</code> for the next interrupt. There is no operating system, and nothing runs at the same time, except for the interrupt handlers. This has a great advantage: two functions of the loop never interrupt each other. So between them, there are no races, and no locks. Millions of devices work in this way.</p>
+<p>It works well as long as one rule is kept: <strong>nobody waits.</strong> Each function looks at whether it has something to do, does it quickly, and returns. A command, a button or an alarm has to wait until its function gets its turn again. In the worst case, this is one complete round, with all jobs that are due in it.</p>
 <p>Your thermostat has been built in this way since Part 16. <code class="whole">app_round</code> asks four questions, and does one small piece of work for each.</p>
 
 <h3 id="a-table-of-jobs">A table of jobs</h3>
@@ -209,7 +210,7 @@ display over SPI      100.00%    300.00%   23.44%</samp></pre></figure></div></d
 </span><span class="ln" data-n="20">    <span class="t-key">return</span> runs;
 </span><span class="ln" data-n="21">}
 </span></code></pre></figure>
-<p><code class="whole">j-&gt;last += j-&gt;period</code> keeps the rhythm, even if a job is a little late. You know this from <a href="16-13-interrupt-basics.html">Interrupt basics</a>. New is the second <code class="whole">if</code>. Suppose that the loop was blocked for a whole second. A job with a period of 10 ms would then have to be made up for a hundred times, directly one after the other. For drawing a display, this is nonsense. So a job that is behind by more than one period begins anew from here. (If each run counts, for example with a clock, leave these three lines out.)</p>
+<p><code class="whole">j-&gt;last += j-&gt;period</code> keeps the rhythm, even if a job is a little late. You know this from <a href="16-13-interrupt-basics.html">Interrupt basics</a>. New is the second <code class="whole">if</code>. Suppose that the loop was blocked for a whole second. A job with a period of 10 ms would then be overdue a hundred times, and would run a hundred times directly one after the other. For drawing a display, this is nonsense. So a job that is behind by more than one period begins anew from here. (If each run counts, for example with a clock, leave these three lines out.)</p>
 <p>Now three jobs on the board. The display is slow: it needs 40 milliseconds. We measure how late the control job can be:</p>
 
 
@@ -249,40 +250,42 @@ display over SPI      100.00%    300.00%   23.44%</samp></pre></figure></div></d
 </span><span class="ln" data-n="25">    <span class="t-key">static</span> uint32_t due = <span class="t-num">10</span>;
 </span><span class="ln" data-n="26">    uint32_t late = ms - due;
 </span><span class="ln" data-n="27"> 
-</span><span class="ln" data-n="28">    latest = late &gt; latest &amp;&amp; late &lt; <span class="t-num">1000</span> ? late : latest;
-</span><span class="ln" data-n="29">    due = ms / <span class="t-num">10</span> * <span class="t-num">10</span> + <span class="t-num">10</span>;
-</span><span class="ln" data-n="30">}
-</span><span class="ln" data-n="31"> 
-</span><span class="ln" data-n="32"><span class="t-pre">#ifdef</span> IN_PIECES
-</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* one of 8 lines, 5 ms each */</span>
-</span><span class="ln" data-n="34">{
-</span><span class="ln" data-n="35">    <span class="t-key">static</span> <span class="t-key">int</span> line;
-</span><span class="ln" data-n="36"> 
-</span><span class="ln" data-n="37">    <span class="t-fn">busy</span>(<span class="t-num">5</span>);
-</span><span class="ln" data-n="38">    line = (line + <span class="t-num">1</span>) % <span class="t-num">8</span>;
-</span><span class="ln" data-n="39">}
-</span><span class="ln" data-n="40"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> / <span class="t-num">8</span> };
-</span><span class="ln" data-n="41"><span class="t-pre">#else</span>
-</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* all 8 lines at once */</span>
-</span><span class="ln" data-n="43">{
-</span><span class="ln" data-n="44">    <span class="t-fn">busy</span>(<span class="t-num">40</span>);
-</span><span class="ln" data-n="45">}
-</span><span class="ln" data-n="46"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> };
-</span><span class="ln" data-n="47"><span class="t-pre">#endif</span>
-</span><span class="ln" data-n="48"> 
-</span><span class="ln" data-n="49"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
-</span><span class="ln" data-n="50">{
-</span><span class="ln" data-n="51">    <span class="t-key">struct</span> job jobs[] = {{control, <span class="t-num">10</span>, <span class="t-num">0</span>}, {display, DISPLAY_PERIOD, <span class="t-num">0</span>}};
-</span><span class="ln" data-n="52"> 
-</span><span class="ln" data-n="53">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
-</span><span class="ln" data-n="54">    <span class="t-key">while</span> (ms &lt; <span class="t-num">2000</span>) {
-</span><span class="ln" data-n="55">        <span class="t-key">if</span> (<span class="t-fn">jobs_round</span>(jobs, <span class="t-num">2</span>, ms) == <span class="t-num">0</span>) {
-</span><span class="ln" data-n="56">            __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;wfi&quot;</span>);
-</span><span class="ln" data-n="57">        }
-</span><span class="ln" data-n="58">    }
-</span><span class="ln" data-n="59">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;control was late by at most (ms):&quot;</span>, latest);
-</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
-</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (late &gt; latest) {
+</span><span class="ln" data-n="29">        latest = late;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    due = ms / <span class="t-num">10</span> * <span class="t-num">10</span> + <span class="t-num">10</span>;                    <span class="t-com">/* the next full 10 ms */</span>
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-pre">#ifdef</span> IN_PIECES
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* one of 8 lines, 5 ms each */</span>
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">static</span> <span class="t-key">int</span> line;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-fn">busy</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="40">    line = (line + <span class="t-num">1</span>) % <span class="t-num">8</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> / <span class="t-num">8</span> };
+</span><span class="ln" data-n="43"><span class="t-pre">#else</span>
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">display</span>(<span class="t-key">void</span>)                       <span class="t-com">/* all 8 lines at once */</span>
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-fn">busy</span>(<span class="t-num">40</span>);
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"><span class="t-key">enum</span> { DISPLAY_PERIOD = <span class="t-num">200</span> };
+</span><span class="ln" data-n="49"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">struct</span> job jobs[] = {{control, <span class="t-num">10</span>, <span class="t-num">0</span>}, {display, DISPLAY_PERIOD, <span class="t-num">0</span>}};
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="56">    <span class="t-key">while</span> (ms &lt; <span class="t-num">2000</span>) {
+</span><span class="ln" data-n="57">        <span class="t-key">if</span> (<span class="t-fn">jobs_round</span>(jobs, <span class="t-num">2</span>, ms) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="58">            __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;wfi&quot;</span>);
+</span><span class="ln" data-n="59">        }
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;control was late by at most (ms):&quot;</span>, latest);
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">}
 </span></code></pre></figure>
 
 <figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build loop.c jobs.c -o loop.elf</kbd>
@@ -291,8 +294,9 @@ control was late by at most (ms): 30
 <kbd>$ build -DIN_PIECES loop.c jobs.c -o pieces.elf</kbd>
 <kbd>$ board -kernel pieces.elf</kbd>
 control was late by at most (ms): 0</samp></pre></figure>
-<p>In the first version, the display draws all 8 lines at once. During this time, the control has to wait. It is due 10 milliseconds after its last run, but gets its turn only after 40. So it is 30 milliseconds late. In the second version, each call draws only <em>one</em> line, and remembers in a <code class="whole">static</code> variable where it has to go on. All in all, the same amount of work is done, 40 milliseconds in every 200. But now nobody has to wait for longer than 5. (That it is even 0 here is luck: each piece happens to end exactly when the control is due again.)</p>
-<p>This is the most important technique for a super loop: <strong>cut long work into pieces, and remember the place.</strong> A function that remembers where it stopped is a <em>state machine</em>. The <span class="soon" title="This chapter is not written yet">next chapter</span> is about how to write these properly.</p>
+<p>(<code class="whole">-DIN_PIECES</code> defines the macro <code class="whole">IN_PIECES</code>, so the second build takes the other version of <code class="whole">display</code>.)</p>
+<p>In the first version, the display draws all 8 lines at once. At 200 ms, both jobs are due. The control runs first, and then the display begins. At 210, the control would be due again. But the display needs until 240. So it is 30 milliseconds late. In the second version, each call draws only <em>one</em> line, and remembers in a <code class="whole">static</code> variable where it has to go on. All in all, the same amount of work is done, 40 milliseconds in every 200. But now nobody has to wait for longer than 5. (That it is even 0 here is luck: each piece happens to end exactly when the control is due again.)</p>
+<p>This is the most important technique for a super loop: <strong>cut long work into pieces, and remember the place.</strong> A function that remembers where it stopped is a <em>state machine</em>. The <a href="18-06-state-machines.html">next chapter</a> is about how to write these properly.</p>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">One small delay</span></p><p><strong>What you see:</strong> a device reacts to its buttons only sometimes. This has been so since a new sensor was added.</p>
 <p><strong>Why:</strong> the driver of the sensor contains <code class="whole">delay_ms(750)</code>, because the sensor needs 750 milliseconds for a measurement. The example of the maker did it like this. During this time, the whole loop stands still.</p>
@@ -304,7 +308,7 @@ control was late by at most (ms): 0</samp></pre></figure>
 </span><span class="ln" data-n="5">    temperature = <span class="t-fn">sensor_read</span>();
 </span><span class="ln" data-n="6">}
 </span></code></pre></figure>
-<p><strong>How to avoid it:</strong> start, remember the time, return. In each later round, ask whether the time is over:</p>
+<p><strong>How to avoid it:</strong> start, remember the time, return. In each later round, ask whether the time is over. (<code class="whole">board_ms</code> returns the present time in milliseconds.)</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="2">{
@@ -326,7 +330,7 @@ control was late by at most (ms): 0</samp></pre></figure>
 
 <h2 id="one-clock-for-all">One clock for all</h2>
 <p>Nearly every device has one variable that counts milliseconds, and SysTick increases it. This is called the <strong>time base</strong>. With it, you can build everything that has to do with time: periods, delays, limits. No job needs a hardware timer of its own.</p>
-<p>The most useful tool besides the periods is the <em>time limit</em> (timeout). Never wait for hardware without one:</p>
+<p>The most useful tool besides the periods is the <em>time limit</em> (timeout). Whenever you ask hardware for something, there must be a moment at which you give up:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">timeout.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
@@ -361,10 +365,11 @@ control was late by at most (ms): 0</samp></pre></figure>
 </span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="32">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic timeout.c -o timeout</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic timeout.c -o timeout">Copy</button></div><div class="cmd"><code>./timeout</code><button type="button" class="copy" data-copy="./timeout">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>gave up after 5 ms, the clock shows 2</samp></pre></figure></div></div></div>
+<p>(The loop here only plays the time. In a super loop, you do not wait in a loop. You keep the <code class="whole">struct timeout</code> in a <code class="whole">static</code> variable, and ask <code class="whole">timeout_over</code> once in each round.)</p>
 <p>The clock has overflowed during the waiting, and the result is right all the same, because only the <em>difference</em> is compared.</p>
 <p>How often should the time base tick? 1000 times per second is usual. With a handler of 60 cycles at 25 MHz, this costs 0.24 percent. With 100,000 ticks per second, it would be a quarter of the core. So if you need microseconds, do not let the clock tick faster, but look at a running counter, as with the stopwatch in <a href="17-03-timers.html">Timers</a>.</p>
 
-<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Every 100 milliseconds, with a remainder</span></p><p><strong>What you see:</strong> a job should run every 100 ms. Sometimes it runs three times in a row, and sometimes a whole second is missing.</p>
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Every 100 milliseconds, with a remainder</span></p><p><strong>What you see:</strong> a job should run every 100 ms. Sometimes it runs three times in a row, and sometimes not at all.</p>
 <p><strong>Why:</strong> the condition looks elegant, but it is wrong in two ways:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">modulo.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
@@ -390,7 +395,8 @@ runs at 100</samp></pre></figure></div></div></div>
 </section>
 
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Measure the longest round</span></p><p>Put these lines into every super loop, and show the number in a status command:</p>
-<p><code>round = now - before; if (round &gt; longest) { longest = round; }</code></p>
+<p><code>round = now - before; before = now; if (round &gt; longest) { longest = round; }</code></p>
+<p><code class="whole">before</code> is <code class="whole">static</code>, and contains the time at which the last round began.</p>
 <p>If it is normally 3 milliseconds, and 80 after the next change, you know at once that somebody has built in a waiting loop.</p>
 </section>
 
@@ -423,7 +429,7 @@ runs at 100</samp></pre></figure></div></div></div>
 </tr>
 </tbody>
 </table>
-<p>Many people reach for the last one at once. But with it come all the problems that a super loop does not have: races between tasks, a stack for each one, priorities. For a device with five simple jobs, the loop is easier to understand and easier to test.</p>
+<p>Many people reach for the last one at once. There, the functions no longer take turns, but can interrupt each other. They are then called <em>tasks</em>. With this come problems that a super loop does not have: races between tasks, a stack for each one, priorities. For a device with five simple jobs, the loop is easier to understand and easier to test.</p>
 
 <section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where does the control belong?</span></p><p>With a motor, the control has to run exactly 10,000 times per second. No main loop can do this. So there is a division that you will find in nearly every such device: the fast and exact part runs in the handler of a timer, with a high priority, and is very short. Everything else, such as commands, display and storing, runs in the super loop. The two talk through a few variables, with the means from <a href="18-03-sharing-data-with-interrupts.html">Sharing data with interrupts</a>.</p>
 </section>
@@ -447,7 +453,7 @@ runs at 100</samp></pre></figure></div></div></div>
 </span><span class="ln" data-n="10">    <span class="t-key">return</span> m * <span class="t-num">1000</span> + cycles / <span class="t-num">25</span>;      <span class="t-com">/* 25 cycles per microsecond */</span>
 </span><span class="ln" data-n="11">}
 </span></code></pre></figure>
-<p>This works in <code class="whole">main</code>. In a handler that is more important than SysTick, or while interrupts are locked, it does not: <code class="whole">ms</code> cannot go on there, although <code class="whole">VALUE</code> has already begun again. Then the time jumps back by a millisecond. Professional libraries also look at whether SysTick is <em>pending</em> (bit 26 in <code class="whole">ICSR</code>, <code class="whole">0xE000ED04</code>), and add the missing millisecond themselves.</p>
+<p>This works in <code class="whole">main</code>. In a handler that is more important than SysTick, or while interrupts are locked, it does not: <code class="whole">ms</code> cannot go on there, although <code class="whole">VALUE</code> has already begun again. Then the time jumps back by a millisecond. Professional libraries also look at whether SysTick is <em>pending</em> (bit 26 in <code class="whole">ICSR</code>, <code class="whole">0xE000ED04</code>), If it is, <code class="whole">VALUE</code> has begun again, but the handler has not counted yet. So they add the missing millisecond themselves.</p>
 <p>The result overflows after 71 minutes. For differences, this does not matter, as always with unsigned numbers.</p>
 </details>
 <h2 id="exercises">Exercises</h2>
@@ -855,15 +861,15 @@ line 2: wrong</samp></pre></figure></div></div></div>
 </tr>
 <tr>
   <td>how late can a job be?</td>
-  <td>the longest other job</td>
+  <td>the longest round</td>
 </tr>
 </tbody>
 </table>
 </section>
-<p>The display remembers in a <code class="whole">static</code> variable which line comes next, and the sensor whether a measurement is running. With each such memory, <code class="whole">if</code> upon <code class="whole">if</code> creeps into the code. There is a form in which even complicated procedures stay readable. It has a famous history, which begins with a pilot's button: <span class="soon" title="This chapter is not written yet">State machines</span>.</p>
+<p>The display remembers in a <code class="whole">static</code> variable which line comes next, and the sensor whether a measurement is running. With each such memory, <code class="whole">if</code> upon <code class="whole">if</code> creeps into the code. There is a form in which even complicated procedures stay readable. It has a famous history, which begins with a pilot's button: <a href="18-06-state-machines.html">State machines</a>.</p>
 
 <label class="tick read"><input type="checkbox" data-read="18-05-polling-interrupts-or-dma"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-04-barriers-dma-and-cache.html"><small>Previous</small>Barriers, DMA and cache</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="18-04-barriers-dma-and-cache.html"><small>Previous</small>Barriers, DMA and cache</a><a class="next" href="18-06-state-machines.html"><small>Next</small>State machines</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>

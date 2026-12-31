@@ -806,9 +806,9 @@ Before finishing a chapter, check its text against its lines here and update the
 18-04 | reviewed | memory barriers
 18-04 | reviewed | DMA and cache issues
 18-04 | reviewed | double buffering
-18-05 | todo | polling vs interrupt vs DMA
-18-05 | todo | super loop
-18-05 | todo | SysTick as a time base
+18-05 | reviewed | polling vs interrupt vs DMA
+18-05 | reviewed | super loop
+18-05 | reviewed | SysTick as a time base
 18-06 | todo | state machines
 18-06 | todo | table-driven state machines
 18-07 | todo | driver layers and HAL

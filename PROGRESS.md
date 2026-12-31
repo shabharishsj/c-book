@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-05 (Polling, interrupts or DMA?)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-06 (State machines)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-05, receive livelock, Jeffrey Mogul and K. K. Ramakrishnan, USENIX 1996, polling under high load (seen in a search): usenix.org/legacy/publications/library/proceedings/sd96/mogul.html. NAPI in Linux: general knowledge.
 - 18-04, the article "DMA is not working on STM32H7 devices" with its two main reasons (seen in a search): community.st.com/s/article/FAQ-DMA-is-not-working-on-STM32H7-devices. Tearing and back buffers: general knowledge. The compiler really moves the write to the flag forward (GCC 14.2.1, -O2).
 - 18-03, the blackout of 14 August 2003, the alarm program XA/21 of GE Energy, race condition found after about eight weeks in a million lines (seen in a search): theregister.com/2004/04/08/blackout_bug_report. Milliseconds, the loop and the years without the mistake: general knowledge from the same interview with Mike Unum.
 - 18-02, the Atari 2600 from 1977, 128 bytes, 76 cycles per line, WSYNC: general knowledge. Lazy stacking: general knowledge about the Cortex-M4. The rest tried in QEMU.
@@ -372,6 +373,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 18-05: the costs of 10, 60 and 300 cycles are typical values, not measured (QEMU counts no cycles).
 - 18-04: the board has no data cache, so the cache is simulated on the PC. That a Cortex-M7 reorders accesses is only described.
 - 18-02: the latency was measured in QEMU, which does not count real cycles, so only the influence of the lock was shown.
 - 18-01: saved cycles by tail-chaining and late arrival, and chips with fewer than 8 bits of priority, cannot be shown in QEMU.
@@ -661,6 +663,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | atomic, race with a handler | the shopping list on the fridge and a photo of it | two people can wait for each other, a handler cannot wait for `main` | 18-03 |
 | barrier | the assistant who puts up the red flag before the letter is finished | the compiler never asks whether somebody is watching | 18-04 |
 | cache and DMA | the jar is only in the cupboard, and the porter fetches the old one from the store | - | 18-04 |
+| polling, interrupt, DMA | the letter box, the postman who rings, the postman with a key and a tray | a letter waits, a character is overwritten | 18-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -886,6 +889,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-02 | latency, jitter, worst case (start + longest lock + all at least as important), reentrant, deferring work, events.h (`event_put`, `event_get`, `event_lost`), upper and lower half (top half, bottom half), a pin for measuring, `DWT->CYCCNT` (name), oscilloscope (one line), [Deeper] lazy stacking |
 | 18-03 | race condition, atomic on a chip, `atomic_exchange` for flag bits, read again until it fits, whoever can be interrupted has to lock, nested critical sections, question and action in one lock, testing with an interrupt at every place (`step`), [Deeper] `ldrex` loop |
 | 18-04 | compiler barrier, write buffer, `dmb`, `dsb`, `isb`, barrier.h (`barrier_compiler`, `barrier_order`, `barrier_finish`, `barrier_restart`), data cache, dirty, clean, invalidate, cache.h (simulated), DTCM, lines for DMA buffers alone, double buffering, tearing, [Deeper] Normal, Device, Strongly-ordered |
+| 18-05 | receive livelock, super loop, jobs.h (`struct job`, `jobs_round`), cutting long work into pieces, time base, timeout (`struct timeout`), `ms % n == 0` as a trap, longest round, NAPI (name), task (one line), [Deeper] microseconds from SysTick |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1108,6 +1112,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-02 | the worst case counts, and your handler is part of the latency of all others; hardware is punctual, programs are ready in time | the fast average is what matters | question with numbers: which device cuts better? |
 | 18-03 | `volatile` guarantees accesses, not indivisible steps; test with an interrupt at every place | `volatile` makes `n++` safe | true story: the silent alarm of Ohio |
 | 18-04 | `volatile` keeps the order only among volatile accesses; who has the newer data decides between clean and invalidate | one address has one value | riddle: the display shows the old value |
+| 18-05 | cost per look, per event, per block; no function in the loop waits | an interrupt is always better than polling | true story with a calculation: more packets, less work |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1414,7 +1419,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-02-fast-and-safe-handlers | Fast and safe handlers | reviewed
 - 18-03-sharing-data-with-interrupts | Sharing data with interrupts | reviewed
 - 18-04-barriers-dma-and-cache | Barriers, DMA and cache | reviewed
-- 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | todo
+- 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | reviewed
 - 18-06-state-machines | State machines | todo
 - 18-07-driver-layers | Driver layers | todo
 - 18-08-privilege-and-two-stacks | Privilege and two stacks | todo
