@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTENT, CODE, HTML = ROOT / "content", ROOT / "code", ROOT / "html"
 KIT, WORK = ROOT / "ui-kit", ROOT / "my-work"
 SAMPLE, TMP = ROOT / "tools/sample", ROOT / "tools/tmp"
+FREERTOS = ROOT / "FreeRTOS-LTS/FreeRTOS/FreeRTOS-Kernel"   # not part of the book, see 19-03
 
 BOXES = {"mental-model", "tip", "fun-fact", "mistake", "under-the-hood", "in-firmware",
          "bug-story", "wondering", "goals", "summary", "hint", "solution",
@@ -519,6 +520,7 @@ def clean_env(cwd, extra=""):
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(cwd),
            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TERM": "dumb", "TZ": "UTC",
            "SHELL": "/bin/sh", "PAGER": "cat", "GIT_PAGER": "cat",
+           "FREERTOS": str(FREERTOS),
            "ASAN_OPTIONS": "allocator_may_return_null=1:color=never",
            "UBSAN_OPTIONS": "color=never", "TSAN_OPTIONS": "color=never"}
     env.update(w.split("=", 1) for w in shlex.split(str(extra or "")) if "=" in w)
@@ -658,4 +660,6 @@ def run_opts(program, case=None):
 
 
 def have(tool):
+    if tool == "FreeRTOS":              # its source, not a program
+        return (FREERTOS / "tasks.c").exists()
     return shutil.which(tool) is not None

@@ -60,6 +60,7 @@ Lines `$ command` (`> ` continues one), each followed by its output. Runs in bas
 copy of the chapter's files, shown as `~/chapter-name`.
 Options: `continue` (same shell and files as the console block before), `setup="hidden command"`,
 `needs=`, `match=`, `varying-output`, `not-tested="why"`, `timeout=` (normally 20).
+`$FREERTOS` is the folder of the FreeRTOS kernel, and `needs="FreeRTOS"` skips the block if it is missing.
 
 ## Activities
 ```` ```quiz ````: `Q: question`, options `- [x] text :: feedback` and `- [ ] text`, then
