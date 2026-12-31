@@ -710,11 +710,11 @@ Before finishing a chapter, check its text against its lines here and update the
 16-02 | reviewed | microcontroller parts
 16-02 | reviewed | clocks
 16-02 | reviewed | enabling peripheral clocks
-16-03 | todo | registers
-16-03 | todo | memory-mapped I/O
-16-03 | todo | bit masks
-16-03 | todo | fixed-width types
-16-03 | todo | reserved bits
+16-03 | reviewed | registers
+16-03 | reviewed | memory-mapped I/O
+16-03 | reviewed | bit masks
+16-03 | reviewed | fixed-width types
+16-03 | reviewed | reserved bits
 16-04 | todo | read-modify-write hazards
 16-04 | todo | write-1-to-clear
 16-04 | todo | set/clear registers

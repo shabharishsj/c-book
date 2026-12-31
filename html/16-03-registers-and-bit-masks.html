@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registers and bit masks - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-03" data-slug="16-03-registers-and-bit-masks">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Registers and bit masks</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-03</p>
+<h1>Registers and bit masks</h1>
+<p>You are looking for a mistake in a device. With the debugger, you have stopped the program, and looked at one single register of the serial port. It contains this number:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0x01382037
+</span></code></pre></figure>
+<p>This is the complete state of the port. Is it switched on? Can it receive? How fast is it? Does it check for errors? All the answers are in there. But the number 20,455,479, as which a normal program would print it, says nothing to anybody.</p>
+<p>The key is a table in the manual. With it, the number can be taken apart in half a minute, by hand. And with the right pieces of C, your program can do the same, and in the other direction as well: change one of these settings, without disturbing the other ones, and without touching the bits next to which the manual says &quot;reserved&quot;.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read a register table, and take a number apart with it</li>
+<li>Read and change fields of several bits</li>
+<li>Treat reserved bits correctly</li>
+<li>Choose types that are exactly as wide as the register</li>
+<li>Give names to registers and bits that prevent mistakes</li>
+</ul>
+</section>
+
+<h2 id="reading-the-table">Reading the table</h2>
+<p>This is how the register would be described in the manual of our simulated chip <em>Tiny</em>. Real manuals look the same:</p>
+<p><strong>CONTROL, address 0x40013800, value after reset 0x00002000</strong></p>
+<table>
+<thead>
+<tr>
+  <th>Bits</th>
+  <th>Name</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0</td>
+  <td>ON</td>
+  <td>1: the port is switched on</td>
+</tr>
+<tr>
+  <td>1</td>
+  <td>SEND</td>
+  <td>1: the sender is on</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>RECEIVE</td>
+  <td>1: the receiver is on</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td></td>
+  <td>reserved</td>
+</tr>
+<tr>
+  <td>5 to 4</td>
+  <td>PARITY</td>
+  <td>00: none, 10: even, 11: odd (01: not permitted)</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td>STOP</td>
+  <td>0: one stop bit, 1: two</td>
+</tr>
+<tr>
+  <td>15 to 7</td>
+  <td></td>
+  <td>reserved, must keep the value after reset</td>
+</tr>
+<tr>
+  <td>27 to 16</td>
+  <td>DIVIDER</td>
+  <td>the clock is divided by this number, 1 to 4095</td>
+</tr>
+<tr>
+  <td>31 to 28</td>
+  <td></td>
+  <td>reserved</td>
+</tr>
+</tbody>
+</table>
+<p>Several settings lie in one register, side by side. A setting that needs several bits is called a <strong>field</strong>. PARITY has two bits, and DIVIDER twelve.</p>
+<p>Now to our number. The first step is always the same: write it in binary, in groups of four, because one hexadecimal digit is exactly four bits.</p>
+
+<figure class="diagram layers" role="img" aria-label="0x01382037 in binary: 0000 0001 0011 1000 0010 0000 0011 0111. Bits 31 to 28 are 0. DIVIDER, bits 27 to 16, is 0x138, 312. Bits 15 to 7 are 0x2000, the reset value. STOP is 0. PARITY is 11. RECEIVE is 1, SEND is 1, ON is 1."><div aria-hidden="true"><div class="grid cells" style="--cols:8"><div class="layer"><b><strong>hex</strong></b><span>0</span><span>1</span><span>3</span><span>8</span><span>2</span><span>0</span><span>3</span><span>7</span></div><div class="layer"><b><strong>binary</strong></b><span>0000</span><span>0001</span><span>0011</span><span>1000</span><span>0010</span><span>0000</span><span>0011</span><span>0111</span></div><div class="layer"><b><strong>bits</strong></b><span>31-28</span><span>27-24</span><span>23-20</span><span>19-16</span><span>15-12</span><span>11-8</span><span>7-4</span><span>3-0</span></div></div></div></figure>
+<ul>
+<li>The last digit is 7, so <code class="whole">0111</code>: ON, SEND and RECEIVE are 1. Bit 3 is 0.</li>
+<li>The next one is 3, so <code class="whole">0011</code>: PARITY is <code class="whole">11</code>, odd. STOP is 0.</li>
+<li>Then comes <code class="whole">20</code>. The reserved bits (also bit 7 in the digit before) are exactly as in the value after reset, <code class="whole">0x00002000</code>.</li>
+<li>DIVIDER is <code class="whole">138</code> in hexadecimal, so 312.</li>
+</ul>
+<p>So the port is on, sends and receives, checks for odd parity, and divides its clock by 312. If the port gets a clock of 36 MHz, this makes about 115,385 bits per second, so the speed 115200. If the other side does <em>not</em> use parity, you have just found the mistake.</p>
+
+<h2 id="fields-in-c">Fields in C</h2>
+<p>You know the four operations for single bits: <code class="whole">|=</code>, <code class="whole">&amp;= ~</code>, <code class="whole">^=</code>, and testing with <code class="whole">&amp;</code>. For fields, two more are needed: getting a number out, and putting a new one in. For each field, one lays down two things: its <strong>position</strong> (the lowest bit), and its <strong>mask</strong> (all bits that belong to it).</p>
+
+<figure class="code"><figcaption><span class="file">port.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> PORT_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> PORT_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* CONTROL of the serial port */</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> PORT_ON             (<span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>)
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> PORT_SEND           (<span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>)
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> PORT_RECEIVE        (<span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span>)
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> PORT_PARITY_POS     <span class="t-num">4</span>
+</span><span class="ln" data-n="12"><span class="t-pre">#define</span> PORT_PARITY_MASK    (<span class="t-num">3u</span> &lt;&lt; PORT_PARITY_POS)
+</span><span class="ln" data-n="13"><span class="t-pre">#define</span> PORT_PARITY_NONE    (<span class="t-num">0u</span> &lt;&lt; PORT_PARITY_POS)
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> PORT_PARITY_EVEN    (<span class="t-num">2u</span> &lt;&lt; PORT_PARITY_POS)
+</span><span class="ln" data-n="15"><span class="t-pre">#define</span> PORT_PARITY_ODD     (<span class="t-num">3u</span> &lt;&lt; PORT_PARITY_POS)
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-pre">#define</span> PORT_STOP_TWO       (<span class="t-num">1u</span> &lt;&lt; <span class="t-num">6</span>)
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-pre">#define</span> PORT_DIVIDER_POS    <span class="t-num">16</span>
+</span><span class="ln" data-n="20"><span class="t-pre">#define</span> PORT_DIVIDER_MASK   (<span class="t-num">0xFFFu</span> &lt;&lt; PORT_DIVIDER_POS)
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* The number in a field. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">get_field</span>(uint32_t reg, uint32_t mask, <span class="t-key">unsigned</span> <span class="t-key">int</span> pos)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> (reg &amp; mask) &gt;&gt; pos;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* reg with a new number in one field. All other bits stay as they are. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">with_field</span>(uint32_t reg, uint32_t mask, <span class="t-key">unsigned</span> <span class="t-key">int</span> pos,
+</span><span class="ln" data-n="30">                                  uint32_t value)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> (reg &amp; ~mask) | ((value &lt;&lt; pos) &amp; mask);
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><code class="whole">get_field</code> first keeps only the bits of the field, and then moves them to the right end. <code class="whole">with_field</code> works in three steps: first it empties the place (<code class="whole">reg &amp; ~mask</code>), then it moves the new number there (<code class="whole">value &lt;&lt; pos</code>), and finally it puts both together with <code class="whole">|</code>. The last <code class="whole">&amp; mask</code> cuts off what does not fit. Without it, a number that is too large would destroy the neighbours.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">decode.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain</span>(uint32_t control)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> parity[] = {<span class="t-str">&quot;none&quot;</span>, <span class="t-str">&quot;not permitted!&quot;</span>, <span class="t-str">&quot;even&quot;</span>, <span class="t-str">&quot;odd&quot;</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X: %s, send %s, receive %s, parity %s, %d stop, divided by %u\n&quot;</span>,
+</span><span class="ln" data-n="9">           (<span class="t-key">unsigned</span>)control,
+</span><span class="ln" data-n="10">           control &amp; PORT_ON ? <span class="t-str">&quot;on&quot;</span> : <span class="t-str">&quot;off&quot;</span>,
+</span><span class="ln" data-n="11">           control &amp; PORT_SEND ? <span class="t-str">&quot;yes&quot;</span> : <span class="t-str">&quot;no&quot;</span>,
+</span><span class="ln" data-n="12">           control &amp; PORT_RECEIVE ? <span class="t-str">&quot;yes&quot;</span> : <span class="t-str">&quot;no&quot;</span>,
+</span><span class="ln" data-n="13">           parity[<span class="t-fn">get_field</span>(control, PORT_PARITY_MASK, PORT_PARITY_POS)],
+</span><span class="ln" data-n="14">           control &amp; PORT_STOP_TWO ? <span class="t-num">2</span> : <span class="t-num">1</span>,
+</span><span class="ln" data-n="15">           (<span class="t-key">unsigned</span>)<span class="t-fn">get_field</span>(control, PORT_DIVIDER_MASK, PORT_DIVIDER_POS));
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    uint32_t control = <span class="t-num">0x01382037</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">explain</span>(control);
+</span><span class="ln" data-n="23">    control = <span class="t-fn">with_field</span>(control, PORT_PARITY_MASK, PORT_PARITY_POS, <span class="t-num">0</span>);
+</span><span class="ln" data-n="24">    control = <span class="t-fn">with_field</span>(control, PORT_DIVIDER_MASK, PORT_DIVIDER_POS, <span class="t-num">3750</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">explain</span>(control);
+</span><span class="ln" data-n="26">    control &amp;= ~PORT_RECEIVE;
+</span><span class="ln" data-n="27">    <span class="t-fn">explain</span>(control);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic decode.c -o decode</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic decode.c -o decode">Copy</button></div><div class="cmd"><code>./decode</code><button type="button" class="copy" data-copy="./decode">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0x01382037: on, send yes, receive yes, parity odd, 1 stop, divided by 312
+0x0EA62007: on, send yes, receive yes, parity none, 1 stop, divided by 3750
+0x0EA62003: on, send yes, receive no, parity none, 1 stop, divided by 3750</samp></pre></figure></div></div></div>
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The stencil</span></p><p>Imagine a wide board with 32 small switches. Somebody has put labels under groups of them: &quot;parity&quot;, &quot;divider&quot;. You are to set one group anew. So you take a stencil with a hole, exactly as wide as this group, and put it onto the board. Now you can only reach the switches that you want to move. The mask is this stencil.</p>
+<p><strong>Where this breaks down:</strong> a hand moves the switches one after the other. The processor always writes all 32 at once. So the ones that the stencil covers are written, too, with the values that were read before. When this is dangerous is the subject of the next chapter.</p>
+</section>
+
+<h2 id="changing-a-register">Changing a register</h2>
+<p>In a real driver, <code class="whole">control</code> is not a variable, but a register. So changing means: read, calculate, write back.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t control = PORT_CONTROL;                        <span class="t-com">/* read once */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">control = <span class="t-fn">with_field</span>(control, PORT_PARITY_MASK, PORT_PARITY_POS, <span class="t-num">0</span>);
+</span><span class="ln" data-n="4">control = <span class="t-fn">with_field</span>(control, PORT_DIVIDER_MASK, PORT_DIVIDER_POS, <span class="t-num">3750</span>);
+</span><span class="ln" data-n="5">PORT_CONTROL = control;                                 <span class="t-com">/* write once */</span>
+</span></code></pre></figure>
+<p>Notice that there is a local variable in between. One could also write <code>PORT_CONTROL = with_field(PORT_CONTROL, ...)</code> twice. But then the port would work for a moment with the new parity and the old speed. And each access to a register costs time, because peripherals are slower than the core. So: <strong>read once, calculate everything, write once.</strong></p>
+<p>Look at the machine code, too. This is what the compiler for the chip makes out of <code class="whole">with_field</code>, if mask and position are constants:</p>
+
+<figure class="code"><figcaption><span class="file">inline.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> PORT_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40013800</span>)
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">set_divider</span>(uint32_t divider)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    PORT_CONTROL = <span class="t-fn">with_field</span>(PORT_CONTROL, PORT_DIVIDER_MASK, PORT_DIVIDER_POS, divider);
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - inline.c | sed -n &#x27;/^set_divider:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+set_divider:
+	ldr	r2, .L3
+	ldr	r3, [r2, #2048]
+	bfi	r3, r0, #16, #12
+	str	r3, [r2, #2048]
+	bx	lr</samp></pre></figure>
+<p><code class="whole">r2</code> gets the address, and <code class="whole">ldr</code> reads the register. (The compiler has divided the address into two parts, 0x40013000 and 2048 = 0x800.) Of all the functions, masks and shifts, one single instruction is left between reading and writing: <code class="whole">bfi</code>, <em>bit field insert</em>. It puts the lowest 12 bits of <code class="whole">r0</code> to place 16 in <code class="whole">r3</code>. The clear way of writing costs nothing.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">reg |= 2u &lt;&lt; 4;</code> is to set the field PARITY to <code class="whole">10</code>. When does this go wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>never</span><span class="fb" hidden>Try it with <code class="whole">11</code> as the old value.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>if the lower bit of the field was already 1, for example with <code class="whole">11</code></span><span class="fb" hidden>Yes. <code class="whole">|</code> can only add ones. <code class="whole">11 | 10</code> remains <code class="whole">11</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>if the register is <code class="whole">volatile</code></span><span class="fb" hidden>This does not change the calculation.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With fields: first empty the place, and then put in the new number.</p></details></fieldset>
+
+<h2 id="reserved-bits">Reserved bits</h2>
+<p>In the table, there are bits without a name: <em>reserved</em>. They belong to nobody. Why not simply ignore them?</p>
+<p>There are two kinds of danger. First: in the <em>next</em> version of the chip, this bit could have a meaning. A program that has always written a 1 there would suddenly switch on something that nobody knows. Second: some of these bits already do something today. The maker uses them for testing, and says nothing about it.</p>
+<p>So the rule is: <strong>leave reserved bits as they are.</strong> Read, change only your own bits, write back. Never write a constant for the whole register, unless you have built the reserved bits into it with their reset value.</p>
+<p>There is one exception: if the manual says explicitly what must be written there, for example &quot;must be written as 0&quot;, then do that.</p>
+<p>Let us look at a real peripheral. In each Cortex-M3, there is a small counter called <em>SysTick</em>. Its register LOAD contains the starting value, and only has 24 bits. The upper eight are reserved. What happens if one writes ones everywhere? (In a real program, this would break the rule from above. Here, on the emulator, it is an experiment.) We also try it with the register CONTROL of a serial port of the board:</p>
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">reserved.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> SYSTICK_LOAD (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E014</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> UART1_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40005008</span>)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    SYSTICK_LOAD = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="9">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;SysTick LOAD &quot;</span>, SYSTICK_LOAD);
+</span><span class="ln" data-n="10">    UART1_CONTROL = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="11">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;UART1 CONTROL&quot;</span>, UART1_CONTROL);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -kernel reserved.elf</kbd>
+SysTick LOAD  0x00ffffff
+UART1 CONTROL 0x0000007f</samp></pre></figure>
+<p>What was written is not what one reads. In these two registers, the reserved bits do not exist in the hardware. There is no memory for them, and they read as 0. (In others, they do exist, as in our CONTROL.) (This is also a good trick for finding out how many bits a register really has.)</p>
+<p>This has an unpleasant consequence. If you want to wait 20,000,000 beats with SysTick, the number does not fit into 24 bits (at most 16,777,215). There is no error message. The upper bits are simply missing, and it waits for 3,222,784 beats instead. So a driver must check the range <em>before</em> writing.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The value does not fit</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">toolarge.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t control = <span class="t-num">0x2000</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> clock = <span class="t-num">72000000</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">int</span> divider = clock / <span class="t-num">9600</span>;            <span class="t-com">/* 7500: too large for 12 bits */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    control = <span class="t-fn">with_field</span>(control, PORT_DIVIDER_MASK, PORT_DIVIDER_POS, divider);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wanted %u, in the register %u\n&quot;</span>, divider,
+</span><span class="ln" data-n="12">           (<span class="t-key">unsigned</span>)<span class="t-fn">get_field</span>(control, PORT_DIVIDER_MASK, PORT_DIVIDER_POS));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic toolarge.c -o toolarge</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic toolarge.c -o toolarge">Copy</button></div><div class="cmd"><code>./toolarge</code><button type="button" class="copy" data-copy="./toolarge">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>wanted 7500, in the register 3404</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> with 115200, everything works. With 9600, only garbage arrives.</p>
+<p><strong>Why:</strong> 7500 needs 13 bits. <code class="whole">with_field</code> has cut off the uppermost one. This has protected the neighbours, but the speed is wrong.</p>
+<p><strong>How to avoid it:</strong> check first: <code>if (divider &gt; (PORT_DIVIDER_MASK &gt;&gt; PORT_DIVIDER_POS)) return false;</code>. The largest value of a field is always <code class="whole">mask &gt;&gt; pos</code>.</p>
+</section>
+
+<h2 id="exactly-as-wide-as-the-register">Exactly as wide as the register</h2>
+<p>A register has a fixed width, often 32 bits. So the type must be exactly as wide: <code class="whole">uint32_t</code>, and not <code class="whole">unsigned int</code> or even <code class="whole">long</code>. On a Cortex-M3, <code class="whole">unsigned int</code> and <code class="whole">unsigned long</code> also have 32 bits. But the same header is often used elsewhere, too: on a chip with 16 bits, <code class="whole">unsigned int</code> is too small. And in a test on your PC, <code class="whole">unsigned long</code> has 64 bits, so one access would reach over two registers.</p>
+<p>And always <strong>unsigned</strong>. A shift such as <code class="whole">1 &lt;&lt; 31</code> with a signed <code class="whole">int</code> is undefined behaviour, because the result does not fit. <code class="whole">1u &lt;&lt; 31</code> is all right. In headers of chip makers, you therefore see <code class="whole">1UL &lt;&lt; 31</code> or <code class="whole">0x80000000U</code>. (They are only made for the chip, where <code class="whole">unsigned long</code> has 32 bits.)</p>
+<p>The width of the <em>access</em> also matters. With many chips, some registers may only be written with 32 bits. If you write a single byte into them, there is a bus fault, or the byte is copied to all four places. The manual says so with words like &quot;This register can only be accessed by words (32-bit)&quot;. (On Arm, a <em>word</em> means 32 bits, and a <em>half-word</em> 16.)</p>
+<p>Four kinds of registers behave differently when reading and writing. In the manual, letters say so:</p>
+<table>
+<thead>
+<tr>
+  <th>Letters</th>
+  <th>Meaning</th>
+  <th>In C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">rw</code></td>
+  <td>read and write</td>
+  <td><code class="whole">volatile uint32_t</code></td>
+</tr>
+<tr>
+  <td><code class="whole">r</code></td>
+  <td>only read, for example a state</td>
+  <td><code class="whole">const volatile uint32_t</code></td>
+</tr>
+<tr>
+  <td><code class="whole">w</code></td>
+  <td>only write. What one reads is worthless</td>
+  <td><code class="whole">volatile uint32_t</code>, and never use <code class="whole">|=</code>, because it reads first</td>
+</tr>
+<tr>
+  <td><code class="whole">rc_w1</code></td>
+  <td>read, and set bits back to 0 by writing a 1 there</td>
+  <td>see the <span class="soon" title="This chapter is not written yet">next chapter</span></td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">const volatile</code> looks like a contradiction, but it is exactly right: <em>you</em> may not change it (<code class="whole">const</code>), but somebody else does (<code class="whole">volatile</code>).</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Names that prevent mistakes</span></p><p>Take the names from the manual, letter by letter, even if you do not like them. Then one can search for them in both places. Always add the peripheral in front: <code class="whole">PORT_ON</code>, and not only <code class="whole">ON</code>. And never write bare numbers such as <code class="whole">reg |= 0x40;</code> in the program. After three weeks, nobody knows any more what 0x40 was.</p>
+</section>
+
+<section class="box box-under-the-hood"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg> Under the hood <span class="box-title">One bit, one wire</span></p><p>Why are the bits packed so densely, although addresses are not scarce? Because each bit of a register is a real wire in the chip. Bit 6 of CONTROL leads to the circuit that decides about stop bits. If one writes the register, the core puts 32 voltages onto 32 wires at the same moment, and the peripheral stores them. It would be a waste to use such a big transport for one single bit.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Would bit-fields in a structure not be much nicer?</span></p><p><code class="whole">port-&gt;parity = 2;</code> looks wonderful. In <a href="08-07-bit-fields.html">Bit-fields</a>, you saw that the compiler decides about their arrangement. For registers, there is a second problem: you no longer see when it reads and when it writes. The details follow in <span class="soon" title="This chapter is not written yet">Register structs and vendor headers</span>. Until then: masks and shifts. You find these in nearly all professional code.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-position-from-the-mask">The position from the mask</h2><span class="tag">Deeper</span></summary><p>Giving both the mask and the position is unnecessary: the position is contained in the mask, namely as the number of zeros at its right end. GCC has a function for this, <code class="whole">__builtin_ctz</code> (<em>count trailing zeros</em>). With a constant mask, it is already calculated when compiling:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ctz.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> <span class="t-fn">FIELD_GET</span>(mask, reg)    (((reg) &amp; (mask)) &gt;&gt; <span class="t-fn">__builtin_ctz</span>(mask))
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> <span class="t-fn">FIELD_PREP</span>(mask, value) (((uint32_t)(value) &lt;&lt; <span class="t-fn">__builtin_ctz</span>(mask)) &amp; (mask))
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> DIVIDER_MASK <span class="t-num">0x0FFF0000u</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> PARITY_MASK  <span class="t-num">0x00000030u</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-com">/* 0x2000 after the reset, and ON */</span>
+</span><span class="ln" data-n="13">    uint32_t control = <span class="t-num">0x2001</span> | <span class="t-fn">FIELD_PREP</span>(DIVIDER_MASK, <span class="t-num">312</span>) | <span class="t-fn">FIELD_PREP</span>(PARITY_MASK, <span class="t-num">2</span>);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)control);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">FIELD_GET</span>(DIVIDER_MASK, control),
+</span><span class="ln" data-n="17">           (<span class="t-key">unsigned</span>)<span class="t-fn">FIELD_GET</span>(PARITY_MASK, control));
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ctz.c -o ctz</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ctz.c -o ctz">Copy</button></div><div class="cmd"><code>./ctz</code><button type="button" class="copy" data-copy="./ctz">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0x01382021
+312 2</samp></pre></figure></div></div></div>
+<p>Macros with these names exist in the Linux kernel, and similar ones in Zephyr. There, they also check when compiling whether a constant fits into its field.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="single-bits-with-an-address-of-their-own">Single bits with an address of their own</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Bit-banding:</strong> the Cortex-M3 has a curious ability. For the first megabyte of the RAM and of the peripherals, there is a second area in which each single <em>bit</em> has an address of its own. Writing 1 there sets exactly this bit, in one step. For bit <code class="whole">b</code> of the byte at <code class="whole">0x40000000 + n</code>, the address is <code>0x42000000 + n * 32 + b * 4</code>. Newer cores no longer have this.</li>
+<li><strong>Order:</strong> accesses to <code class="whole">volatile</code> registers take place in the order of the program. With normal memory in between, the compiler may move things. And between two <em>different</em> buses, the later write can arrive first. For such cases, there is the instruction <code class="whole">dsb</code> (see <a href="13-14-memory-ordering.html">Memory ordering</a>).</li>
+<li><strong><code class="whole">with_field</code> as a function or as a macro:</strong> as <code class="whole">static inline</code>, the types are checked, and each argument is evaluated only once. As a macro, an argument could be evaluated twice. If this argument is a register, it is then read twice, without anybody noticing.</li>
+<li><strong>The value of an assignment:</strong> in <code class="whole">a = REG = 5;</code>, the compiler may read <code class="whole">REG</code> again in order to get the value for <code class="whole">a</code>, but it need not (section 6.5.16 of the C standard leaves this open, in a footnote even explicitly for <code class="whole">volatile</code>). So never use the value of such an assignment.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Take it apart</span></h3><p>Without a computer: what does the number <code class="whole">0x0EA6206B</code> mean for the register CONTROL from this chapter? On or off, send, receive, parity, stop bits, divider? And there is something that ought not to be. Then check with this program:</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t c = <span class="t-num">0x0EA6206B</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, (c &amp; PORT_ON) != <span class="t-num">0</span>, (c &amp; PORT_SEND) != <span class="t-num">0</span>, (c &amp; PORT_RECEIVE) != <span class="t-num">0</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">get_field</span>(c, PORT_PARITY_MASK, PORT_PARITY_POS));
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, (c &amp; PORT_STOP_TWO) != <span class="t-num">0</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">get_field</span>(c, PORT_DIVIDER_MASK, PORT_DIVIDER_POS));
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The last two digits, <code class="whole">6B</code>, are <code class="whole">0110 1011</code>. And 0xEA6 is 14 · 256 + 10 · 16 + 6.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 1 0
+2
+1
+3750</samp></pre></figure>
+<ul>
+<li><code class="whole">1011</code>: ON is 1, SEND is 1, RECEIVE is 0. And bit 3 is 1, although it is reserved, and is 0 after the reset! Somebody has overwritten it.</li>
+<li><code class="whole">0110</code>: PARITY is <code class="whole">10</code>, even. STOP is 1, so two stop bits.</li>
+<li>The divider is 3750. With 36 MHz, this makes 9600 bits per second.</li>
+</ul>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Set it up</span></h3><p>Complete <code class="whole">port_settings</code>. It calculates the value for CONTROL out of the present one: switched on, with sender and receiver, the wanted parity, one stop bit, and the divider for the speed. The divider is <code class="whole">clock / speed</code>, rounded down. Reserved bits remain. The first test should give <code class="whole">0x01382007</code>, and the second one <code class="whole">0x0EA6202F</code>. If the divider is 0 or does not fit into its field, it returns <code class="whole">false</code>, and changes nothing.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* parity: PORT_PARITY_NONE, _EVEN or _ODD */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">port_settings</span>(uint32_t *control, uint32_t clock, uint32_t speed, uint32_t parity)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)control;
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)clock;
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)speed;
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)parity;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">test</span>(uint32_t control, uint32_t clock, uint32_t speed, uint32_t parity)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> ok = <span class="t-fn">port_settings</span>(&amp;control, clock, speed, parity);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s 0x%08X\n&quot;</span>, ok ? <span class="t-str">&quot;ok    &quot;</span> : <span class="t-str">&quot;refuse&quot;</span>, (<span class="t-key">unsigned</span>)control);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">36000000</span>, <span class="t-num">115200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="26">    <span class="t-fn">test</span>(<span class="t-num">0x0FFF2078</span>, <span class="t-num">36000000</span>, <span class="t-num">9600</span>, PORT_PARITY_EVEN);
+</span><span class="ln" data-n="27">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">36000000</span>, <span class="t-num">1200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="28">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">9600</span>, <span class="t-num">115200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>In the second test, there are old values in all fields. So a simple <code class="whole">|=</code> is not enough.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">parity</code> is already in the right place. So the field is emptied, and then <code class="whole">| parity</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;port.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* parity: PORT_PARITY_NONE, _EVEN or _ODD */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">port_settings</span>(uint32_t *control, uint32_t clock, uint32_t speed, uint32_t parity)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    uint32_t divider = clock / speed;
+</span><span class="ln" data-n="9">    uint32_t c = *control;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (divider == <span class="t-num">0</span> || divider &gt; PORT_DIVIDER_MASK &gt;&gt; PORT_DIVIDER_POS) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    c = (c &amp; ~PORT_PARITY_MASK) | parity;
+</span><span class="ln" data-n="15">    c = <span class="t-fn">with_field</span>(c, PORT_DIVIDER_MASK, PORT_DIVIDER_POS, divider);
+</span><span class="ln" data-n="16">    c &amp;= ~PORT_STOP_TWO;
+</span><span class="ln" data-n="17">    c |= PORT_ON | PORT_SEND | PORT_RECEIVE;
+</span><span class="ln" data-n="18">    *control = c;
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">test</span>(uint32_t control, uint32_t clock, uint32_t speed, uint32_t parity)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">bool</span> ok = <span class="t-fn">port_settings</span>(&amp;control, clock, speed, parity);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s 0x%08X\n&quot;</span>, ok ? <span class="t-str">&quot;ok    &quot;</span> : <span class="t-str">&quot;refuse&quot;</span>, (<span class="t-key">unsigned</span>)control);
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">36000000</span>, <span class="t-num">115200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="32">    <span class="t-fn">test</span>(<span class="t-num">0x0FFF2078</span>, <span class="t-num">36000000</span>, <span class="t-num">9600</span>, PORT_PARITY_EVEN);
+</span><span class="ln" data-n="33">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">36000000</span>, <span class="t-num">1200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="34">    <span class="t-fn">test</span>(<span class="t-num">0x00002000</span>, <span class="t-num">9600</span>, <span class="t-num">115200</span>, PORT_PARITY_NONE);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ok     0x01382007
+ok     0x0EA6202F
+refuse 0x00002000
+refuse 0x00002000</samp></pre></figure></div></div></div>
+<p>In the second test, bit 3 (reserved) was 1 before, and is still 1 afterwards. This is right: it is not our business.</p>
+</details><p>Save your program as <code>my-work/16-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong mode</span></h3><p>Each pin of a chip has a field of two bits in the register MODE, which says what the pin is used for. There are four possibilities: 00 input, 01 output, 10 and 11 for other purposes. Pin 0 uses the bits 1 and 0, pin 1 the bits 3 and 2, and so on up to pin 15. The function should change the mode of one pin. Repair it.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">set_mode</span>(uint32_t reg, <span class="t-key">unsigned</span> <span class="t-key">int</span> pin, uint32_t mode)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> reg | mode &lt;&lt; pin;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    uint32_t reg = <span class="t-num">0xC000000F</span>;              <span class="t-com">/* pins 0, 1 and 15: 11 */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">5</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="15">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">0</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="17">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">15</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Two mistakes: at which bit does the field of pin 5 begin? And what about the old value?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint32_t <span class="t-fn">set_mode</span>(uint32_t reg, <span class="t-key">unsigned</span> <span class="t-key">int</span> pin, uint32_t mode)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> pos = pin * <span class="t-num">2</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> (reg &amp; ~(<span class="t-num">3u</span> &lt;&lt; pos)) | (mode &amp; <span class="t-num">3u</span>) &lt;&lt; pos;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    uint32_t reg = <span class="t-num">0xC000000F</span>;              <span class="t-com">/* pins 0, 1 and 15: 11 */</span>
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">5</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="17">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">0</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="19">    reg = <span class="t-fn">set_mode</span>(reg, <span class="t-num">15</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%08X\n&quot;</span>, (<span class="t-key">unsigned</span>)reg);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0xC000040F
+0xC000040E
+0x0000040E</samp></pre></figure></div></div></div>
+<p>Such registers with one small field for each pin exist in most chips. The calculation <code class="whole">pin * width</code> is the most frequent one in drivers for pins.</p>
+</details><p>Save your program as <code>my-work/16-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">A decoder for the command line</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 VALUE HIGH LOW</code> prints the number in the bits HIGH to LOW of VALUE, first in hexadecimal, then in decimal, then in binary with exactly as many places as the field has bits: <code class="whole">0x138 312 000100111000</code>. VALUE has 32 bits at most, and is read with base 0 (so <code class="whole">0x...</code> or decimal). It must be 31 &gt;= HIGH &gt;= LOW &gt;= 0. Otherwise, <code>Usage: ex4 VALUE HIGH LOW</code> on stderr and 2.</p>
+<p>Pay attention to the case of all 32 bits: <code class="whole">./ex4 0xFFFFFFFF 31 0</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>The width is <code class="whole">high - low + 1</code>. A mask with 32 ones is not <code class="whole">(1u &lt;&lt; 32) - 1</code>, because this shift is undefined.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">unsigned</span> <span class="t-key">long</span> largest, uint32_t *value)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">unsigned</span> <span class="t-key">long</span> n = <span class="t-fn">strtoul</span>(text, &amp;end, <span class="t-num">0</span>);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || text[<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span> || errno != <span class="t-num">0</span> || n &gt; largest) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    *value = (uint32_t)n;
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    uint32_t value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">    uint32_t high = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    uint32_t low = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (argc != <span class="t-num">4</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], UINT32_MAX, &amp;value) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">31</span>, &amp;high)
+</span><span class="ln" data-n="29">        || !<span class="t-fn">parse</span>(argv[<span class="t-num">3</span>], <span class="t-num">31</span>, &amp;low) || high &lt; low) {
+</span><span class="ln" data-n="30">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 VALUE HIGH LOW\n&quot;</span>);
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    uint32_t width = high - low + <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">    uint32_t field = value &gt;&gt; low &amp; (UINT32_MAX &gt;&gt; (<span class="t-num">32</span> - width));
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%X %u &quot;</span>, (<span class="t-key">unsigned</span>)field, (<span class="t-key">unsigned</span>)field);
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (uint32_t i = width; i &gt; <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="39">        <span class="t-fn">putchar</span>(field &gt;&gt; (i - <span class="t-num">1</span>) &amp; <span class="t-num">1u</span> ? <span class="t-str">&#x27;1&#x27;</span> : <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 0x01382037 27 16</code><button type="button" class="copy" data-copy="./ex4 0x01382037 27 16">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0x01382037 27 16)</span></figcaption><pre tabindex="0"><samp>0x138 312 000100111000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0xFFFFFFFF 31 0)</span></figcaption><pre tabindex="0"><samp>0xFFFFFFFF 4294967295 11111111111111111111111111111111</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0x01382037 5 4)</span></figcaption><pre tabindex="0"><samp>0x3 3 11</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5 2 3; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 VALUE HIGH LOW</samp></pre></figure></div></div></div>
+<p><code>UINT32_MAX &gt;&gt; (32 - width)</code> makes a mask with <code class="whole">width</code> ones at the right end, also for 32. (The width is at least 1, so one never shifts by 32.)</p>
+</details><p>Save your program as <code>my-work/16-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The table as data</span></h3><p>Write <code class="whole">ex5.c</code>: a decoder that knows the table of the manual as <em>data</em>. For each field, there is one entry with name, highest bit, lowest bit, and the value after reset. <code class="whole">./ex5 VALUE</code> prints each field of CONTROL in the order from bit 0 upwards, as <code class="whole">NAME = NUMBER</code> in decimal. Behind fields that are <em>not</em> reserved, nothing more follows. Reserved ones are only printed if they differ from the reset value, as <code>reserved 3 = 1, should be 0</code>, or <code>reserved 15 to 7 = 65, should be 64</code>. If all reserved bits are right, the last line is <code class="whole">reserved: ok</code>. Wrong use: <code class="whole">Usage: ex5 VALUE</code> on stderr and 2.</p>
+<p>With <code class="whole">0x01382037</code>, it is: ON 1, SEND 1, RECEIVE 1, PARITY 3, STOP 0, DIVIDER 312, reserved ok.</p>
+<p>Check at the start of the program that the table has neither gaps nor overlaps: each of the 32 bits belongs to exactly one entry. If not, <code class="whole">table is wrong</code>, and 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the check, calculate the mask of each entry, and collect them with <code class="whole">|</code>. If one of them has a bit in common with those collected before, there is an overlap. In the end, <code class="whole">0xFFFFFFFF</code> must be there.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> field {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *name;                   <span class="t-com">/* NULL: reserved */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">int</span> high;
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> low;
+</span><span class="ln" data-n="11">    uint32_t after_reset;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> field control[] = {
+</span><span class="ln" data-n="15">    {<span class="t-str">&quot;ON&quot;</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;SEND&quot;</span>, <span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;RECEIVE&quot;</span>, <span class="t-num">2</span>, <span class="t-num">2</span>, <span class="t-num">0</span>}, {NULL, <span class="t-num">3</span>, <span class="t-num">3</span>, <span class="t-num">0</span>},
+</span><span class="ln" data-n="16">    {<span class="t-str">&quot;PARITY&quot;</span>, <span class="t-num">5</span>, <span class="t-num">4</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;STOP&quot;</span>, <span class="t-num">6</span>, <span class="t-num">6</span>, <span class="t-num">0</span>}, {NULL, <span class="t-num">15</span>, <span class="t-num">7</span>, <span class="t-num">0x40</span>},
+</span><span class="ln" data-n="17">    {<span class="t-str">&quot;DIVIDER&quot;</span>, <span class="t-num">27</span>, <span class="t-num">16</span>, <span class="t-num">0</span>}, {NULL, <span class="t-num">31</span>, <span class="t-num">28</span>, <span class="t-num">0</span>}
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">enum</span> { FIELDS = <span class="t-key">sizeof</span> control / <span class="t-key">sizeof</span> control[<span class="t-num">0</span>] };
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* The largest number that fits into the field. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">static</span> uint32_t <span class="t-fn">largest</span>(<span class="t-key">const</span> <span class="t-key">struct</span> field *f)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> UINT32_MAX &gt;&gt; (<span class="t-num">31</span> - (f-&gt;high - f-&gt;low));
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* Every bit must belong to exactly one entry. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">table_is_right</span>(<span class="t-key">const</span> <span class="t-key">struct</span> field *fields, size_t count)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    uint32_t seen = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="34">        uint32_t mask = <span class="t-fn">largest</span>(&amp;fields[i]) &lt;&lt; fields[i].low;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> ((seen &amp; mask) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        seen |= mask;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> seen == UINT32_MAX;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-com">/* true if it is reserved and wrong. */</span>
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">print_field</span>(<span class="t-key">const</span> <span class="t-key">struct</span> field *f, uint32_t reg)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    uint32_t value = reg &gt;&gt; f-&gt;low &amp; <span class="t-fn">largest</span>(f);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (f-&gt;name != NULL) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s = %u\n&quot;</span>, f-&gt;name, (<span class="t-key">unsigned</span>)value);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (value == f-&gt;after_reset) {
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-fn">printf</span>(<span class="t-str">&quot;reserved %u&quot;</span>, f-&gt;high);
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (f-&gt;high != f-&gt;low) {
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot; to %u&quot;</span>, f-&gt;low);
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-fn">printf</span>(<span class="t-str">&quot; = %u, should be %u\n&quot;</span>, (<span class="t-key">unsigned</span>)value, (<span class="t-key">unsigned</span>)f-&gt;after_reset);
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="67">    <span class="t-key">bool</span> wrong = <span class="t-key">false</span>;
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">if</span> (!<span class="t-fn">table_is_right</span>(control, FIELDS)) {
+</span><span class="ln" data-n="70">        <span class="t-fn">printf</span>(<span class="t-str">&quot;table is wrong\n&quot;</span>);
+</span><span class="ln" data-n="71">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">unsigned</span> <span class="t-key">long</span> n = argc == <span class="t-num">2</span> ? <span class="t-fn">strtoul</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">0</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || n &gt; UINT32_MAX) {
+</span><span class="ln" data-n="78">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 VALUE\n&quot;</span>);
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; FIELDS; i++) {
+</span><span class="ln" data-n="82">        wrong = <span class="t-fn">print_field</span>(&amp;control[i], (uint32_t)n) || wrong;
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">if</span> (!wrong) {
+</span><span class="ln" data-n="85">        <span class="t-fn">printf</span>(<span class="t-str">&quot;reserved: ok\n&quot;</span>);
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="88">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 0x01382037</code><button type="button" class="copy" data-copy="./ex5 0x01382037">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x01382037)</span></figcaption><pre tabindex="0"><samp>ON = 1
+SEND = 1
+RECEIVE = 1
+PARITY = 3
+STOP = 0
+DIVIDER = 312
+reserved: ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x0EA6206B)</span></figcaption><pre tabindex="0"><samp>ON = 1
+SEND = 1
+RECEIVE = 0
+reserved 3 = 1, should be 0
+PARITY = 2
+STOP = 1
+DIVIDER = 3750</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0x20FF)</span></figcaption><pre tabindex="0"><samp>ON = 1
+SEND = 1
+RECEIVE = 1
+reserved 3 = 1, should be 0
+PARITY = 3
+STOP = 1
+reserved 15 to 7 = 65, should be 64
+DIVIDER = 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 VALUE</samp></pre></figure></div></div></div>
+<p>Debuggers do exactly this. The makers of the chips publish the tables as files in the format <em>SVD</em>, and the debugger shows each field by its name. The same files are used to generate headers.</p>
+</details><p>Save your program as <code>my-work/16-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The field MODE has the bits 9 to 8. What is its mask?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">2u &lt;&lt; 8</code></span><span class="fb" hidden>This is only bit 9.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span><code class="whole">3u &lt;&lt; 8</code></span><span class="fb" hidden>Yes. Two ones, moved to place 8.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">9u &lt;&lt; 8</code></span><span class="fb" hidden>The numbers of the bits are not a value.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A field with n bits has the mask <code class="whole">((1u &lt;&lt; n) - 1) &lt;&lt; pos</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">with_field</code> first calculate <code class="whole">reg &amp; ~mask</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>in order to delete the reserved bits</span><span class="fb" hidden>They are not in the mask, so they remain.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because the register is <code class="whole">volatile</code></span><span class="fb" hidden>This has nothing to do with it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>in order to remove the old number before the new one goes in</span><span class="fb" hidden>Yes. Otherwise, old ones would remain standing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">|</code> can only add ones.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The manual says: &quot;Bits 31:8 reserved, must be kept at reset value.&quot; What do you do?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>read, change only your bits, write back</span><span class="fb" hidden>Yes. Then the others stay as they were.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>always write 0 there</span><span class="fb" hidden>The reset value could be something else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>nothing, the hardware ignores them</span><span class="fb" hidden>Perhaps today, but not in the next version.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What belongs to nobody is left alone.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why <code class="whole">1u &lt;&lt; 31</code>, and not <code class="whole">1 &lt;&lt; 31</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is faster</span><span class="fb" hidden>The machine code is the same.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>With a signed <code class="whole">int</code>, the result does not fit, and this is undefined</span><span class="fb" hidden>Yes. 2³¹ is one more than the largest <code class="whole">int</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">volatile</code> only works with unsigned types</span><span class="fb" hidden>It works with all of them.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For bits, always use unsigned types.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You set DIVIDER to 5000, but the field has 12 bits. What is in the register afterwards?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>5000</span><span class="fb" hidden>It needs 13 bits.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>4095, the largest value</span><span class="fb" hidden>Nobody limits it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>904</span><span class="fb" hidden>Yes. 5000 - 4096. The uppermost bit is cut off, without a message.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So check before writing: <code class="whole">value &lt;= mask &gt;&gt; pos</code>.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A register often contains several fields. The table in the manual says which bits belong to what.</li>
+<li>For each field, there are a position and a mask. Getting out: <code class="whole">(reg &amp; mask) &gt;&gt; pos</code>. Putting in: empty first, and then <code class="whole">|</code>.</li>
+<li>Read once, calculate everything in a variable, write once.</li>
+<li>Reserved bits stay as they are.</li>
+<li>Check whether a value fits into its field. Cutting off happens silently.</li>
+<li><code class="whole">volatile uint32_t</code>, unsigned, exactly as wide as the register.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>set a bit</td>
+  <td><code class="whole">reg |= BIT;</code></td>
+</tr>
+<tr>
+  <td>delete a bit</td>
+  <td><code class="whole">reg &amp;= ~BIT;</code></td>
+</tr>
+<tr>
+  <td>test a bit</td>
+  <td><code class="whole">if (reg &amp; BIT)</code></td>
+</tr>
+<tr>
+  <td>read a field</td>
+  <td><code class="whole">(reg &amp; MASK) &gt;&gt; POS</code></td>
+</tr>
+<tr>
+  <td>change a field</td>
+  <td><code>reg = (reg &amp; ~MASK) | (value &lt;&lt; POS &amp; MASK);</code></td>
+</tr>
+<tr>
+  <td>largest value</td>
+  <td><code class="whole">MASK &gt;&gt; POS</code></td>
+</tr>
+<tr>
+  <td>only for reading</td>
+  <td><code class="whole">const volatile uint32_t</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>&quot;Read, change, write back&quot;: three steps. As long as nobody else is there, this is perfect. But what if an interrupt comes between the first and the third step, and changes the same register? And why does <code class="whole">|=</code> do exactly the wrong thing with some registers, although it only sets one bit? These are the <span class="soon" title="This chapter is not written yet">hazards</span> of registers.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-03-registers-and-bit-masks"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-02-inside-a-microcontroller.html"><small>Previous</small>Inside a microcontroller</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

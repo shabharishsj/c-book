@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-03 (Registers and bit masks)**.
+**Write 16-04 (Register hazards)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-03, widths of SysTick LOAD and UART CONTROL: tried out in QEMU. Bit-banding: general knowledge.
 - 16-02, Busicom, Ted Hoff and the 4004 (read): en.wikipedia.org/wiki/Intel_4004; the first single-chip microcontroller: en.wikipedia.org/wiki/Microcontroller. Identity numbers, bus fault and counters: tried out in QEMU. Clock numbers of the STM32F103: general knowledge.
 - 16-01, registers of the board mps2-an385: tried out in QEMU 10.2.1 (LEDs 0x40028000, 100 Hz counter 0x40028014); names as in Arm's Application Note AN385 (not read, only named).
 - 15-99, the heating in Lappeenranta, October and November 2016: theregister.co.uk/2016/11/09/finns_chilling_as_ddos_knocks_out_building_control_system, privacyinternational.org/examples/858, seclists.org/dataloss/2016/q4/140 (search results; the reports differ about how long it lasted, so the chapter does not say)
@@ -568,6 +569,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | event loop of the service | visitors are guests, the room must stay warm | (a rule, not an analogy) | 15-99 |
 | register | a letter box without a bottom, with a cable behind it | reading can give something different from what was written | 16-01 |
 | chip, bus, peripherals | a small town with house numbers | in a town, the workshops open by themselves | 16-02 |
+| field and mask | a stencil over a board with 32 switches | the processor always writes all 32 at once | 16-03 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -761,6 +763,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-99 | thermostat 10: module `server`, `timerfd` and `signalfd` in one loop, test from outside, process group with `setpgid`, firewall |
 | 16-01 | firmware, microcontroller, core, pin, hardware register, memory-mapped I/O, QEMU, emulator, mps2-an385, board.h and sim.c (PC) or chip.c (chip), main loop without end, `-trace "led_change*"` |
 | 16-02 | flash, RAM, bus, peripheral, memory map, bus fault, clock, crystal, PLL, divider, clock enabling, reset, watchdog, tiny.h (simulated chip), say.h (`say`, `say_hex`, `say_number`, `stop`), [Deeper] wait states, APB, [Expert] errata |
+| 16-03 | register table, field, position and mask, `get_field`, `with_field`, reserved bits, reset value, `bfi`, `rw`, `r`, `w`, `rc_w1`, word (32 bits on Arm), [Deeper] `__builtin_ctz`, `FIELD_GET`, [Expert] bit-banding, SVD files |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -951,6 +954,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-99 | what must run must not depend on what would be nice to have | restarting always helps | true story: the cold flats of Lappeenranta |
 | 16-01 | the same firmware on the PC and on the chip; only change your own bit | firmware needs `printf` to show that it runs | question: how many computers are in your home? |
 | 16-02 | clock first, then set up, then use; count minus one | a register that reads 0 means a broken chip | true story: seven chips become four |
+| 16-03 | empty the field, then put in; read once, write once; check whether it fits | reserved bits can be ignored | puzzle: what does 0x01382037 mean? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1218,7 +1222,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-01-blink-a-simulated-led | Blink a simulated LED | reviewed
   - Note: Start Part 16 by blinking a simulated LED through a register; startup code and linker scripts follow in 16-08 and 16-09. Confirm the QEMU board (such as mps2-an385) works before writing this chapter.
 - 16-02-inside-a-microcontroller | Inside a microcontroller | reviewed
-- 16-03-registers-and-bit-masks | Registers and bit masks | todo
+- 16-03-registers-and-bit-masks | Registers and bit masks | reviewed
 - 16-04-register-hazards | Register hazards | todo
 - 16-05-register-structs-and-vendor-headers | Register structs and vendor headers | todo
 - 16-06-datasheets-and-pins | Datasheets and pins | todo
