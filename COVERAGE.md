@@ -749,7 +749,7 @@ Before finishing a chapter, check its text against its lines here and update the
 16-13 | reviewed | interrupt basics, before timers and DMA
 16-13 | reviewed | a first SysTick interrupt
 16-13 | reviewed | sharing a flag with main
-16-99 | todo | part project and mixed revision quiz
+16-99 | reviewed | part project and mixed revision quiz
 
 ## Part 17: Embedded peripherals
 17-01 | todo | GPIO

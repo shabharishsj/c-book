@@ -1,0 +1,24 @@
+#ifndef APP_H
+#define APP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "device.h"
+
+enum { APP_LINE = 40 };
+
+/* Everything that the program remembers. */
+struct app {
+    struct thermostat thermostat;
+    uint32_t last_minute;               /* when the last minute began, in ms */
+    char line[APP_LINE + 1];
+    int length;
+    bool too_long;
+};
+
+void app_start(struct app *a);
+
+/* One round of the main loop. Never waits. false: there was nothing to do. */
+bool app_round(struct app *a);
+
+#endif

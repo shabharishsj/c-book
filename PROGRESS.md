@@ -1,10 +1,10 @@
 # Progress
 
 ## Next step
-**Write 16-99 (Part 16 wrap-up)**: thermostat 11 on the chip, tried out: board.h with chip.c and sim.c, print.c, app.c.
+**Write 17-01 (GPIO; a driver tested against simulated registers)**. Part 16 is finished.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v10 is in 15-99 (module ring, events, recorder, network service). v11 (16-99) starts from there: only the library control moves onto the chip.
+Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
 
 ## Approvals and feedback
 - 2026-12-31: "complete the chapter 16": 16-12, 16-13 and 16-99 written in one session, each one checked, reviewed and committed on its own.
@@ -124,6 +124,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-99, Voyager 1, November 2023 to April 2024 (seen in a search): science.nasa.gov/blogs/voyager/2024/04/04/engineers-pinpoint-cause-of-voyager-1-issue-are-working-on-solution, blogs.nasa.gov/voyager/2024/04, spectrum.ieee.org/voyager-1. Distance and time of travel: general knowledge.
 - 16-13, DYSEAC and SEAC, 1954 (seen in a search): nvlpubs.nist.gov/nistpubs/sp958-lide/086-089.pdf; the truck, and the Linux counter that starts 5 minutes before the overflow (INITIAL_JIFFIES): general knowledge. Everything else tried out in QEMU with -icount shift=5.
 - 16-12, Intel HEX, 1973, Intellec, paper tape (seen in a search): en.wikipedia.org/wiki/Intel_HEX. The BIN file of 536,870,916 bytes was really made once (513M); the check script limits files to 64 MB, so the chapter shows only readelf. Flash times and cycles, SWD, flash loader: general knowledge.
 - 16-11, newlib and Cygnus Support, first GNU cross toolchains (seen in a search): en.wikipedia.org/wiki/Newlib; picolibc, Keith Packard, 2019 (seen in a search): github.com/picolibc. Cygwin and the business with support: general knowledge. Everything else tried out with newlib 4.6.0 (Ubuntu package), GCC 14.2 for Arm and QEMU 10.2.1.
@@ -350,6 +351,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-99: thermostat 11 ran only in QEMU, never on a real board. Characters that arrive faster than one per millisecond would be lost there; the chapter says so.
 - 16-13: the race before `wfi`, tail-chaining and jitter are only described.
 - 16-12: the commands for OpenOCD and st-flash were not run (no board). GDB's `load` was tried with QEMU.
 - 16-11: `_reent`, `__malloc_lock`, RTT and SWO are only described. In the newlib of Ubuntu, `%zu` prints `zu`, also in the large library (tried).
@@ -600,6 +602,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | C library for chips | a kitchen with open pipes and cables | a stub that does nothing is perhaps noticed only months later | 16-11 |
 | program files | a removal van, a row of furniture, numbered packets | a row can have gaps, a BIN file cannot | 16-12 |
 | interrupt | the doorbell while cooking | you decide when you go, the core goes at once | 16-13 |
+| border to the hardware | (a rule, not an analogy) | - | 16-99 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -804,6 +807,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-11 | newlib, newlib-nano, syscall stub, `_write`, `_read`, `_sbrk`, `-nostartfiles`, specs file (`nano`, `nosys`, `rdimon`), `-u _printf_float`, lib.ld (`heap_begin`, `heap_end`), stubs.c, buffer of `printf` on the heap, semihosting, `bkpt 0xAB`, request 4, [Deeper] `_reent`, `__malloc_lock`, [Expert] `iprintf`, picolibc, RTT, SWO |
 | 16-12 | image, BIN, HEX, record, type, checksum of a record, page, sector, erase, flash wear, SWD, debug probe, flash loader, `load`, `compare-sections`, `monitor`, OpenOCD, `--gap-fill`, `--pad-to`, read-out protection, [Deeper] joining HEX files, [Expert] UF2, ECC, XIP, option bytes |
 | 16-13 | polling, interrupt, interrupt handler (ISR), SysTick CONTROL, LOAD, VALUE, systick.h (`systick_start`), eight saved registers, flag, two counters with one writer each, torn time, `now - last >= period`, overflow after 49.7 days, `wfi`, [Deeper] `cpsid` before `wfi`, [Expert] `EXC_RETURN`, `IPSR`, tail-chaining, `COUNTFLAG`, jitter |
+| 16-99 | thermostat 11: board.h with chip.c, sim.c and a test board, app.c, print.c (`%T`), kept settings in `.noinit`, reset by software (`0xE000ED0C`), `__assert_func`, soft `double` (`__aeabi_d...`), `nm -S` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1005,6 +1009,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-11 | the library formats, you connect `_write`, `_read`, `_sbrk`; end debug messages with a new line; no semihosting in the finished device | without `malloc` in the program, no heap is needed | demo: one `printf`, seven missing functions |
 | 16-12 | erase, write, check; a BIN file has no address; keep each ELF file | writing to flash replaces the old value | puzzle: 476 bytes become half a gigabyte |
 | 16-13 | note it, and go; delete the flag first, then work; values that belong together: lock, copy, unlock | a volatile flag counts events | question with numbers: ten presses, three seen |
+| 16-99 | a library that only calculates runs everywhere; one header is the border to the device | a program for a chip can only be tested on the chip | true story: Voyager 1 and the lost memory chip |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1284,7 +1289,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-12-images-and-flashing | Images and flashing | reviewed
 - 16-13-interrupt-basics | Interrupt basics | reviewed
   - Note: Teach interrupt basics before timers (17-03) and DMA (17-13).
-- 16-99 Part 16 wrap-up - todo
+- 16-99 Part 16 wrap-up - reviewed
   - Project: thermostat v11: registers, running in QEMU
 
 ### Part 17: Embedded peripherals
