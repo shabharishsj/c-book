@@ -490,15 +490,17 @@ In our `mini.c`, a task was asleep or not. FreeRTOS knows four states:
 - **Suspended**: somebody has taken it out of the game with `vTaskSuspend`. No time and no event wakes it, only `vTaskResume`.
 
 ```flow alt="States of a task. Ready becomes running when the scheduler chooses it. Running becomes ready when a more important task is ready, blocked when it waits for a time or an event, and suspended with vTaskSuspend. Blocked and suspended become ready again."
-Ready -the scheduler chooses it-> Running
-Running -a more important one is ready-> Ready
-Running -vTaskDelay-> Blocked
-Blocked -the time has come-> Ready
-Running -vTaskSuspend-> Suspended
-Suspended -vTaskResume-> Ready
+Ready: could run -the scheduler chooses it-> Running
+Running -> Does it call vTaskDelay?
+Does it call vTaskDelay? -yes-> Blocked, until the time has come, then ready
+Does it call vTaskDelay? -no-> Does somebody call vTaskSuspend?
+Does somebody call vTaskSuspend? -yes-> Suspended, until vTaskResume, then ready
+Does somebody call vTaskSuspend? -no-> Is a more important task ready?
+Is a more important task ready? -yes-> Ready again
+Is a more important task ready? -no-> It goes on running
 ```
 
-There is no arrow from *blocked* to *running*. When the time has come, a task only becomes ready. Whether it really runs is decided by the scheduler. If a more important one is running, it has to wait on.
+There is no direct way from *blocked* to *running*. When the time has come, a task only becomes ready. Whether it really runs is decided by the scheduler. If a more important one is running, it has to wait on.
 
 This program looks at the states of two tasks. One of them is always busy, the other one nearly always asleep:
 

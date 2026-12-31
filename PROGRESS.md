@@ -1,10 +1,10 @@
 # Progress
 
 ## Next step
-**Write 19-99 (Part 19 wrap-up: thermostat 14 with FreeRTOS tasks)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 20-01 (Error handling)**. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
+Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
 
 ## Approvals and feedback
 - 2026-12-31: "continue finishing part 19 as much as you can", with the source of FreeRTOS in FreeRTOS-LTS/: several chapters in a row, each one checked, reviewed and committed on its own.
@@ -63,6 +63,7 @@ Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: thermostat 14 is in 19-99 (code/19-99-wrap-up); its parts run on the PC without tasks and on the chip as FreeRTOS tasks. Drawings of Part 19 were looked at in the browser; in timelines, short pieces lose their labels, so draw them in steps, not to scale.
 - 2026-12-31: the FreeRTOS source (LTS 202604) stays out of git: .gitignore. tools/booklib.py: consoles get $FREERTOS, and `needs="FreeRTOS"` skips them without it. Selftest and all 239 chapters passed (six of them only when run alone, because the computer was busy).
 - 2026-12-31: --fill does not refresh the output of a console block with match= as long as the pattern still fits. After changing such an example, empty its output first, then --fill. (Done for 11-02 to 12-05; one output in 12-05 was out of date.)
 - 2026-12-31: tools/booklib.py: core dumps are still off in the checks, but a chapter may switch them on with `ulimit -c` (needed for 12-03). The selftest and all 134 chapters passed.
@@ -398,6 +399,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-99: thermostat 14 ran only in QEMU. The time of the I2C bus (0.9 ms) is calculated, not measured.
 - 19-13: commercial checkers are only named. The rules are described in our own words, because their text is protected.
 - 19-12: OpenOCD, real probes, logic analysers, RTT, SWO, ETM and MTB are only described (no board). Attaching, watchpoints and packets were tried with the GDB server in QEMU.
 - 19-11: no signature was checked on the chip; secure boot, fuses and libraries for chips are only described. SHA-256 was compared with sha256sum for 0, 13, 55, 56 and 1000 bytes.
@@ -448,6 +450,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 15-13: the two sentences about I2C and SPI in the in-firmware box (no such device was connected).
 - 15-12: no real serial device was connected. `serial_open` was only compiled; `usbipd-win`, `picocom`, `dialout` and the USB latency timer come from documentation and general knowledge.
 - 13-23: the sizes on Windows are described, not run. Those of the Cortex-M were asked from arm-none-eabi-gcc (-dM -E).
+- Browser check of Part 19, 2026-12-31 (built-in browser): links of all 14 pages, phone width (375) and desktop width, dark mode, all drawings.
 - Browser check of Part 13, 2026-12-31 (built-in browser): links of all 23 pages, phone width (375) and desktop width, dark and light mode, diagrams and quizzes.
 - 13-21: AddressSanitizer of GCC 15 does not know %w32d, so one program runs without sanitizers. A wrong size for free_sized is not noticed by glibc 2.43 or ASan (tried).
 - 13-18 to 13-22: the older versions of GCC and glibc in the tables come from their lists of changes. Only GCC 15.2 and glibc 2.43 were run.
@@ -979,6 +982,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-11 | cryptographic hash, SHA-256 (sha256.h), private and public key, signature, RSA with small numbers, Ed25519, `openssl pkeyutl`, secure boot, fuses, root of trust, chain of trust, rollback protection, HMAC (one paragraph), encryption (one line), Cyber Resilience Act, [Expert] same k in ECDSA |
 | 19-12 | debug port, SWD, JTAG, debug probe, GDB server, OpenOCD, attaching to a running device, watchpoints and their number, remote protocol (`$m0,4#fd`), stopping is dangerous, ring of events, logic analyser, oscilloscope, sampling rate, aliasing, trigger, [Deeper] ETM, MTB, DWT |
 | 19-13 | MISRA C, rule and directive, mandatory, required, advisory, `cppcheck --addon=misra`, deviation with four answers, `--inline-suppr`, CERT C, BARR-C (names), ISO 26262, IEC 62304, DO-178C (names), [Deeper] decidable and undecidable |
+| 19-99 | thermostat 14: post.h (`post_send`, `post_receive`, boxes), control.c, talk.c, saver.c, post-pc.c and post-rtos.c, main.c with `plan`, supervisor, `board_task`, mutex for the I2C bus, test-control.c |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1225,6 +1229,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-11 | a CRC is against accidents, a signature against people; everybody checks, one signs; a signature never expires | a right CRC proves who made it | broken program: the forged image with a right CRC |
 | 19-12 | follow the signal from the peripheral to the code; the debugger stops the core, not the world; too few samples give a wrong picture without a word | stopping the core stops the device | a device that hangs, found with nine commands |
 | 19-13 | less language, fewer mistakes; break a rule properly, with a reason; each change can bring in a new mistake | a program that follows all rules has no mistakes | broken program: 50 km/h backwards |
+| 19-99 | divide by deadlines and by "may it wait?"; each piece of data has one owner; the control waits for no answer | one task per function | three wishes that would stop the loop |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1558,7 +1563,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 19-11-trusted-firmware | Trusted firmware | reviewed
 - 19-12-hardware-debugging | Hardware debugging | reviewed
 - 19-13-misra-c | MISRA C | reviewed
-- 19-99 Part 19 wrap-up - todo
+- 19-99 Part 19 wrap-up - reviewed
   - Project: thermostat v14: FreeRTOS tasks
 
 ### Part 20: Good practice

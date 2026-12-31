@@ -579,14 +579,14 @@ high:   has it at 108
 
 `high` wanted the bus at 2 and got it at 108. It is the most important task, and it had to wait for more than 100 milliseconds. The lock itself was only held for 5 milliseconds of work.
 
-```timeline alt="Without inheritance: low runs from 0 to 3 and has the bus, middle runs from 3 to 106, low runs from 106 to 108, and only then high runs."
-unit: ms
-high | 2-3 wants the bus, 108-110 has it
-middle | 3-106 works for a long time
-low | 0-3 has the bus, 106-108 finishes
+```timeline alt="Without inheritance: low has the bus, high begins to wait for it, then middle runs for a long time, then low finishes, and only then high gets the bus."
+unit: steps
+low | 0-3 has the bus, 9-11 finishes
+middle | 3-9 works for a long time
+high | 2-11 waits for the bus, 11-13 has it
 ```
 
-(At 2 and at 108, `high` runs only for an instant, too short to be drawn. At 2, it asks for the bus and goes to sleep again, and `low` goes on until 3. `middle` ends at 106 and not at 103, because the ticks also take a little time.)
+(This drawing is not to scale: `middle` works for 100 milliseconds. It ends at 106 and not at 103, because the ticks also take a little time.)
 
 Look at who waits for whom. `high` waits for `low`, because `low` has the bus. This is planned. `low` waits for `middle`, because `middle` is more important. This is also correct. But together, it means that `high` waits for `middle`, although it is more important, and the two have nothing to do with each other. The order of the priorities is turned round. This is called **priority inversion**.
 

@@ -442,14 +442,14 @@ There are three new functions:
 
 And now something important: `&s` in `run_sensor` is the address of a local variable. In the chapter about FreeRTOS tasks, this was a mistake. Here, it is right, because `xQueueSend` *copies* the bytes at once. When the function returns, the sample is in the queue, and `s` can be used for something else.
 
-```timeline alt="The sensor works at 0, 100 and 200 for a moment and sends. Directly afterwards, the display runs and receives. In between, both are blocked."
-unit: ms
-sensor | 0-5 sends, 100-105 sends, 200-205 sends
-display | 5-15 receives, 105-115 receives, 205-215 receives
-idle task | 15-100 sleeps, 115-200 sleeps
+```timeline alt="The sensor works for a moment every 100 milliseconds and sends. Directly afterwards, the display runs and receives. In between, both are blocked."
+unit: steps
+sensor | 0-2 sends, 8-10 sends, 16-18 sends
+display | 2-4 receives, 10-12 receives, 18-20 receives
+idle task | 4-8 nothing to do, 12-16 nothing to do
 ```
 
-(So that one can see them, the short pieces are drawn longer than they are. In reality, sending takes a few microseconds.)
+(This drawing is not to scale. In reality, sending and receiving take a few microseconds, and the time between them 100 milliseconds.)
 
 ::: mental-model The hatch between kitchen and dining room
 In a restaurant, there is a hatch in the wall, with room for eight plates. The cook puts a finished plate there, and goes on cooking. The waiter takes the plate that has been there for the longest time. The two need not meet, and they need not work equally fast.

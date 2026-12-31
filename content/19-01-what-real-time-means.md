@@ -200,12 +200,10 @@ display: worst 33 ms, deadline 200 ms ok
 
 For this device, the valve is the most important job, because too much pressure is dangerous. And it is the only one that is late, and very late. Follow the first milliseconds, and you see why:
 
-```timeline alt="The valve runs from 0 to 1, the buttons from 1 to 3, the display from 3 to 33. The valve is due again at 10, 20 and 30, but it runs only at 33, 34 and 35."
+```timeline alt="The display draws from 3 to 33. The valve is due at 10, but it has to wait until 33. Then it runs three times in a row, for 10, 20 and 30."
 unit: ms
-valve is due | 0-1 due, 10-11 due, 20-21 due, 30-31 due
-valve runs | 0-1 runs, 33-36 three times
-buttons run | 1-3 runs
-display runs | 3-33 draws everything
+display | 3-33 draws everything
+valve | 10-33 is due but has to wait, 33-36 runs
 ```
 
 At 10, the valve is due. But the loop is in the middle of the display, and nobody else gets a turn before the drawing is finished. This is at 33. Then the valve runs for its 1 millisecond, so it is finished at 34. The response time is 34 − 10 = 24 milliseconds.

@@ -867,7 +867,7 @@ Before finishing a chapter, check its text against its lines here and update the
 19-12 | reviewed | logic analyser basics
 19-13 | reviewed | MISRA C overview
 19-13 | reviewed | rules, deviations and tools
-19-99 | todo | part project and mixed revision quiz
+19-99 | reviewed | part project and mixed revision quiz
 
 ## Part 20: Good practice
 20-01 | todo | error handling

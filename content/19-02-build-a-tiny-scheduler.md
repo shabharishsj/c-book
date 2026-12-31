@@ -530,7 +530,7 @@ And look at how the tasks are written: each has its own loop, from top to bottom
 ```timeline alt="Task A runs from 0 to 2, then pendsv changes, task B runs from 3 to 5, pendsv changes, and task A goes on from 6 to 8."
 unit: steps
 task A | 0-2 prints 1, 6-8 prints 2
-pendsv | 2-3 A to B, 5-6 B to A, 8-9 A to B
+pendsv | 2-3 to B, 5-6 to A, 8-9 to B
 task B | 3-5 prints 100, 9-11 prints 200
 ```
 
