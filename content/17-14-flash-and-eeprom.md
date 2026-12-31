@@ -1,17 +1,17 @@
 # Flash and EEPROM
 
-In February 2021, the car maker Tesla recalled 134,951 cars. Nothing was wrong with the brakes or the motor. The large touchscreen in the middle was failing, and with it the picture of the camera for driving backwards, and the switches for the heating of the windscreen.
+In February 2021, the car maker Tesla had to call back 134,951 cars for a repair. Nothing was wrong with the brakes or the motor. The large touchscreen in the middle was failing, and with it the picture of the camera for driving backwards, and the switches for the heating of the windscreen.
 
-The reason was a memory chip of 8 gigabytes, soldered into the computer behind the screen. The software wrote its log files onto it, day and night, whenever the car was awake. Nobody had made a mistake in these files. But flash memory does not last for ever. Each cell can be erased and written only a certain number of times. After some years, more and more cells were worn out, and one day, the computer could not start any more.
+The reason was a flash chip of 8 gigabytes, soldered into the computer that drives the screen. The software wrote onto it all the time, whenever the car was awake: notes about everything that happened, so that one could look for faults later. But flash memory does not last for ever. Each cell can be erased and written only a certain number of times. After some years, more and more cells were worn out, and one day, the computer could not start any more.
 
-The cars were not old. The memory was used up. And one could have calculated this in advance, with a few multiplications, before the first car was built.
+The cars were not old. Only this one chip was worn out, and had to be replaced. And one could have calculated this in advance, with a few multiplications, before the first car was built.
 
 In this chapter, you learn this calculation. And you build a small store for settings that treats the flash gently, and that survives even if the power fails in the worst possible moment.
 
 ::: goals
-- Say what flash, EEPROM and FRAM are good for
+- Say what flash and EEPROM are good for, and what they cannot do
 - Calculate how long a memory lasts
-- Store a changing value without wearing out the flash (wear levelling)
+- Store a changing value so that the flash lasts as long as possible
 - Survive a power failure during writing
 - Avoid writing altogether, where possible
 :::
@@ -26,13 +26,21 @@ In this chapter, you learn this calculation. And you build a small store for set
 | time for one write | 20 to 100 µs, erasing 1 ms to 1 s | about 5 ms | as fast as RAM |
 | price | already there | a small additional chip | expensive |
 
+(**FRAM** is a newer kind of memory, also as a separate chip. It works with tiny crystals that can be switched back and forth, and hardly wears out. But it is expensive, and small.)
+
 You know flash from [Images and flashing](16-12-images-and-flashing.md): erased means all ones, writing only makes zeros, erasing works only by pages. **EEPROM** (*electrically erasable programmable read-only memory*) is its older relative. One can change single bytes in it. Inside, the old content of the cell is erased first, and this is why it takes so long. Many small chips have a few hundred bytes of it, and there are separate ones with I2C, as you have seen in [I2C](17-11-i2c.md).
 
-Why do they wear out at all? In each cell, a tiny group of electrons sits behind an insulating layer, as thin as some dozens of atoms. For writing and erasing, they are pressed through this layer with a high voltage. Each time, a little remains stuck in it. At some time, a cell can no longer be distinguished: is it a 0 or a 1? Reading, on the other hand, costs nothing.
+Why do they wear out at all? Each cell stores a tiny electric charge behind a very thin wall. If the charge is there, one reads a 0, and otherwise a 1. For writing and erasing, the charge is pressed through the wall with a high voltage. Each time, the wall suffers a little. At some time, it no longer holds the charge, or too much is stuck in it. Then nobody can say any more whether the cell contains a 0 or a 1. Reading, on the other hand, costs nothing.
 
 ### The calculation
 
-How long does a memory last? `cycles x places / writes per day`:
+How long does a memory last? Three numbers decide:
+
+- **cycles:** how many times one place can be erased and written again (from the data sheet)
+- **places:** over how many places one spreads the writes
+- **writes per day**
+
+The result in days is `cycles x places / writes per day`. (This is for the simple case in which each write also needs an erase, because the place is already full.)
 
 ```c file=lifetime.c std=gnu17
 #include <stdio.h>
@@ -61,17 +69,17 @@ flash, 1 place, 5 times per day         5.48 years
 flash, 100 places, once per minute      1.90 years
 ```
 
-The first line is a week. A device that notes its operating time each minute in the same flash page is dead after a week. The last line shows the way out: spread the writes over many places.
+The first line of the output is about a week. So suppose that a device notes its operating time each minute, always at the same place, and erases the page each time before. After a week, this page is worn out. The last line shows the way out: spread the writes over many places.
 
 ::: mental-model The visitors' book
 A visitors' book lies at the entrance of a museum. If everybody wrote in the first line and rubbed out the name before with an eraser, the paper would have a hole after a few hundred visitors. So everybody writes in the next free line. Only when the page is full does one take a new sheet. If you want to know who was the last one here, look for the last line that is filled in.
 
-**Where this breaks down:** a book has an end. In the flash, one goes back to the first page after the last one, and erases it. But by then, it has been used only once for hundreds of names.
+**Where this breaks down:** a book has an end. In the flash, one goes back to the first page after the last one, erases it, and begins again. But one such erase now serves hundreds of names, and not only one.
 :::
 
 ## A store that treats the flash gently [Core]
 
-This is the plan. We take two pages. Each save writes a new **entry** behind the last one, and nothing is erased. Only when the page is full do we erase the *other* page, and go on there. This is called **wear levelling**.
+This is the plan. We take two pages. Each save writes a new **entry** behind the last one, and nothing is erased. Only when the page is full do we erase the *other* page, and go on there. This is called **wear levelling**: the wear is spread evenly.
 
 An entry consists of three numbers: a **sequence number** that goes up with each save, the value, and a check number. When loading, the entry with the highest sequence number among all *valid* ones counts.
 
@@ -117,13 +125,13 @@ void store_save(uint32_t value);
 #include "flash.h"
 #include "store.h"
 
-/* An entry: three words, one behind the other. */
+/* An entry: three words, one behind the other. ENTRY is 3, their number. */
 enum { SEQUENCE, VALUE, CHECK, ENTRY };
 
 enum { ENTRIES = WORDS / ENTRY };
 
 #define ERASED 0xFFFFFFFFu
-#define SECRET 0x5A5A1234u              /* so that all zeros are not valid */
+#define EXTRA 0x5A5A1234u               /* so that all zeros are not valid */
 
 struct place {
     int page;
@@ -134,7 +142,7 @@ struct place {
 
 static uint32_t check_of(uint32_t sequence, uint32_t value)
 {
-    return (sequence * 31 + value) * 31 ^ SECRET;
+    return (sequence * 31 + value) * 31 ^ EXTRA;
 }
 
 /* Looks for the newest valid entry in all pages. */
@@ -204,7 +212,8 @@ void store_save(uint32_t value)
 
 Go through `store_save` slowly, and ask at each line: *what if the power fails exactly now?*
 
-- After writing the sequence number or the value: the check number is still `FFFFFFFF`. The entry is not valid, and loading finds the old one. Nothing is lost except the new value.
+- Before the check number, no matter whether during or after the first two writes: the check number is still `FFFFFFFF`. The entry is not valid, and loading finds the old one. Nothing is lost except the new value.
+- *During* the writing of the check number: only some of its bits have arrived. So it is wrong, and the entry is not valid either.
 - During erasing: it is the *other* page that is being erased. The newest entry is safe in the page that has just become full.
 - After writing the check number: the new entry is valid. Everything is done.
 
@@ -212,7 +221,7 @@ So there is no moment in which both are lost. This is the most important propert
 
 ## Pulling the plug at every moment [Core]
 
-This sounds good. But is it true? On a real device, one would have to pull the plug at the right microsecond. With a fake flash, it is easy. It counts every action, and at the wished one, the "power fails": the action is only half done, and nothing works after that until the restart.
+This sounds good. But is it true? On a real device, one would have to pull the plug at the right microsecond. With a fake flash, it is easy. It counts every action (writing one word or erasing one page), and at the wished one, the "power fails": the action is only half done, and nothing works after that until the restart.
 
 ```c file=fake-flash.h
 #ifndef FAKE_FLASH_H
@@ -365,7 +374,7 @@ int main(void)
 1000 saves, erased 49 and 50 times
 ```
 
-So the power has failed once at every single action of these 50 saves, and never was anything lost. And then: 1000 saves, and each page was erased only about 50 times. With one place that is erased each time, it would have been 1000 times. Here, the pages are tiny. With real pages of 2 KB, 170 entries fit into one. So a flash with 10,000 cycles then lasts for 2 x 170 x 10,000 = 3.4 million saves.
+50 saves are 150 words, and 4 erases come on top, so 154 actions. The power has failed once at every single one of them, and never was anything lost except the value that was just being written. And then: 1000 saves, and each page was erased only about 50 times. With one place that is erased each time, it would have been 1000 times. Here, the pages are tiny. A real page has perhaps 2048 bytes, and an entry 12. So 170 entries fit into one page, and 340 into both. With 10,000 cycles, this is enough for 340 x 10,000 = 3.4 million saves.
 
 ```quiz
 Q: The power fails while `store_save` is erasing the other page. What does `store_load` find after the restart?
@@ -386,23 +395,23 @@ Wear levelling makes the memory last longer. But often, one can write much less 
 - **Leave it out.** Does anybody ever read this log?
 
 ::: mistake Saved a million times on the first day
-**What you see:** a device works for three days. Then it forgets its settings at every start.
+**What you see:** a new device works for one day. The next morning, it has forgotten its settings, and it forgets them again after every start.
 
-**Why:** `store_save(&settings)` is in the main loop, "to be on the safe side". It comes by 1000 times per second. Without the comparison with the old value, or with a value that changes all the time (such as a time stamp in the same structure), a page is worn out within hours.
+**Why:** somebody has put the saving into the main loop, "to be on the safe side". It comes by 1000 times per second. If the saved data contain something that changes all the time, such as the present time, the comparison with the old value does not help. Then 3.4 million saves are used up after 3400 seconds, so in less than an hour.
 
 **How to avoid it:** never save because of the *time*, but because of an *event*. In the test, count the erases, as our fake does. After a simulated day, the number must be what you have calculated.
 :::
 
 ::: mistake The settings of the old version
-**What you see:** after a software update, the device has completely absurd settings: a target of 16,777 degrees.
+**What you see:** after a software update, the device has completely absurd settings: a target of 6,553.6 degrees.
 
-**Why:** the new version has one more member in `struct settings`. The bytes in the flash are from the old one, and their check number is right. But now, each of them means something different.
+**Why:** the new version has one more member in `struct settings`. The bytes in the flash are from the old one, and their check number is right. But the new program looks for the target at a place where something else was before. (6,553.6 are 65,536 tenths, a 1 that was moved by two bytes.)
 
 **How to avoid it:** put a **version number** into each entry. If it is an unknown one, take the start values. If it is a known older one, convert it. And check each value for whether it makes sense, even if the check number is right.
 :::
 
 ::: tip Think of the last day
-Write down the expected lifetime where everybody finds it: "5 saves per day, 340 places, 10,000 cycles: 1800 years." If somebody changes this later to "every minute", the comment is in the way, and that is what it is for.
+Write down the expected lifetime where everybody finds it: "5 saves per day, 340 entries in 2 pages, 10,000 cycles: 1800 years." Put it as a comment beside the code that saves. If somebody wants to change this later to "every minute", they read it, and calculate anew.
 :::
 
 ::: in-firmware The core stands still
@@ -419,7 +428,7 @@ If your program runs from the same flash that is being erased, the core cannot f
 
 For one number, `store.c` is enough. For ten different settings, there are two ways. Either one stores the whole structure each time. This is simple, and with a few dozen bytes, it is the best way. Or each entry gets a **key** in addition: "setting 3 is now 215". When loading, the last entry for each key counts.
 
-Then there is one more task. When the page is full, the *newest entry of each key* has to be copied into the new page, before the old one is erased. This is called **compaction** or *garbage collection*. And the order is again decisive: first copy everything, then write a sign "this page is complete", and only then erase the old one. You will build this in exercise 5.
+Then there is one more task. When the page is full, the *newest entry of each key* has to be copied into the new page, before the old one is erased. This is called **compaction** or *garbage collection*. And the order is again decisive: first copy everything, then write a sign "this page is complete", and only then erase the old one. You will build the copying in exercise 5. (There, the power does not fail, so the sign is not necessary.)
 
 There are ready-made libraries for this, and they have been tested by many people: *LittleFS* is a small file system that survives power failures. The makers of chips offer "EEPROM emulation". And Zephyr has *NVS*. After this chapter, you can read their documentation, and you know what they must be able to do.
 
@@ -428,7 +437,7 @@ There are ready-made libraries for this, and they have been tested by many peopl
 They run on the PC. Save your answers in `my-work/17-14/`.
 
 ::: exercise 1 How many days?
-What does this program print? Calculate it on paper, and say which of the three you would build.
+What does this program print? Calculate it on paper. Which of the three is good enough for a device that is to last for ten years?
 
 ```c file=ex1.c std=gnu17
 #include <stdio.h>
@@ -457,12 +466,12 @@ A day has 1440 minutes.
 1388 days
 ```
 
-Six days, a good year, and nearly four years. For a device that is to last for ten years, none of them is enough. Once per hour with two pages of 100 entries would be 83,333 days, more than 200 years.
+Six days, a good year, and nearly four years. So none of them is enough for ten years. Once per hour with two pages of 100 entries would be 83,333 days, more than 200 years.
 :::
 :::
 
 ::: exercise 2 Only when it is quiet
-Complete `saver_update`. It is called once per second with the present value. It must call `save` only if the value is different from the one saved last *and* has not changed for `QUIET` seconds. (So at the fifth call in a row with the same new value, if QUIET is 5.) At the beginning, 200 is saved.
+Complete `saver_update`. It is called once per second with the present value. It must call `save` only if the value is different from the one saved last *and* it has been the same in `QUIET` calls in a row. (So with QUIET 5, at the fifth call with the same new value.) At the beginning, 200 is saved. The program should print a single line, `second 11: saved 220`.
 
 ```c file=ex2-start.c std=gnu17 starter
 #include <stdio.h>
@@ -560,7 +569,7 @@ Six changes, and one write. The short jump to 200 and back does not cost anythin
 :::
 
 ::: exercise 3 The wrong order
-This store has only one place in each of two pages, and saves alternately. But if the power fails at a bad moment, *both* values are gone. Repair `save`. The program tries all four moments, and should print `survived 4 of 4`.
+This store has only one place in each of two pages, and saves alternately. But if the power fails at a bad moment, the last value is gone. Repair `save`. The program tries all four moments, and should print `survived 4 of 4`.
 
 ```c file=ex3-start.c std=gnu17 starter
 #include <stdbool.h>
@@ -708,9 +717,19 @@ The old entry need not be touched at all. As soon as the new one is valid, its h
 :::
 
 ::: exercise 4 Will it last?
-Write `ex4.c`, a planner. `./ex4 CYCLES PAGES PAGE_BYTES YEARS` gets the data of the flash (cycles for each page, number of pages that are used in turn, bytes for each page) and the wished lifetime in years. Standard input contains one line for each kind of entry: `NAME BYTES PER_DAY`, for example `target 12 5`. (PER_DAY may have decimals.) All entries are written one after the other into the same log.
+Write `ex4.c`, a planner. `./ex4 CYCLES PAGES PAGE_BYTES YEARS` gets the data of the flash (cycles for each page, number of pages that are used in turn, bytes for each page) and the wished lifetime in years. Standard input contains one line for each kind of entry: `NAME BYTES PER_DAY`, for example `target 12 5`: 12 bytes, 5 times per day. (PER_DAY may have decimals.) All entries are written one after the other into the same log.
 
-For each line, print which part of the writing it causes: `target: 60 bytes per day (3%)`, in the order of the input, rounded to whole numbers. Then `lasts N.N years`, and as the last line `ok` or `too short`. The lifetime is `CYCLES x PAGES x PAGE_BYTES / bytes per day / 365`. If nothing is written: `lasts for ever` and `ok`.
+For each line, print how many bytes it writes per day, and which part of all writing this is, in the order of the input, rounded to whole numbers. Then `lasts N.N years`, and as the last line `ok` if this is at least YEARS, or otherwise `too short`. The lifetime is `CYCLES x PAGES x PAGE_BYTES / bytes per day / 365`. If all PER_DAY are 0 (then all percentages are 0 as well), or if there is no line at all: `lasts for ever` and `ok`.
+
+For `./ex4 10000 2 2048 10` and the lines `target 12 5` and `hours 12 24`:
+
+```text
+target: 60 bytes per day (17%)
+hours: 288 bytes per day (83%)
+lasts 322.5 years
+ok
+```
+
 
 It returns 0 for `ok` and 1 for `too short`. All four arguments are whole numbers from 1 to 1,000,000,000, NAME has at most 15 characters, BYTES is from 1 to 1,000,000, PER_DAY from 0 to 100,000,000, and there are at most 50 lines. Wrong use: `Usage: ex4 CYCLES PAGES PAGE_BYTES YEARS` on stderr and 2. A wrong line, or too many: `line N: wrong` on stderr and 2.
 
@@ -814,7 +833,7 @@ The log alone causes 99 percent of the wear. Without it, the same flash lasts fo
 ::: challenge 5 A store with keys
 Write `ex5.c`, a store for several settings, with compaction. The simulated flash has 2 pages with SLOTS entries each. `./ex5 SLOTS` (2 to 100) reads commands from standard input:
 
-- `set KEY VALUE` (KEY 0 to 99, VALUE 0 to 9999): if the key already has this value, nothing happens. Otherwise, a new entry is written into the active page. If it is full, a compaction comes first: the newest value of each key (in the order of the keys) is copied into the other page. From then on, this one is active, and the old one is erased. If the page is still full after that, print `full`, and the value is not stored. (The value that is to be set is *not* yet considered in the compaction.)
+- `set KEY VALUE` (KEY 0 to 99, VALUE 0 to 9999): if the key already has this value, nothing happens. Otherwise, a new entry is written into the active page. If it is full, a compaction comes first: the newest value of each key (in the order of the keys) is copied into the other page. From then on, this one is active, and the old one is erased. If the page is still full after that, print `full`, and the value is not stored. (So during the compaction, the old value of this key is still copied. The new one is written after it.)
 - `get KEY`: prints `KEY = VALUE` or `KEY is not set`
 - `stats`: prints `used N of SLOTS, erased N`: how many entries there are in the active page, and how many times a page has been erased all in all.
 
@@ -1002,7 +1021,7 @@ why: A check number only proves that nothing has been damaged.
 - First write the new one completely, with a check number at the end. Only then may the old one go.
 - Write only for an event, only if something has changed, and wait until it is quiet.
 
-| Question | Answer |
+| Situation | Solution |
 |---|---|
 | a few settings, rarely changed | a store with two pages, or EEPROM |
 | many small values | with keys and compaction, or a ready library |

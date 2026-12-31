@@ -1,13 +1,13 @@
 #include "flash.h"
 #include "store.h"
 
-/* An entry: three words, one behind the other. */
+/* An entry: three words, one behind the other. ENTRY is 3, their number. */
 enum { SEQUENCE, VALUE, CHECK, ENTRY };
 
 enum { ENTRIES = WORDS / ENTRY };
 
 #define ERASED 0xFFFFFFFFu
-#define SECRET 0x5A5A1234u              /* so that all zeros are not valid */
+#define EXTRA 0x5A5A1234u               /* so that all zeros are not valid */
 
 struct place {
     int page;
@@ -18,7 +18,7 @@ struct place {
 
 static uint32_t check_of(uint32_t sequence, uint32_t value)
 {
-    return (sequence * 31 + value) * 31 ^ SECRET;
+    return (sequence * 31 + value) * 31 ^ EXTRA;
 }
 
 /* Looks for the newest valid entry in all pages. */

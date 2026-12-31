@@ -781,8 +781,8 @@ Before finishing a chapter, check its text against its lines here and update the
 17-12 | reviewed | frames and arbitration
 17-13 | reviewed | DMA
 17-13 | reviewed | transfer, half and complete events
-17-14 | todo | internal flash/EEPROM
-17-14 | todo | wear and wear levelling
+17-14 | reviewed | internal flash/EEPROM
+17-14 | reviewed | wear and wear levelling
 17-15 | todo | overviews: I2S
 17-15 | todo | SDIO
 17-15 | todo | Ethernet/lwIP
