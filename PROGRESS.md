@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-08 (Startup code)**.
+**Write 16-09 (Linker scripts)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-08, everything tried out with GCC 14.2 for Arm and QEMU 10.2.1. ECC, CPACR, boot pins: general knowledge.
 - 16-07, everything tried out with GCC 14.2 for Arm, binutils, gdb-multiarch and QEMU 10.2.1.
 - 16-06, electricity, pull-ups, open-drain, levels: general knowledge. The table of pins is invented, in the style of an STM32F103.
 - 16-05, two serial ports and the machine code: tried out with GCC 14.2 for Arm and QEMU. The excerpt in CMSIS style is modelled on the header of the STM32F103 (from memory, not copied).
@@ -342,6 +343,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-08: bootloader, boot pins and VTOR are only described here (Part 19 builds one).
 - 16-06: no real circuit was built. The programs simulate the pins.
 - 16-05: the excerpt from a vendor header was not compiled (the header is not installed).
 - 16-02: the STM32F103 is only described, never run. In QEMU, the program memory can be written to, unlike on a real chip (tried).
@@ -580,6 +582,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | register structure | the furniture plan of a hotel room | nobody in the room tells you that the plan is wrong | 16-05 |
 | voltage, current, resistor | water in pipes | an open wire does not leak, its voltage is undefined | 16-06 |
 | ELF file | a removal van with labelled boxes | the box .bss is empty | 16-07 |
+| vector table | the emergency plan at the door | the core goes to every address that is there, even a wrong one | 16-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -778,6 +781,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-05 | register structure, reserved members, `offsetof` check, `rev`, CMSIS, `__IO`, `_Pos`, `_Msk`, HAL, LL, `NVIC_EnableIRQ` (name only), [Deeper] `volatile` at the member, [Expert] SVD |
 | 16-06 | data sheet, reference manual, errata sheet, schematic, VCC, GND, resistor, LED in two ways, active low, Ohm's law, floating input, pull-up, pull-down, push-pull, open-drain, wired AND, alternate function, pins.h, [Deeper] levels, Schmitt trigger, [Expert] sum of currents |
 | 16-07 | host, target, toolchain, EABI, `-mcpu`, `-mthumb`, freestanding and hosted, `-nostdlib`, libgcc, `__aeabi_...`, ELF, flash = text + data, RAM = data + bss + stack, `addr2line`, `gdb-multiarch`, `target remote`, [Deeper] unsigned `char`, short `enum`, [Expert] `--gc-sections`, `-flto`, `-mfloat-abi` |
+| 16-08 | reset, vector table, `sp`, startup code, copying .data, clearing .bss, `weak`, `alias`, `used`, default function, NMI, HardFault, bootloader, `VTOR`, `.noinit`, `objcopy -O binary`, [Deeper] painting the stack, [Expert] `.init_array`, `CPACR` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -973,6 +977,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-05 | fill the gaps, check the last member; no bit-fields for registers | bit-fields change only one bit | question: 25 lines for five ports? |
 | 16-06 | an input must never float; hide active low in one function | an unconnected pin reads 0 | riddle: the lamp that feels your hand |
 | 16-07 | `const` saves RAM; keep the ELF file; `-lgcc` | without a library, nothing is linked at all | question: why can one not start this file? |
+| 16-08 | two words at the beginning; copy, clear, then main; no global variables before that | the compiler gives variables their starting value | riddle: 42 becomes 2779096485 |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1245,7 +1250,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 16-05-register-structs-and-vendor-headers | Register structs and vendor headers | reviewed
 - 16-06-datasheets-and-pins | Datasheets and pins | reviewed
 - 16-07-cross-compiling | Cross compiling | reviewed
-- 16-08-startup-code | Startup code | todo
+- 16-08-startup-code | Startup code | reviewed
 - 16-09-linker-scripts | Linker scripts | todo
 - 16-10-attributes-and-placement | Attributes and placement | todo
 - 16-11-a-small-c-library | A small C library | todo
