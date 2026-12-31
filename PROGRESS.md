@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 18-10 (Fixed point)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
+**Write 18-11 (CRC)**. nvic.h is in 18-01, barrier.h in 18-04, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority and 8 MPU regions, no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v12 is in 17-99 (code/17-99-wrap-up: board.h, chip.c, sim.c, app.c, keeper.c, i2c.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 18-10, Doom, 1993, `fixed_t`, `FixedMul`, m_fixed.c, processors without FPU (seen in a search): sources.debian.org/src/doom/1.10-16/linuxdoom-1.10/m_fixed.c, odamex.net/wiki/Fixed-point. Jack Volder and CORDIC, 1959: general knowledge.
 - 18-09, Michael Barr on the stack of the Toyota control unit, 94 against 41 percent, calls through pointers, about 350 library and assembly functions, recursion (seen in a search): homepage.cs.uiowa.edu/~tinelli/classes/181/Fall20/Papers/Barr13.pdf. 4096 bytes and the data beside the stack: general knowledge from the same testimony. Toyota disputes the conclusions.
 - 18-08, the Atlas of Manchester and Ferranti, 1962, supervisor and extracodes: general knowledge. Everything else tried in QEMU, which imitates privileges, both stacks, SVC and PendSV.
 - 18-07, Gary Kildall, Glenn Ewing of IMSAI and the BIOS of CP/M, 1976 (seen in a search): computerhistory.org/blog/gary-kildall-40th-anniversary-of-the-birth-of-the-pc-operating-system. Linux and Zephyr with tables of function pointers: general knowledge.
@@ -377,6 +378,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 18-10: the factor between float and fixed point was measured in QEMU, which counts instructions and not cycles.
 - 18-05: the costs of 10, 60 and 300 cycles are typical values, not measured (QEMU counts no cycles).
 - 18-04: the board has no data cache, so the cache is simulated on the PC. That a Cortex-M7 reorders accesses is only described.
 - 18-02: the latency was measured in QEMU, which does not count real cycles, so only the influence of the lock was shown.
@@ -672,6 +674,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | layers | the restaurant: guest, waiter, cook, store, farmer | in a program one can skip a layer, and nobody notices | 18-07 |
 | privileges | staff and guests in a hotel, the reception is `svc` | a guest finds the door locked, a program ends in the fault handler | 18-08 |
 | malloc and static memory | a car park without marked places, and a theatre with reserved seats | in C nobody stops you from writing behind the end of an array | 18-09 |
+| fixed point | paying in cents: the unit is not on the coin tray | a shop rounds rarely, a control loop a thousand times per second | 18-10 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -902,6 +905,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-07 | layer, HAL, translating, bus.h (`struct bus` with `exchange` and `context`), swapping while compiling, linking or running, thermometer.h, fake-bus.h (`fails_at`), callback upwards, knowledge points down and news goes up, vendor HAL below one's own border, [Deeper] the caller brings the memory |
 | 18-08 | privileged, unprivileged, thread mode, handler mode, `CONTROL`, `svc`, system call on a chip, frame (`frame[0]` to `frame[7]`), services.h, `naked`, `tst`, `ite`, MSP, PSP, `__builtin_frame_address`, PendSV, `ICSR`, [Deeper] `EXC_RETURN` values |
 | 18-09 | fragmentation, static allocation, no-heap.h (`#pragma GCC poison`), `--print-memory-usage`, two questions for each array, arena, high-water mark, stack.h (`stack_paint`, `stack_never_used`), reserve of a quarter, stack at the lower end of the RAM (low.ld), `MSPLIM` (name), memory budget, `heap_1` (name) |
+| 18-10 | raw value, scale, Q16.16, Q8.8, Q15, Q31, q16.h (`q16_mul`, `q16_div`, `Q16(x)`), saturation, `ssat`, filter that gets stuck, rounding against `>>`, -1 x -1 in Q15, [Deeper] sine table with straight lines, CORDIC (challenge) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1129,6 +1133,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 18-07 | calls go down, news goes up, each layer translates; a fake shares your mistakes about the manual | the more layers, the better | finished demo: three thermometers, one driver |
 | 18-08 | the core protects its registers only if the code has given up its privileges; a service must check everything | layers in the source protect while running | question with an experiment: a pointer stops the clock |
 | 18-09 | how many at most, and what with one more; calculate and measure the stack | free memory is usable memory | true story with two numbers: 41 or 94 percent |
+| 18-10 | divide after multiplying, multiply before dividing, 64 bits for the product; more bits inside than at the output | fixed point is less exact than float | riddle: 384 times 576 is 864 |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1440,7 +1445,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 18-07-driver-layers | Driver layers | reviewed
 - 18-08-privilege-and-two-stacks | Privilege and two stacks | reviewed
 - 18-09-memory-without-malloc | Memory without malloc | reviewed
-- 18-10-fixed-point | Fixed point | todo
+- 18-10-fixed-point | Fixed point | reviewed
 - 18-11-crc | CRC | todo
 - 18-12-staying-alive | Staying alive | todo
 - 18-13-decoding-a-hardfault | Decoding a HardFault | todo

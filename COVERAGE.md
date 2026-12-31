@@ -819,8 +819,8 @@ Before finishing a chapter, check its text against its lines here and update the
 18-08 | reviewed | MSP and PSP
 18-09 | reviewed | static allocation
 18-09 | reviewed | stack usage
-18-10 | todo | fixed-point and Q formats
-18-10 | todo | saturation
+18-10 | reviewed | fixed-point and Q formats
+18-10 | reviewed | saturation
 18-11 | todo | CRC
 18-11 | todo | bit by bit and by table
 18-12 | todo | watchdog
