@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 19-08 (Watching task stacks)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 19-09 (Bootloader)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -128,6 +128,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 19-08, canaries in mines, John Scott Haldane, 1890s, used in Britain until 1986; StackGuard, Crispin Cowan, 1998: general knowledge.
 - 19-07, Los Angeles, 14 September 2004, about 800 aircraft, forgotten restart, later a software change that resets the counter (seen in a search): spectrum.ieee.org/lost-radio-contact-leaves-pilots-on-their-own, npr.org/2004/09/16/3920635. Counting down from 2 to the power of 32 milliseconds (49.7 days) and the mobile phones: general knowledge.
 - 19-06, Mars Pathfinder, July 1997, Glenn Reeves of JPL, less than 18 hours, inheritance switched on (seen in a search): cs.cornell.edu/courses/cs614/1999sp/papers/pathfinder2.html, cs.unc.edu/~anderson/teach/comp790/papers/mars_pathfinder_long_version.html. Restarts seen before the start, "test what you fly": general knowledge from the same letter.
 - 19-05, Agner Krarup Erlang, telephone company of Copenhagen, 1909, and the average of 9 and 99 customers (M/M/1): general knowledge.
@@ -392,6 +393,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-08: the wall with the MPU between tasks, `PSPLIM` and `uxTaskGetSystemState` are only described.
 - 19-07: stream buffers from a handler and `xTimerPendFunctionCallFromISR` are only described.
 - 19-06: recursive mutex and priority ceiling are only described.
 - 19-05: the cost of a queue call in cycles is an estimate. Stream buffers and queue sets are only described.
@@ -712,6 +714,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | queue | the hatch between kitchen and dining room, with a bell | a plate exists only once, a queue copies | 19-05 |
 | mutex in an RTOS | the one key on the hook of a petrol station | one cannot see who is inside, and the lock does not know what it protects | 19-06 |
 | handler and task | Ben washes the dishes and leaves a note on Anna's door; the kitchen has room for one | in a family, two people can work at the same time | 19-07 |
+| neighbouring task stacks | coat racks without walls between them | an attendant would see that the rack is full | 19-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -955,6 +958,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-05 | `xQueueCreate`, `xQueueSend`, `xQueueReceive`, `portMAX_DELAY`, `uxQueueMessagesWaiting`, length of a queue, copies or pointers, pool of buffers with the queues `empty` and `full`, gatekeeper, one queue with `kind` and union, `xQueueOverwrite`, `xQueuePeek`, mailbox, [Deeper] stream buffer, message buffer, queue set, task notification (name) |
 | 19-06 | `xSemaphoreCreateMutex`, `xSemaphoreTake`, `xSemaphoreGive`, `pdTRUE`, counting semaphore, `xSemaphoreCreateCounting`, binary semaphore, priority inversion, priority inheritance, deadlock between tasks, fixed order of locks, `taskENTER_CRITICAL`, `vTaskSuspendAll` (one line), [Deeper] recursive mutex, [Expert] priority ceiling |
 | 19-07 | ISR, `xSemaphoreGiveFromISR`, `xQueueSendFromISR`, `portYIELD_FROM_ISR`, `configMAX_SYSCALL_INTERRUPT_PRIORITY`, event group (`xEventGroupCreate`, `xEventGroupSetBits`, `xEventGroupWaitBits`), software timer (`xTimerCreate`, `xTimerStart`, `xTimerStop`, `xTimerReset`), timer task, task notification (`vTaskNotifyGiveFromISR`, `ulTaskNotifyTake`), choosing the right tool, [Deeper] `xTimerPendFunctionCallFromISR` |
+| 19-08 | `configCHECK_FOR_STACK_OVERFLOW`, `vApplicationStackOverflowHook`, canary, `uxTaskGetStackHighWaterMark`, chain of frames with `-fstack-usage`, size = most used + 16 words + reserve, `-Wframe-larger-than`, `uxTaskGetSystemState` (name), [Deeper] wall with the MPU, `PSPLIM` (name) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1195,6 +1199,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-05 | a queue copies, and waiting at it costs nothing; a buffer has one owner; no length helps if the receiver is slower on average | a longer queue makes a slow receiver faster | broken program: time and value do not belong together |
 | 19-06 | mutex: who may use it? semaphore: has something happened? inheritance limits the waiting; a fixed order prevents the circle | a binary semaphore is as good as a mutex | true story: Pathfinder on Mars |
 | 19-07 | only interrupts with a number of 64 or more may call FreeRTOS, and 0 is the value after a reset; all timers share one task | the ending FromISR alone makes a call safe | table: the events of one second |
+| 19-08 | a stack that is too small damages the neighbour; a mark shows only what has happened, so add 16 words | the task with the small stack is the one that crashes | riddle: 215 becomes 589505315 |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1522,7 +1527,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 19-05-queues | Queues | reviewed
 - 19-06-locks-and-priority-inversion | Locks and priority inversion | reviewed
 - 19-07-events-timers-and-isr-safe-calls | Events, timers and ISR-safe calls | reviewed
-- 19-08-watching-task-stacks | Watching task stacks | todo
+- 19-08-watching-task-stacks | Watching task stacks | reviewed
 - 19-09-bootloader | Bootloader | todo
 - 19-10-firmware-update | Firmware update | todo
 - 19-11-trusted-firmware | Trusted firmware | todo

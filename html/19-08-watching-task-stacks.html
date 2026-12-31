@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 335">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watching task stacks - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="19-08" data-slug="19-08-watching-task-stacks">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 19: RTOS and production firmware <i>/</i> <b>Watching task stacks</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 19-08</p>
+<h1>Watching task stacks</h1><span class="huge" aria-hidden="true">19</span></div>
+<p>In a device, a task with the name <code class="whole">control</code> keeps the last 50 temperatures in a list. A second task, the logger, prints a line now and then. The two have nothing to do with each other. This is what the device says about its newest value, before the logger has run and after it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">newest value 215
+</span><span class="ln" data-n="2"><span class="t-com">##########</span>
+</span><span class="ln" data-n="3">newest value 589505315
+</span></code></pre></figure>
+<p>215 means 21.5 degrees. And 589505315? In decimal, this number says nothing. In hexadecimal, it is <code class="whole">0x23232323</code>, four times the same byte, and <code class="whole">0x23</code> is the character <code class="whole">#</code>. This is what the logger has printed. Its text stands in the middle of the list of temperatures.</p>
+<p>In the logger, there is no pointer that could be wrong, and no index that is too large. It only has a local array:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">char</span> line[<span class="t-num">600</span>];
+</span></code></pre></figure>
+<p>The array is used correctly. But the task was created with a stack of 128 words, and this is 512 bytes. So the array did not fit onto the stack. Nobody has checked this. The compiler does not know how large the stack is, and FreeRTOS does not know how large the array is.</p>
+<p>This is the most dangerous mistake with tasks, because it destroys <em>other</em> things. In this chapter, you learn to notice it at once, and to find the right size, so that it does not happen in the first place.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain what lies behind the end of a task's stack</li>
+<li>Let FreeRTOS check for full stacks, and know what this check overlooks</li>
+<li>Measure how much of a stack was used</li>
+<li>Calculate the depth of a chain of calls with the numbers of the compiler</li>
+<li>Choose a size, with a reserve that you can justify</li>
+</ul>
+</section>
+
+<h2 id="behind-the-end-of-the-stack">Behind the end of the stack</h2>
+<p>Here is the program:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">victim.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { VALUES = <span class="t-num">50</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t *history;                       <span class="t-com">/* the last temperatures, on the heap */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* BROKEN - do not copy: 600 bytes on a stack that has 512. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_logger</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> line[<span class="t-num">600</span>];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="17">    <span class="t-fn">memset</span>(line, <span class="t-str">&#x27;#&#x27;</span>, <span class="t-key">sizeof</span> line);
+</span><span class="ln" data-n="18">    line[<span class="t-num">10</span>] = <span class="t-str">&#x27;\n&#x27;</span>;
+</span><span class="ln" data-n="19">    line[<span class="t-num">11</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="20">    <span class="t-fn">say</span>(line);
+</span><span class="ln" data-n="21">    <span class="t-fn">vTaskDelay</span>(portMAX_DELAY);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_control</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="27">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;newest value&quot;</span>, history[VALUES - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="28">    <span class="t-fn">vTaskDelay</span>(<span class="t-num">10</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;newest value&quot;</span>, history[VALUES - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="30">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    history = <span class="t-fn">pvPortMalloc</span>(VALUES * <span class="t-key">sizeof</span> *history);
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (history == NULL || <span class="t-fn">xTaskCreate</span>(run_logger, <span class="t-str">&quot;logger&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS
+</span><span class="ln" data-n="37">        || <span class="t-fn">xTaskCreate</span>(run_control, <span class="t-str">&quot;control&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">2</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="38">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; VALUES; i++) {
+</span><span class="ln" data-n="42">        history[i] = <span class="t-num">215</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre></figure>
+<p>(<code class="whole">pvPortMalloc</code> is the <code class="whole">malloc</code> of FreeRTOS.) <code class="whole">main</code> first takes 200 bytes for the list from the heap, and then <code class="whole">xTaskCreate</code> takes the stack of the logger. The heap hands out its memory from low addresses to high ones. So the list lies directly <em>below</em> the stack:</p>
+
+<figure class="diagram layers" role="img" aria-label="A part of the heap, from high to low addresses: the stack of the logger, 512 bytes, which grows downwards. Directly below it, the list with the temperatures. The array of 600 bytes begins at the top of the stack and reaches into the list."><div aria-hidden="true"><div class="grid" style="--cols:1"><div class="layer"><b>Stack of the logger, 512 bytes</b><span>begins at the top and grows downwards</span></div><div class="layer"><b>End of the stack</b><span>here, the room is over, but nothing stops the program</span></div><div class="layer"><b>List of temperatures, 200 bytes</b><span>the newest value stands at its upper end, so it is hit first</span></div></div></div></figure>
+<p>A stack grows downwards. So a function that needs 600 bytes moves the stack pointer down by 600. But the stack has only 512. The lowest part of the array, with <code class="whole">line[0]</code>, lies in the list of the temperatures, and the highest part with <code class="whole">line[599]</code> near the top of the stack. When the logger fills the array with <code class="whole">#</code>, it writes into its stack <em>and</em> into the temperatures.</p>
+<p>On a PC, there is a forbidden page behind the stack, and the program would crash at once. A microcontroller has nothing of the kind, unless you set up the <a href="18-14-mpu-and-risc-v.html">MPU</a> for it. In the best case, a neighbour is destroyed that everybody notices. In the worst case, it is something that is used once a week.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The coat racks in the cloakroom</span></p><p>Each task gets a piece of a long coat rack, 128 hooks wide. Between two pieces, there is no wall, only a small sign. If somebody brings 150 coats, the last 22 hang on the hooks of the neighbour, over the coats that are already there.</p>
+<p>The person with the 150 coats does not notice anything: all of their coats are hanging. The neighbour finds a strange coat, much later.</p>
+<p><strong>Where this breaks down:</strong> a cloakroom attendant would see that the rack is full. The processor just takes the next address.</p>
+</section>
+
+<h2 id="let-freertos-look">Let FreeRTOS look</h2>
+<p>FreeRTOS can check each stack whenever it takes the processor away from a task. This is switched on in <code class="whole">FreeRTOSConfig.h</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> configCHECK_FOR_STACK_OVERFLOW <span class="t-num">2</span>
+</span></code></pre></figure>
+<p>And you have to provide a function that it calls if something is wrong. (A <em>hook</em>, see <a href="19-03-first-freertos-program.html">First FreeRTOS program</a>.) Ours is in <code class="whole">rtos.c</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">vApplicationStackOverflowHook</span>(TaskHandle_t task, <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    (<span class="t-key">void</span>)task;
+</span><span class="ln" data-n="4">    <span class="t-fn">say</span>(<span class="t-str">&quot;stack too small: &quot;</span>);
+</span><span class="ln" data-n="5">    <span class="t-fn">say</span>(name);
+</span><span class="ln" data-n="6">    <span class="t-fn">say</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+<p>Here is the same program twice, without and with the check:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh victim -DconfigCHECK_FOR_STACK_OVERFLOW=0</kbd>
+<kbd>$ board -kernel victim.elf</kbd>
+newest value 215
+##########
+newest value 589505315
+<kbd>$ bash build.sh victim -DconfigCHECK_FOR_STACK_OVERFLOW=2</kbd>
+<kbd>$ board -kernel victim.elf</kbd>
+newest value 215
+##########
+stack too small: logger</samp></pre></figure>
+<p>(<code class="whole">-D</code> sets the value for this one build, as you know. Without it, our configuration uses 2.)</p>
+<p>With the check, the logger can still print its line. But as soon as it sleeps and the scheduler wants to change to another task, the check finds the damage. The device stops, and says which task it was. You do not have to search for days any more.</p>
+<p>How does it work? There are two methods:</p>
+<table>
+<thead>
+<tr>
+  <th>Value</th>
+  <th>What is checked</th>
+  <th>What it overlooks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>is the stack pointer outside the stack <em>now</em>?</td>
+  <td>a function that needed too much and has already returned</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>in addition: are the last 16 bytes of the stack still untouched?</td>
+  <td>a large array that jumps over these 16 bytes and leaves them as they were</td>
+</tr>
+</tbody>
+</table>
+<p>The second method uses a trick that you know from <a href="07-05-the-stack-up-close.html">The stack up close</a>. When a task is created, FreeRTOS fills its whole stack with the byte <code class="whole">0xA5</code>. Nobody uses exactly this pattern by chance. If one of the last 16 bytes no longer contains it, somebody was there.</p>
+<p>But the check comes <em>too late</em>. When it finds something, the neighbour has already been destroyed. So the hook must not simply go on. It should bring the device into a safe state, note the name of the task as in <a href="18-13-decoding-a-hardfault.html">Decoding a HardFault</a>, and restart. In the hook, use as few functions as possible: nobody knows what else is broken. (Ours only prints and stops, because we are in an experiment.)</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The bird in the mine</span></p><p>Such a pattern at the end of a stack is often called a <em>canary</em>. In coal mines, there was a gas that one can neither see nor smell, carbon monoxide. Around 1900, the scientist John Scott Haldane suggested taking small birds along. A canary breathes much faster than a human, and so it feels the gas much earlier. If the bird fell from its perch, the miners knew that they had to leave at once. In Britain, canaries were used in this way until the 1980s. Many miners took good care of them, and there were even cages with a small bottle of oxygen, so that the bird could be saved.</p>
+<p>In 1998, a group around Crispin Cowan used the name for a value on the stack that shows whether something has been overwritten. The option <code class="whole">-fstack-protector</code> of GCC still works in this way today.</p>
+</section>
+
+<h2 id="how-much-is-really-used">How much is really used?</h2>
+<p>The pattern is good for one more thing. If one looks from the lower end of the stack until the first byte that is <em>not</em> <code class="whole">0xA5</code>, one knows how much was never used. This is what <code>uxTaskGetStackHighWaterMark</code> does:</p>
+
+<figure class="code"><figcaption><span class="file">marks.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { STACK_WORDS = <span class="t-num">128</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* Works with so many bytes on the stack. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">char</span> <span class="t-fn">use</span>(uint32_t bytes)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">volatile</span> <span class="t-key">char</span> buffer[bytes];                <span class="t-com">/* only for this test */</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; bytes; i++) {
+</span><span class="ln" data-n="15">        buffer[i] = <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> buffer[<span class="t-num">0</span>];
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_worker</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> uint32_t *bytes = context;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="25">        (<span class="t-key">void</span>)<span class="t-fn">use</span>(*bytes);
+</span><span class="ln" data-n="26">        <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">10</span>));
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> TaskHandle_t workers[<span class="t-num">3</span>];
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_report</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="35">    <span class="t-fn">vTaskDelay</span>(<span class="t-fn">pdMS_TO_TICKS</span>(<span class="t-num">100</span>));
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="37">        uint32_t left = <span class="t-fn">uxTaskGetStackHighWaterMark</span>(workers[i]);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-fn">say</span>(<span class="t-fn">pcTaskGetName</span>(workers[i]));
+</span><span class="ln" data-n="40">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;: words never used&quot;</span>, left);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">static</span> <span class="t-key">const</span> uint32_t bytes[<span class="t-num">3</span>] = {<span class="t-num">8</span>, <span class="t-num">100</span>, <span class="t-num">300</span>};
+</span><span class="ln" data-n="48">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[<span class="t-num">3</span>] = {<span class="t-str">&quot;small&quot;</span>, <span class="t-str">&quot;middle&quot;</span>, <span class="t-str">&quot;large&quot;</span>};
+</span><span class="ln" data-n="49">    BaseType_t ok = <span class="t-fn">xTaskCreate</span>(run_report, <span class="t-str">&quot;report&quot;</span>, STACK_WORDS, NULL, <span class="t-num">1</span>, NULL);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span> &amp;&amp; ok == pdPASS; i++) {
+</span><span class="ln" data-n="52">        ok = <span class="t-fn">xTaskCreate</span>(run_worker, names[i], STACK_WORDS, (<span class="t-key">void</span> *)&amp;bytes[i], <span class="t-num">2</span>, &amp;workers[i]);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (ok != pdPASS) {
+</span><span class="ln" data-n="55">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="60">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh marks</kbd>
+<kbd>$ board -kernel marks.elf</kbd>
+small: words never used 106
+middle: words never used 96
+large: words never used 46</samp></pre></figure>
+<p>(In <code class="whole">FreeRTOSConfig.h</code>, <code>INCLUDE_uxTaskGetStackHighWaterMark</code> must be 1. The array in <code class="whole">use</code> gets its length only while the program is running. This is a variable-length array, which you should not use in a real task, because nobody can calculate it. Here, it helps us to play three different tasks with one function.)</p>
+<p>Each stack has 128 words. The task <code class="whole">large</code> has never used 46 of them, so at some moment, 82 were in use. <code class="whole">small</code> has used 22. The name &quot;high water mark&quot; comes from rivers: after a flood, a line on the wall of a house shows how high the water was.</p>
+<p>Note that the function returns <em>words</em>, and that it returns what is <em>left</em>. A small number is bad. 0 means that the stack was full, and probably more than full.</p>
+
+<h3 id="what-the-measurement-does-not-show">What the measurement does not show</h3>
+<p>The mark shows only what has happened up to now. Perhaps the task has not yet gone the way with the error message, which needs a large buffer. And there is a second point, which is easily overlooked.</p>
+<p>This task calls a function, which calls another one, which calls another one. How much stack does it need? With <code class="whole">-fstack-usage</code>, GCC writes the size of each stack frame into files with the ending <code class="whole">.su</code>, one for each source file. For <code class="whole">chain.c</code>, it is <code class="whole">chain.elf-chain.su</code> here. (<code class="whole">noinline</code> tells the compiler to keep a function as a function of its own, and not to copy its instructions into the caller. <code>uxTaskGetStackHighWaterMark(NULL)</code> means: for the task that is asking.)</p>
+
+<figure class="code"><figcaption><span class="file">chain.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;FreeRTOS.h&quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;task.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> uint32_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    uint32_t sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="13">        sum += (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">char</span> frame[<span class="t-num">80</span>];
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">strcpy</span>(frame, <span class="t-str">&quot;&lt;&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">strcat</span>(frame, text);
+</span><span class="ln" data-n="24">    <span class="t-fn">strcat</span>(frame, <span class="t-str">&quot;&gt;&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">say</span>(frame);
+</span><span class="ln" data-n="26">    <span class="t-fn">say_number</span>(<span class="t-str">&quot; sum&quot;</span>, <span class="t-fn">checksum</span>(frame));
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-fn">__attribute__</span>((noinline)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">report</span>(uint32_t value)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> text[<span class="t-num">40</span>];
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">strcpy</span>(text, value &gt; <span class="t-num">200</span> ? <span class="t-str">&quot;warm&quot;</span> : <span class="t-str">&quot;cold&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">send</span>(text);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run_report</span>(<span class="t-key">void</span> *context)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    (<span class="t-key">void</span>)context;
+</span><span class="ln" data-n="40">    <span class="t-fn">report</span>(<span class="t-num">215</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;words never used&quot;</span>, <span class="t-fn">uxTaskGetStackHighWaterMark</span>(NULL));
+</span><span class="ln" data-n="42">    <span class="t-fn">stop</span>();
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (<span class="t-fn">xTaskCreate</span>(run_report, <span class="t-str">&quot;report&quot;</span>, <span class="t-num">128</span>, NULL, <span class="t-num">1</span>, NULL) != pdPASS) {
+</span><span class="ln" data-n="48">        <span class="t-fn">say</span>(<span class="t-str">&quot;not enough memory\n&quot;</span>);
+</span><span class="ln" data-n="49">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">vTaskStartScheduler</span>();
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ bash build.sh chain -fstack-usage</kbd>
+<kbd>$ cut -f 2,1 chain.elf-chain.su</kbd>
+chain.c:18:39:send	88
+chain.c:29:39:report.constprop	48
+chain.c:37:13:run_report	8
+chain.c:45:5:main	16
+<kbd>$ grep say_number chain.elf-say.su | cut -f 2,1</kbd>
+say.c:34:6:say_number	32
+<kbd>$ board -kernel chain.elf</kbd>
+&lt;warm&gt; sum 561
+words never used 82</samp></pre></figure>
+<p>(<code class="whole">cut -f 2,1</code> shows only the first two columns of the file. The numbers at the front are the line and the column of the function. <code class="whole">report.constprop</code> is <code class="whole">report</code>: the compiler has made a special version for the only call. <code class="whole">checksum</code> is missing, because the compiler has copied it into <code class="whole">send</code>.)</p>
+<p>Let us add up the deepest chain. Only functions that are open <em>at the same time</em> count. <code class="whole">send</code> calls <code class="whole">strcpy</code>, <code class="whole">strcat</code>, <code class="whole">say</code> and <code class="whole">say_number</code>, but one after the other. So we take only the one that needs the most, and this is <code class="whole">say_number</code>. (It calls <code class="whole">say</code> itself, but <code class="whole">say</code> needs 0 bytes.)</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">run_report</code></td>
+  <td>8</td>
+</tr>
+<tr>
+  <td><code class="whole">report</code></td>
+  <td>48</td>
+</tr>
+<tr>
+  <td><code class="whole">send</code></td>
+  <td>88</td>
+</tr>
+<tr>
+  <td><code class="whole">say_number</code></td>
+  <td>32</td>
+</tr>
+<tr>
+  <td><strong>together</strong></td>
+  <td><strong>176, so 44 words</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The measurement says: 82 of 128 words were never used, so 46 were used. This fits nearly exactly. (The two additional words are at the very top of the stack. FreeRTOS leaves them empty, so that the stack begins at an address that is divisible by 8.)</p>
+<p>And now the point. When FreeRTOS takes the processor away from a task, it stores all registers on <em>its</em> stack: 16 words. If this happens just when the task is in <code class="whole">say_number</code>, 46 + 16 = 62 words are needed. In our run, there was no change of tasks at this moment. In a real device with many tasks and many interrupts, it will happen some day. So the measured value may be too small by up to 16 words, and nobody can see it.</p>
+<p>So the calculation is:</p>
+<p><strong>size = the most that is used + 16 words for the registers + reserve</strong></p>
+<p>&quot;The most that is used&quot; is either the measured value (here 46) or the calculated deepest chain (here 44). If you have both, take the larger one.</p>
+
+<section class="box box-under-the-hood"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg> Under the hood <span class="box-title">Do interrupt handlers need room, too?</span></p><p>On a Cortex-M, nearly nothing. When an interrupt comes, the core puts 8 words onto the stack of the task. They are already contained in our 16. The handlers themselves run on the main stack, MSP, as you have seen in <a href="18-08-privilege-and-two-stacks.html">Privilege and two stacks</a>. So a deep handler does not make the task stacks larger. For this, the <em>main</em> stack must be large enough for all handlers that interrupt each other. FreeRTOS does not check it, because it belongs to your linker script.</p>
+<p>On some other processors, handlers use the stack of the task that is just running. Then the deepest handler must be added to <em>each</em> task.</p>
+<p>On chips with a unit for calculating with <code class="whole">float</code>, there are up to 34 words more for each task that uses it.</p>
+</section>
+
+<h2 id="choosing-a-size">Choosing a size</h2>
+<p>In practice, one goes like this:</p>
+<ol>
+<li><strong>Begin large.</strong> During development, give each task much more than it needs, for example 256 or 512 words. Switch the check on (2).</li>
+<li><strong>Let everything happen.</strong> Go through all ways in the program, also the errors: pull out the sensor, fill the memory card, send nonsense over the serial port. The tests from Part 12 help here.</li>
+<li><strong>Read the marks.</strong> A small task or a command such as <code class="whole">tasks</code> prints them for all tasks.</li>
+<li><strong>Calculate the deepest chain</strong> with <code class="whole">-fstack-usage</code> for tasks where you are not sure.</li>
+<li><strong>Set the size</strong>: used words + 16 for the registers, and then a quarter to a half of this sum as a reserve. Round it up to a multiple of 8.</li>
+<li><strong>Leave the check on</strong>, also in the finished device. It costs a few instructions per change.</li>
+</ol>
+<p>For our <code class="whole">chain.c</code>: 46 + 16 = 62, and with a quarter more 77.5. So 80 words are enough, in place of 128.</p>
+
+<figure class="diagram flow" role="img" aria-label="How to find the size: begin large with the check on, go through all ways, read the marks. Is nearly nothing left? Then make it larger and test again. Otherwise used words plus 16 plus a reserve."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Begin large, check on</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Go through all ways, also errors</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is little left?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>Larger, then test again</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node good"><span>Used + 16 + reserve</span></span></div></div></div></figure>
+<p>What needs a lot of stack? It is nearly always one of these:</p>
+<table>
+<thead>
+<tr>
+  <th>What</th>
+  <th>How much</th>
+  <th>Better</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a local buffer for texts</td>
+  <td>its full size</td>
+  <td><code class="whole">static</code>, if only one task uses it, or from a pool</td>
+</tr>
+<tr>
+  <td><code class="whole">printf</code> and <code class="whole">sprintf</code></td>
+  <td>some 100 bytes up to 2 KB, with <code class="whole">%f</code> even more</td>
+  <td>your own small functions such as <code class="whole">say_number</code></td>
+</tr>
+<tr>
+  <td>a structure as a parameter or a result</td>
+  <td>its full size, perhaps several times</td>
+  <td>pass a pointer</td>
+</tr>
+<tr>
+  <td>recursion</td>
+  <td>unlimited</td>
+  <td>a loop</td>
+</tr>
+<tr>
+  <td>libraries for encryption and networks</td>
+  <td>often 2 to 8 KB</td>
+  <td>read the documentation, one large task for all of it</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The RAM budget</span></p><p>A chip with 20 KB of RAM and eight tasks with 256 words each needs 8 KB for stacks alone. This is why one looks at them at the end of a project. But do not save too early: a stack that is too small costs you days, and one that is too large only a few hundred bytes. If the RAM is not enough, first ask whether each task is needed at all. Two tasks with the same priority and the same rhythm can often be one.</p>
+</section>
+
+<h2 id="common-mistakes">Common mistakes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The check is on, and still nothing is reported</span></p><p><strong>What you see:</strong> <code>configCHECK_FOR_STACK_OVERFLOW</code> is 2, the hook exists, and all the same, variables of other tasks are destroyed now and then.</p>
+<p><strong>Why:</strong> a function has a large array and uses only its beginning:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">char</span> message[<span class="t-num">400</span>];                      <span class="t-com">/* only the first 20 bytes are ever used */</span>
+</span></code></pre></figure>
+<p>Suppose that only 200 bytes of the stack are left. The stack pointer moves down by 400 bytes, over the last 16 bytes of the stack, without touching them. <code class="whole">message[0]</code> is at the lowest address, 200 bytes deep in the neighbour's memory, and the first 20 bytes are written there. Then the function returns, and the stack pointer is right again. If no change of tasks has come in the meantime, neither of the two methods notices anything.</p>
+<p><strong>How to avoid it:</strong> with <code class="whole">-Wframe-larger-than=200</code>, GCC warns at each function with a frame of more than 200 bytes. So you know where large arrays are. And on a chip with an MPU, one can put a forbidden area below each stack. (See the end of this chapter.)</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Measured at the desk</span></p><p><strong>What you see:</strong> in the laboratory, 40 words were left. At the customer's, the device reports a full stack after two weeks.</p>
+<p><strong>Why:</strong> at the customer's, the network went down. The function that reports this builds a long text with the time, the address and the reason. On the desk, the network always worked, so the measurement has never seen this way.</p>
+<p><strong>How to avoid it:</strong> cause each error on purpose before you read the marks. And calculate the chain for the ways that you cannot test.</p>
+</section>
+<p>More mistakes, in one line each:</p>
+<ul>
+<li>Bytes and words are mixed up. <code class="whole">xTaskCreate</code> wants words, <code class="whole">.su</code> files show bytes, the high water mark returns words. (In the version for the ESP32, all of them are bytes.)</li>
+<li><code class="whole">printf</code> is put in for searching a mistake, and the stack is now too small. The search tool causes the crash.</li>
+<li>The stack is measured in the debug version with <code class="whole">-O0</code> and then set for the <code class="whole">-Os</code> version, or the other way round. <code class="whole">-O0</code> needs a lot more.</li>
+<li>The timer task is forgotten. The functions of all software timers use <em>its</em> stack.</li>
+<li>The idle task is forgotten, although it has a hook that calls something.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Print them all at once</span></p><p>With <code class="whole">configUSE_TRACE_FACILITY</code> set to 1, <code class="whole">uxTaskGetSystemState</code> fills an array with the data of all tasks: name, state, priority and high water mark. A command <code class="whole">tasks</code> in your device that prints this table costs little, and it answers many questions within seconds.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does FreeRTOS not check in each function call?</strong> A function call is a single instruction of the processor, and no code of FreeRTOS runs while it happens. Only the compiler could add something, and with <code class="whole">-fstack-protector</code>, it does: it checks at the end of a function whether its own frame was overwritten. But this is a different question, namely whether an <em>array</em> was too small, not whether the <em>stack</em> was.</p>
+<p><strong>Is there a check in the hardware?</strong> In newer cores, yes. The Cortex-M23, M33 and their successors have a register <code class="whole">PSPLIM</code>. If the stack pointer goes below this limit, there is a fault <em>before</em> anything is written. FreeRTOS sets it for each task by itself.</p>
+<p><strong>Can the linker calculate the deepest chain?</strong> GCC writes the size of each frame, and with <code class="whole">-fcallgraph-info</code> also who calls whom. Some tools add this up. It fails with recursion and with calls through function pointers, because nobody knows where they lead.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-wall-between-the-stacks">A wall between the stacks</h2><span class="tag">Deeper</span></summary><p>In <a href="18-14-mpu-and-risc-v.html">MPU and RISC-V</a>, you put a forbidden area of 32 bytes below the main stack. The same is possible for tasks. The scheduler moves this area at each change, so that it always lies at the lower end of the stack that is just used. Then, the first write into it causes a fault, and the fault handler can say which instruction it was. Nothing has been destroyed yet.</p>
+<p>This catches nearly everything. Only an array that is so large that it jumps over the 32 bytes as well is still not noticed. FreeRTOS has special ports with <code class="whole">_MPU</code> in their names. They go much further, and give each task its own rights to memory. Zephyr offers the simple wall as an option with the name <code class="whole">CONFIG_MPU_STACK_GUARD</code>. If your system has it, switch it on.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises run on the PC. Save your answers in <code class="whole">my-work/19-08/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">How high was the water?</span></h3><p>This program plays the stack of a task as an array. It grows from the end to the beginning. What does it print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">10</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">char</span> stack[SIZE + <span class="t-num">1</span>];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">left</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (n &lt; SIZE &amp;&amp; stack[n] == <span class="t-str">&#x27;.&#x27;</span>) {
+</span><span class="ln" data-n="13">        n++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* A function that uses so many bytes, and returns. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">call</span>(<span class="t-key">int</span> bytes, <span class="t-key">char</span> mark)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-fn">memset</span>(stack + SIZE - bytes, mark, (size_t)bytes);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">int</span> calls[] = {<span class="t-num">3</span>, <span class="t-num">6</span>, <span class="t-num">2</span>, <span class="t-num">9</span>};
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">memset</span>(stack, <span class="t-str">&#x27;.&#x27;</span>, SIZE);
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="30">        <span class="t-fn">call</span>(calls[i], (<span class="t-key">char</span>)(<span class="t-str">&#x27;a&#x27;</span> + i));
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s left %d\n&quot;</span>, stack, <span class="t-fn">left</span>());
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>After a function has returned, its bytes stay on the stack until somebody else writes over them.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>.......aaa left 7
+....bbbbbb left 4
+....bbbbcc left 4
+.ddddddddd left 1</samp></pre></figure>
+<p>After the third call, 4 are still left, although this call used only 2 bytes. The mark never goes down. This is exactly what we want: the worst moment.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Your own high water mark</span></h3><p>Complete <code class="whole">words_left</code>. It returns how many words at the lower end of the stack still contain the pattern <code class="whole">0xA5A5A5A5</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> PATTERN <span class="t-num">0xA5A5A5A5u</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t <span class="t-fn">words_left</span>(<span class="t-key">const</span> uint32_t stack[], size_t words)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)stack;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> words;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t stack[WORDS];
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="20">        stack[i] = PATTERN;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="23">    stack[<span class="t-num">15</span>] = <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    stack[<span class="t-num">14</span>] = <span class="t-num">2</span>;
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="26">    stack[<span class="t-num">6</span>] = <span class="t-num">3</span>;                       <span class="t-com">/* the words between are part of an array */</span>
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="28">    stack[<span class="t-num">0</span>] = <span class="t-num">4</span>;
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Begin at index 0, and count until the first word that is different. Do not run beyond the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> PATTERN <span class="t-num">0xA5A5A5A5u</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t <span class="t-fn">words_left</span>(<span class="t-key">const</span> uint32_t stack[], size_t words)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    size_t n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (n &lt; words &amp;&amp; stack[n] == PATTERN) {
+</span><span class="ln" data-n="13">        n++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    uint32_t stack[WORDS];
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; WORDS; i++) {
+</span><span class="ln" data-n="23">        stack[i] = PATTERN;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="26">    stack[<span class="t-num">15</span>] = <span class="t-num">1</span>;
+</span><span class="ln" data-n="27">    stack[<span class="t-num">14</span>] = <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="29">    stack[<span class="t-num">6</span>] = <span class="t-num">3</span>;                       <span class="t-com">/* the words between are part of an array */</span>
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="31">    stack[<span class="t-num">0</span>] = <span class="t-num">4</span>;
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">words_left</span>(stack, WORDS));
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>16
+14
+6
+0</samp></pre></figure></div></div></div>
+<p>Why from the lower end, and not from the upper one? At the third step, there are untouched words <em>between</em> used ones. From above, one would stop at index 13 and think that 14 words were free.</p>
+</details><p>Save your program as <code>my-work/19-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong unit</span></h3><p>This program calculates the size of a stack in words, from the numbers of the compiler in bytes: the frames are added up, 16 words for the registers are added, then a quarter as a reserve, and the result is rounded up to a multiple of 8 words. For the example of this chapter (frames of 8, 48, 88 and 32 bytes), it should print <code class="whole">80 words</code>. Correct <code class="whole">size_of_stack</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { REGISTERS = <span class="t-num">16</span> };                <span class="t-com">/* words */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">size_of_stack</span>(<span class="t-key">const</span> <span class="t-key">int</span> frames[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="10">        sum += frames[i];
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    sum += REGISTERS;
+</span><span class="ln" data-n="13">    sum = sum * <span class="t-num">5</span> / <span class="t-num">4</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> sum / <span class="t-num">8</span> * <span class="t-num">8</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> chain[] = {<span class="t-num">8</span>, <span class="t-num">48</span>, <span class="t-num">88</span>, <span class="t-num">32</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">int</span> tiny[] = {<span class="t-num">8</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d words\n&quot;</span>, <span class="t-fn">size_of_stack</span>(chain, <span class="t-num">4</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d words\n&quot;</span>, <span class="t-fn">size_of_stack</span>(tiny, <span class="t-num">1</span>));
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>There are two mistakes: the frames are in bytes, and <code class="whole">sum / 8 * 8</code> rounds down.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { REGISTERS = <span class="t-num">16</span> };                <span class="t-com">/* words */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">size_of_stack</span>(<span class="t-key">const</span> <span class="t-key">int</span> frames[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="10">        sum += frames[i];
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    sum = (sum + <span class="t-num">3</span>) / <span class="t-num">4</span> + REGISTERS;            <span class="t-com">/* now in words */</span>
+</span><span class="ln" data-n="13">    sum = (sum * <span class="t-num">5</span> + <span class="t-num">3</span>) / <span class="t-num">4</span>;                    <span class="t-com">/* a quarter more, rounded up */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> (sum + <span class="t-num">7</span>) / <span class="t-num">8</span> * <span class="t-num">8</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> chain[] = {<span class="t-num">8</span>, <span class="t-num">48</span>, <span class="t-num">88</span>, <span class="t-num">32</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">int</span> tiny[] = {<span class="t-num">8</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d words\n&quot;</span>, <span class="t-fn">size_of_stack</span>(chain, <span class="t-num">4</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d words\n&quot;</span>, <span class="t-fn">size_of_stack</span>(tiny, <span class="t-num">1</span>));
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>80 words
+24 words</samp></pre></figure></div></div></div>
+<p>176 bytes are 44 words. 44 + 16 = 60, with a quarter 75, rounded up 80. With sizes, one always rounds up in each step.</p>
+</details><p>Save your program as <code>my-work/19-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The list of all tasks</span></h3><p>Write <code class="whole">ex4.c</code>. It reads what a device has reported: one task per line, <code class="whole">NAME WORDS LEFT</code>, with the size of its stack and the high water mark, both in words. For each one, it suggests a new size: used words + 16, then a quarter more (rounded up), and then rounded up to a multiple of 8. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">control 128 82
+</span><span class="ln" data-n="2">logger 256 20
+</span><span class="ln" data-n="3">timer 128 0
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">control: used 46, 128 -&gt; 80
+</span><span class="ln" data-n="2">logger: used 236, 256 -&gt; 320
+</span><span class="ln" data-n="3">timer: used 128, FULL
+</span><span class="ln" data-n="4">total 512 -&gt; 528
+</span></code></pre></figure>
+<p>If nothing is left, nobody knows how much was really needed. Then print <code class="whole">FULL</code> in place of a suggestion, and count the old size for the new total. The exit status is 0 if no task is full, otherwise 1. NAME has at most 15 characters, WORDS is from 1 to 100,000, and LEFT from 0 to WORDS. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2. Without any task, print <code class="whole">total 0 -&gt; 0</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>A quarter more, rounded up: <code class="whole">(n * 5 + 3) / 4</code>. A multiple of 8, rounded up: <code class="whole">(n + 7) / 8 * 8</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> after = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> full = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="12">        <span class="t-key">char</span> name[<span class="t-num">17</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="13">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14">        <span class="t-key">long</span> words = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">        <span class="t-key">long</span> left = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%16s %ld %ld %1s&quot;</span>, name, &amp;words, &amp;left, rest) != <span class="t-num">3</span> || <span class="t-fn">strlen</span>(name) &gt; <span class="t-num">15</span>
+</span><span class="ln" data-n="18">            || words &lt; <span class="t-num">1</span> || words &gt; <span class="t-num">100000</span> || left &lt; <span class="t-num">0</span> || left &gt; words) {
+</span><span class="ln" data-n="19">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">long</span> used = words - left;
+</span><span class="ln" data-n="24">        <span class="t-key">long</span> size = ((used + <span class="t-num">16</span>) * <span class="t-num">5</span> + <span class="t-num">3</span>) / <span class="t-num">4</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        size = (size + <span class="t-num">7</span>) / <span class="t-num">8</span> * <span class="t-num">8</span>;
+</span><span class="ln" data-n="27">        before += words;
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: used %ld, FULL\n&quot;</span>, name, used);
+</span><span class="ln" data-n="30">            after += words;
+</span><span class="ln" data-n="31">            full++;
+</span><span class="ln" data-n="32">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: used %ld, %ld -&gt; %ld\n&quot;</span>, name, used, words, size);
+</span><span class="ln" data-n="34">            after += size;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %ld -&gt; %ld\n&quot;</span>, before, after);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> full &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>control: used 46, 128 -&gt; 80
+logger: used 236, 256 -&gt; 320
+timer: used 128, FULL
+total 512 -&gt; 528</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a: used 10, 1000 -&gt; 40
+total 1000 -&gt; 40</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>total 0 -&gt; 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>a 100 101
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>The logger has become <em>larger</em>. It has never been full, but only 20 words were left, and with an interruption at the deepest place, only 4.</p>
+</details><p>Save your program as <code>my-work/19-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The deepest chain</span></h3><p>Write <code class="whole">ex5.c</code>. It calculates the depth of the stack from a list of functions. Standard input contains lines of two kinds, in any order:</p>
+<ul>
+<li><code class="whole">NAME BYTES</code>: a function and the size of its frame</li>
+<li><code class="whole">NAME &gt; NAME</code>: the first function calls the second one</li>
+</ul>
+<p><code class="whole">./ex5 TASK</code> prints the deepest chain from the function TASK on, and its sum. For <code class="whole">./ex5 run</code> and</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">run 8
+</span><span class="ln" data-n="2">report 48
+</span><span class="ln" data-n="3">send 88
+</span><span class="ln" data-n="4">say 0
+</span><span class="ln" data-n="5">say_number 32
+</span><span class="ln" data-n="6">run &gt; report
+</span><span class="ln" data-n="7">report &gt; send
+</span><span class="ln" data-n="8">send &gt; say
+</span><span class="ln" data-n="9">send &gt; say_number
+</span><span class="ln" data-n="10">say_number &gt; say
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">run &gt; report &gt; send &gt; say_number &gt; say
+</span><span class="ln" data-n="2">176 bytes, 44 words
+</span></code></pre></figure>
+<p>If two ways are equally deep, the call that comes first in the input counts. The words are rounded up. If a function that can be reached calls itself, directly or over others, print <code class="whole">recursion: NAME</code> on stderr with the first function that is found a second time on the way, and end with exit status 1. (Follow the calls in the order of the input.)</p>
+<p>Names have at most 23 characters, BYTES is from 0 to 1,000,000, there are at most 100 functions and 300 calls. A function in a call may have no line with its size. If TASK or a function that can be reached from it has none, print <code class="whole">unknown: NAME</code> on stderr, and end with 1. A wrong line, a second size for the same function, or too many: <code class="whole">line N: wrong</code> on stderr, exit status 2. Wrong use: <code class="whole">Usage: ex5 TASK</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a recursive function <code class="whole">depth(k)</code>: its own size plus the largest <code class="whole">depth</code> of all functions it calls. Mark <code class="whole">k</code> as &quot;on the way&quot; at the beginning, and remove the mark at the end.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Note for each function which of its calls was the deepest one. Then you can print the chain afterwards. And store results that are finished, so that no function is calculated twice.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { FUNCTIONS = <span class="t-num">100</span>, CALLS = <span class="t-num">300</span>, NAME = <span class="t-num">24</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> function {
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> bytes;                                 <span class="t-com">/* -1: not known */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> depth;                                 <span class="t-com">/* -1: not calculated yet */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> deepest;                                <span class="t-com">/* this call is the deepest, or -1 */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> on_the_way;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">struct</span> function functions[FUNCTIONS];
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> function_count;
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> calls[CALLS][<span class="t-num">2</span>];
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> call_count;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* The index of the function, also of a new one. -1: too many, or too long. */</span>
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; function_count; i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(functions[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (function_count == FUNCTIONS || <span class="t-fn">strlen</span>(name) &gt;= NAME) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">struct</span> function *f = &amp;functions[function_count];
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">snprintf</span>(f-&gt;name, NAME, <span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="36">    f-&gt;bytes = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="37">    f-&gt;depth = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="38">    f-&gt;deepest = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="39">    function_count++;
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> function_count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">char</span> a[NAME + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">char</span> b[NAME + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="48">    <span class="t-key">long</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%24s &gt; %24s %1s&quot;</span>, a, b, rest) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="51">        <span class="t-key">int</span> from = <span class="t-fn">find</span>(a);
+</span><span class="ln" data-n="52">        <span class="t-key">int</span> to = <span class="t-fn">find</span>(b);
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (from &lt; <span class="t-num">0</span> || to &lt; <span class="t-num">0</span> || call_count == CALLS) {
+</span><span class="ln" data-n="55">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">        calls[call_count][<span class="t-num">0</span>] = from;
+</span><span class="ln" data-n="58">        calls[call_count][<span class="t-num">1</span>] = to;
+</span><span class="ln" data-n="59">        call_count++;
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%24s %ld %1s&quot;</span>, a, &amp;bytes, rest) == <span class="t-num">2</span> &amp;&amp; bytes &gt;= <span class="t-num">0</span> &amp;&amp; bytes &lt;= <span class="t-num">1000000</span>) {
+</span><span class="ln" data-n="63">        <span class="t-key">int</span> k = <span class="t-fn">find</span>(a);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (k &lt; <span class="t-num">0</span> || functions[k].bytes &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="66">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68">        functions[k].bytes = bytes;
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="72">}
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74"><span class="t-com">/* The depth from function k on. Ends the program if there is none. */</span>
+</span><span class="ln" data-n="75"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">depth</span>(<span class="t-key">int</span> k)
+</span><span class="ln" data-n="76">{
+</span><span class="ln" data-n="77">    <span class="t-key">struct</span> function *f = &amp;functions[k];
+</span><span class="ln" data-n="78">    <span class="t-key">long</span> most = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-key">if</span> (f-&gt;on_the_way) {
+</span><span class="ln" data-n="81">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;recursion: %s\n&quot;</span>, f-&gt;name);
+</span><span class="ln" data-n="82">        <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">if</span> (f-&gt;bytes &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="85">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;unknown: %s\n&quot;</span>, f-&gt;name);
+</span><span class="ln" data-n="86">        <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">if</span> (f-&gt;depth &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="89">        <span class="t-key">return</span> f-&gt;depth;
+</span><span class="ln" data-n="90">    }
+</span><span class="ln" data-n="91">    f-&gt;on_the_way = <span class="t-key">true</span>;
+</span><span class="ln" data-n="92">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; call_count; i++) {
+</span><span class="ln" data-n="93">        <span class="t-key">if</span> (calls[i][<span class="t-num">0</span>] == k) {
+</span><span class="ln" data-n="94">            <span class="t-key">long</span> d = <span class="t-fn">depth</span>(calls[i][<span class="t-num">1</span>]);
+</span><span class="ln" data-n="95"> 
+</span><span class="ln" data-n="96">            <span class="t-key">if</span> (d &gt; most) {
+</span><span class="ln" data-n="97">                most = d;
+</span><span class="ln" data-n="98">                f-&gt;deepest = calls[i][<span class="t-num">1</span>];
+</span><span class="ln" data-n="99">            }
+</span><span class="ln" data-n="100">        }
+</span><span class="ln" data-n="101">    }
+</span><span class="ln" data-n="102">    f-&gt;on_the_way = <span class="t-key">false</span>;
+</span><span class="ln" data-n="103">    f-&gt;depth = f-&gt;bytes + (most &gt; <span class="t-num">0</span> ? most : <span class="t-num">0</span>);
+</span><span class="ln" data-n="104">    <span class="t-key">return</span> f-&gt;depth;
+</span><span class="ln" data-n="105">}
+</span><span class="ln" data-n="106"> 
+</span><span class="ln" data-n="107"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="108">{
+</span><span class="ln" data-n="109">    <span class="t-key">char</span> line[<span class="t-num">200</span>];
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || <span class="t-fn">strlen</span>(argv[<span class="t-num">1</span>]) &gt;= NAME) {
+</span><span class="ln" data-n="112">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 TASK\n&quot;</span>);
+</span><span class="ln" data-n="113">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="114">    }
+</span><span class="ln" data-n="115">    <span class="t-key">for</span> (<span class="t-key">int</span> number = <span class="t-num">1</span>; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL; number++) {
+</span><span class="ln" data-n="116">        <span class="t-key">if</span> (!<span class="t-fn">parse</span>(line)) {
+</span><span class="ln" data-n="117">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="118">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="119">        }
+</span><span class="ln" data-n="120">    }
+</span><span class="ln" data-n="121"> 
+</span><span class="ln" data-n="122">    <span class="t-key">int</span> task = <span class="t-fn">find</span>(argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="123"> 
+</span><span class="ln" data-n="124">    <span class="t-key">if</span> (task &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="125">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;unknown: %s\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="126">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="127">    }
+</span><span class="ln" data-n="128"> 
+</span><span class="ln" data-n="129">    <span class="t-key">long</span> bytes = <span class="t-fn">depth</span>(task);
+</span><span class="ln" data-n="130"> 
+</span><span class="ln" data-n="131">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, functions[task].name);
+</span><span class="ln" data-n="132">    <span class="t-key">for</span> (<span class="t-key">int</span> k = functions[task].deepest; k &gt;= <span class="t-num">0</span>; k = functions[k].deepest) {
+</span><span class="ln" data-n="133">        <span class="t-fn">printf</span>(<span class="t-str">&quot; &gt; %s&quot;</span>, functions[k].name);
+</span><span class="ln" data-n="134">    }
+</span><span class="ln" data-n="135">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%ld bytes, %ld words\n&quot;</span>, bytes, (bytes + <span class="t-num">3</span>) / <span class="t-num">4</span>);
+</span><span class="ln" data-n="136">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="137">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 run</code><button type="button" class="copy" data-copy="./ex5 run">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 run)</span></figcaption><pre tabindex="0"><samp>run &gt; report &gt; send &gt; say_number &gt; say
+176 bytes, 44 words</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 say)</span></figcaption><pre tabindex="0"><samp>say
+5 bytes, 2 words</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(run as ./ex5 a; exit status 1)</span></figcaption><pre tabindex="0"><samp>recursion: a</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(run as ./ex5 a; exit status 1)</span></figcaption><pre tabindex="0"><samp>unknown: b</samp></pre></figure><figure class="term"><figcaption>Error output <span class="note">(run as ./ex5 a; exit status 2)</span></figcaption><pre tabindex="0"><samp>line 2: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 TASK</samp></pre></figure></div></div></div>
+<p>This is a depth-first search, as in <a href="14-12-graphs.html">Graphs</a>. Real tools for this task work in the same way. Their greatest difficulty is not the calculation, but the list of calls: a call through a function pointer does not appear in it.</p>
+</details><p>Save your program as <code>my-work/19-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 19-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 19-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="19-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The stack of a task is too small. Who is damaged first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>always the task itself</span><span class="fb" hidden>It often goes on as if nothing had happened.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>whoever lies below it in memory</span><span class="fb" hidden>Yes. This can be the data of a completely different task.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nobody, because the core reports a fault</span><span class="fb" hidden>Only with an MPU or a stack limit in the hardware.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So the place of the crash is often not the place of the mistake.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>uxTaskGetStackHighWaterMark</code> returns 12 for a stack of 128 words. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>At present, 12 words are in use.</span><span class="fb" hidden>The function does not say anything about the present.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>At most 12 words were used.</span><span class="fb" hidden>It is the other way round.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>At the worst moment so far, 12 words were left.</span><span class="fb" hidden>Yes. This is too little: a change of the task alone needs 16.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Small numbers are bad.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why do you add 16 words to the measured value?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>because perhaps no change of the task came at the deepest place</span><span class="fb" hidden>Yes. All registers are stored on the stack of the task.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because FreeRTOS uses 16 words for the name</span><span class="fb" hidden>The name is in the TCB.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because the interrupt handlers run on the stack of the task</span><span class="fb" hidden>On a Cortex-M, they use the main stack.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A measurement shows only what has happened.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The check with the value 2 finds a mistake. What should the hook do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>make the stack larger, and go on</span><span class="fb" hidden>A stack cannot be made larger while the task is running.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>print a warning, and go on</span><span class="fb" hidden>Other data are perhaps already destroyed.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>note the name, go into the safe state, restart</span><span class="fb" hidden>Yes. Nobody knows what is still right.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The check comes after the damage.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which line needs the most stack in a task?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">static char buffer[500];</code></span><span class="fb" hidden>It is not on the stack, but in <code class="whole">.bss</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">char buffer[500];</code></span><span class="fb" hidden>Yes, 500 bytes, even if only 10 of them are used.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code>char *buffer = pool_take();</code></span><span class="fb" hidden>Only the pointer is on the stack.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Large local arrays are the most frequent reason for a full stack.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Behind the stack of a task, there is somebody else's memory, and no wall.</li>
+<li><code>configCHECK_FOR_STACK_OVERFLOW</code> 2, with a hook that stops safely. Leave it on. It comes too late, but it says who it was.</li>
+<li><code>uxTaskGetStackHighWaterMark(task)</code>: the words that were never used, up to now.</li>
+<li><code class="whole">-fstack-usage</code>: bytes per function. Add up the deepest chain.</li>
+<li>Size = deepest chain + 16 words + reserve.</li>
+<li>Large local arrays, <code class="whole">printf</code> and recursion need the most.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Think of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a variable contains strange text</td>
+  <td>the stack of a neighbour was too small</td>
+</tr>
+<tr>
+  <td>crashes since you have added a <code class="whole">printf</code></td>
+  <td>the same</td>
+</tr>
+<tr>
+  <td>mark below 16</td>
+  <td>too small, although nothing has happened yet</td>
+</tr>
+<tr>
+  <td>the check is silent, but data are destroyed</td>
+  <td>a large array that is hardly used</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You now know the most important parts of an RTOS. The device runs, and is delivered. Then somebody finds a mistake in the software, and there are ten thousand devices in ten thousand cellars. How does the new version get there, without a cable and without a person? For this, the device needs a second, very small program, which starts before the first one: a bootloader.</p>
+
+<label class="tick read"><input type="checkbox" data-read="19-08-watching-task-stacks"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="19-07-events-timers-and-isr-safe-calls.html"><small>Previous</small>Events, timers and ISR-safe calls</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
