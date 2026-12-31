@@ -2,7 +2,7 @@
 
 uint16_t read_counter(volatile const uint16_t *high, volatile const uint16_t *low);
 
-/* The counter of the chip has 8 + 8 bits in two registers. */
+/* The counter of the chip has 16 bits, in two registers: the upper 8 and the lower 8. */
 uint16_t read_counter(volatile const uint16_t *high, volatile const uint16_t *low)
 {
     uint16_t h = *high;

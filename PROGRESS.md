@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 20-07 (Reading other people's code)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 20-08 (What to learn next)**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -64,6 +64,7 @@ Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: 20-07 uses the library coreJSON from FreeRTOS-LTS/ as its example (consoles with needs="FreeRTOS", reached as $FREERTOS/../coreJSON).
 - 2026-12-31: 19-13 had a code block that was not closed properly (text directly behind the closing ```), so part of the page was shown as code. Corrected. No other chapter has this.
 - 2026-12-31: thermostat 14 is in 19-99 (code/19-99-wrap-up); its parts run on the PC without tasks and on the chip as FreeRTOS tasks. Drawings of Part 19 were looked at in the browser; in timelines, short pieces lose their labels, so draw them in steps, not to scale.
 - 2026-12-31: the FreeRTOS source (LTS 202604) stays out of git: .gitignore. tools/booklib.py: consoles get $FREERTOS, and `needs="FreeRTOS"` skips them without it. Selftest and all 239 chapters passed (six of them only when run alone, because the computer was busy).
@@ -131,6 +132,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 20-07, number format of JSON: ECMA-404 (general knowledge, and the behaviour of coreJSON 3.3.1)
+- 20-07, John Lions, Commentary on Unix, 6th edition, printed in 1996 (seen in a search; years of the first booklet differ, 1976 or 1977): en.wikipedia.org/wiki/A_Commentary_on_the_UNIX_Operating_System, salon.com/test2/1999/11/30/lions_2
 - 20-06, Mytkowicz and others, Producing Wrong Data Without Doing Anything Obviously Wrong, ASPLOS 2009 (general knowledge, not read again)
 - 20-06, Knuth on premature optimisation: Structured Programming with go to Statements, 1974 (general knowledge, not read again)
 - 20-05, GitLab, 31 January 2017, backups that failed silently (page read): about.gitlab.com/blog/postmortem-of-database-outage-of-january-31
@@ -754,6 +757,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | testing with a fake | the flight simulator | the simulator was compared with real flights, the fake only with your own idea | 20-04 |
 | CI | a smoke detector | a smoke detector finds every fire, CI only what somebody has written a test for | 20-05 |
 | finding the slow place | the traffic jam in front of one bridge | in a jam one sees that one is standing still, a program looks equally busy everywhere | 20-06 |
+| strange code | arriving in a strange city: map, one way, one building | a city map is drawn by somebody whose job it is | 20-07 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -1010,6 +1014,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-04 | test double, dummy, stub, spy, fake, mock, played time, `outside.h` as a border, expected conversation (`spi_expect`, `spi_verify`), `-Wl,--wrap=time`, `__wrap_`, `__real_`, contract test, playing back a recording, CMock, Unity, CMocka, fff (names), [Deeper] weak functions as doubles, [Expert] what `--wrap` does not see |
 | 20-05 | one script for all checks, `set -euo pipefail`, continuous integration, CI, workflow file, job, step, pull request, GitHub Actions, runner, hardware-in-the-loop, test bench (bench.c: `board_connect`, `board_line`, `ask`), relay, flaky test, mutation testing, CD (names), `--schedule-random`, [Deeper] `git bisect run`, [Expert] a stranger's code on your computer |
 | 20-06 | profiler (counting, sampling), `valgrind --tool=callgrind`, `callgrind_annotate`, `-fno-inline`, `perf record` and `perf report` (not run), `gprof`, goal in numbers, best of many runs, Amdahl's law, speedup, ladder of improvements, moving sum, SysTick as a stopwatch, memoisation (exercise), [Deeper] profile-guided optimisation, [Expert] why times vary |
+| 20-07 | map-first method, JSON, object, array, scalar, coreJSON, ECMA-404, public functions in the header, plan at the bottom of the file, conditional breakpoint and `bt` as a map, reading order in a function, Chesterton's fence, `git log -S`, starting points of firmware, call graph, [Deeper] good programs for reading, [Expert] `-fcallgraph-info` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1263,6 +1268,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 20-04 | time is an input like all others; the result for a fake, the conversation for a mock; a fake contains your misunderstandings | if all tests with the fake pass, the device works | demo: a year in the life of a refrigerator in one second |
 | 20-05 | one command, one exit status; a fresh computer gets only what was committed; test the alarm | a flaky test is bad luck | broken demo: the forgotten header at Ben's |
 | 20-06 | measure first, one change at a time, stop when the goal is reached; what you do not improve sets the limit | one can see where a program is slow | riddle: which of four functions is slow? |
+| 20-07 | a question first, then from far to near: outside, run, map, one path, one function, experiment | one reads a program from line 1 | a task until noon: why is .5 rejected? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1606,7 +1612,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 20-04-mocking-hardware | Mocking hardware | reviewed
 - 20-05-automatic-testing | Automatic testing | reviewed
 - 20-06-profiling-and-optimising | Profiling and optimising | reviewed
-- 20-07-reading-other-peoples-code | Reading other people's code | todo
+- 20-07-reading-other-peoples-code | Reading other people's code | reviewed
 - 20-08-what-to-learn-next | What to learn next | todo
 - 20-99 Part 20 wrap-up - todo
   - Project: thermostat v15: reviewed, mocked and checked in CI
