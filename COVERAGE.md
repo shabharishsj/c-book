@@ -904,4 +904,4 @@ Before finishing a chapter, check its text against its lines here and update the
 90-06 | reviewed | GCC flags
 90-07 | reviewed | CMake cheat sheet
 90-08 | reviewed | GDB cheat sheet
-90-09 | todo | bit tricks
+90-09 | reviewed | bit tricks
