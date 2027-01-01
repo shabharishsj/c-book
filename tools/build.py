@@ -13,7 +13,8 @@ import random
 import re
 import shutil
 import sys
-from html import escape
+from collections import Counter
+from html import escape, unescape
 from pathlib import Path
 
 import booklib as lib
@@ -471,6 +472,59 @@ def style_with_fonts():
     return re.sub(r'url\("(fonts/[^"]+\.woff2)"\)', inline, css)
 
 
+# The ways to read from index.html: whole parts ("06") and single chapters ("11-05").
+# "Everything" needs no list. Keep the words in ui-kit/index.html in step with this.
+FIRST = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "11-01", "11-02", "11-05", "11-07",
+         "11-11", "12"]
+ROUTES = {
+    "first": FIRST,
+    "firmware": [*FIRST, "11-03", "11-04", "11-10", *(f"13-0{n}" for n in range(1, 8)), "13-23", "14-01",
+                 "14-05", "14-06", "16", "17", "18", "19", "20", "21"],
+}
+
+
+def route(names, slugs):
+    """The chapters of a route, in the order of the book."""
+    for name in names:
+        if not any(s.startswith(name + "-") for s in slugs):
+            raise BookError(0, f"a route names {name}, which does not exist")
+    return [s for s in slugs if any(s.startswith(name + "-") for name in names)]
+
+
+def text_of(html):
+    return unescape(re.sub(r"<[^>]+>", "", html)).strip()
+
+
+# Sections that every chapter has. Their words are only repetitions.
+NOT_SEARCHED = ("Exercises", "Quiz", "Summary")
+
+
+def sections(body):
+    """For the search: [id, heading, 1 if it is folded away, its words in code and in bold]."""
+    found = []
+    parts = re.split(r'(<details class="tier[^>]*><summary>)?<h([23]) id="([^"]+)">(.*?)</h\2>', body)
+    folded = skip = False
+    for tier, level, anchor, heading, inside in zip(*(parts[i::5] for i in range(1, 6))):
+        heading = text_of(heading)
+        if level == "2":
+            folded, skip = bool(tier), heading in NOT_SEARCHED
+        if skip:
+            continue
+        inside = re.sub(r"<pre.*?</pre>", " ", inside, flags=re.S)
+        words = [text_of(w).lower() for w in re.findall(r"<(?:code|strong)[^>]*>(.*?)</(?:code|strong)>", inside)]
+        count = Counter(w.rstrip("().,:") if w[:1].isalnum() else w for w in words if 2 < len(w) <= 40)
+        found.append([anchor, heading, int(folded), "|".join(f"{w}*{n}" for w, n in count.most_common(40))])
+    return found
+
+
+def glossary(book):
+    """[word, meaning, chapter] for each row of the glossary."""
+    path = next((p for s, p in book.written.items() if s.endswith("-glossary")), None)
+    rows = re.findall(r"(?m)^\| \*\*(.+?)\*\* \| (.+?) \| \[[^\]]*\]\(([\w-]+)\.md\) \|$",
+                      path.read_text(encoding="utf-8")) if path else []
+    return [[word, re.sub(r"[`*]", "", meaning), slug] for word, meaning, slug in rows]
+
+
 def build_site(source, target):
     book = Book(source)
     template = (lib.KIT / "page.html").read_text(encoding="utf-8")
@@ -479,6 +533,7 @@ def build_site(source, target):
     def fill(text, **values):
         return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], text)
 
+    searched = []
     pages, order = {}, [s for _, chapters in book.parts for s, _ in chapters if s in book.written]
     for i, slug in enumerate(order):
         chapter = lib.Chapter(book.written[slug])
@@ -494,6 +549,8 @@ def build_site(source, target):
                 around += (f'<a class="{name.lower()}" href="{other}.html"><small>{name}</small>'
                            f'{escape(book.titles[other])}</a>')
         part = next(p for p, chapters in book.parts if slug in dict(chapters))
+        searched.append([slug, book.titles[slug],              # the glossary is searched word by word
+                         [] if slug.endswith("-glossary") else sections(body)])
         pages[slug + ".html"] = fill(template, part=escape(part), title=escape(chapter.title), id=chapter.id,
                                      hue=str(hue_of(slug[:2])), number=str(int(slug[:2])),
                                      slug=slug, body=body, around=around)
@@ -517,10 +574,13 @@ def build_site(source, target):
                      f'</details>')
     start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
     pages["index.html"] = fill(index, contents=contents, start=start,
-                               count=f"{done} of {len(book.titles)}")
+                               count=f"{done} chapters." if done == len(book.titles) else
+                               f"{done} of {len(book.titles)} chapters are written so far. Grey ones are still to come.")
     data = {"parts": [{"title": part, "hue": hue_of((re.findall(r"\d+", part) or [1])[0]), "chapters": [[s, t, s in book.written, number_of(s)]
                                                        for s, t in chapters]}
                       for part, chapters in book.parts]}
+    if source == lib.CONTENT:
+        data["routes"] = {name: route(names, order) for name, names in ROUTES.items()}
 
     # Everything was built without an error, so replace the old site now.
     target.mkdir(parents=True, exist_ok=True)
@@ -531,6 +591,9 @@ def build_site(source, target):
         (target / name).write_text(text, encoding="utf-8", newline="\n")
     (target / "book.js").write_text("window.BOOK = " + json.dumps(data, ensure_ascii=False)
                                     + ";\n", encoding="utf-8", newline="\n")
+    found = {"words": glossary(book), "pages": searched}
+    (target / "search.js").write_text("window.SEARCH = " + json.dumps(found, ensure_ascii=False, separators=(",", ":"))
+                                      + ";\n", encoding="utf-8", newline="\n")
     shutil.copyfile(lib.KIT / "script.js", target / "script.js")
     (target / "style.css").write_text(style_with_fonts(), encoding="utf-8")
     shutil.copytree(lib.KIT / "fonts", target / "fonts", dirs_exist_ok=True)

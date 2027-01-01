@@ -10,6 +10,7 @@ should be improved.
 - Thermostats: 11 in 16-99, 12 in 17-99, 13 in 18-99, 14 in 19-99, 15 in 20-99. The final project (fridge guard) is in 21-01.
 
 ## Approvals and feedback
+- 2027-01-01: Of the suggested improvements for the site, chose search, "continue where you stopped" and routes that one can follow. Not chosen: saving the progress to a file. Asked for a short, minimal README with the link to the website.
 - 2026-12-31: "Finish the book. I am going to sleep.": all remaining chapters, the final project, the appendices and the final check in one session, each page checked, reviewed and committed on its own. Not pushed.
 - 2026-12-31: "continue finishing part 19 as much as you can", with the source of FreeRTOS in FreeRTOS-LTS/: several chapters in a row, each one checked, reviewed and committed on its own.
 - 2026-12-31: "finish any pending items and complete chapter 18": all of Part 18 written in one session, each chapter checked, reviewed and committed on its own.
@@ -67,6 +68,8 @@ should be improved.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2027-01-01: search, continue and routes (KIT.md, Design). The place where the reader stopped has its own key in the browser, so that a second tab cannot overwrite ticks. Tested with the real book: 1014, 1280 and 375 pixels, light and dark, over http and from disk (Edge), mouse and keyboard.
+- 2027-01-01: the website is published by GitHub Pages on every push: shabharishsj.github.io/c-book (.github/workflows/static.yml). So a push is public at once.
 - 2026-12-31: full check, four chapters at a time. One failure, a real mistake: the lamp firmware of 20-05 switched its receiver off while answering, so a character could get lost on a busy computer. Corrected, and told in the chapter. After that, 48 runs under load without a failure; the benches of 20-99 and 21-01 ran 6 and 12 times in parallel.
 - 2026-12-31: the nine appendices were reviewed together by one newbie, because they are tables without stories or exercises. About 45 rows were corrected.
 - 2026-12-31: README.md: all parts are ready, 270 chapters.

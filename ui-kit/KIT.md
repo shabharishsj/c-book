@@ -147,6 +147,12 @@ use lines with one right order.
   This needs the output blocks directly below the program, with no text in between.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
   generated data for the contents list. Works by double-clicking html/index.html.
+- Search (button "Search", `/` or Ctrl+K): build.py writes html/search.js with all headings, the words in code and in bold
+  below them, and the glossary. It is about 500 KB, so script.js loads it only when somebody searches.
+- "Continue" on the cover: script.js saves the last place under the key c-book-last (an element and a distance). A short look
+  (less than half a window) and the appendices do not count. A finished chapter leads to the next one.
+- Routes: the lists are in build.py (ROUTES), the texts in ui-kit/index.html. Keep both in step. The choice changes the "Next"
+  links, the count of chapters and the contents (other chapters are pale). "First read" switches "Core only" on.
 - Outputs were recorded earlier; the page never claims to run C.
 - Progress is kept in localStorage. Checked in Edge. Other browsers may treat files opened
   from disk differently (not checked); if saving fails, the page says "not saved".

@@ -1,84 +1,70 @@
 # The C Book
 
 Learn C from your very first program to the software inside a device.
+Free, for people who have never written a line of code.
 
-This book is for people who have never written a line of code. It's a website that you open on your
-own computer: no account, no installation, no internet needed.
+### [Read it online →](https://shabharishsj.github.io/c-book/)
 
 ![A page of the book about memory, with a coloured diagram of the stack and the heap](docs/images/memory.png)
 
-## Start reading
+## What you get
 
-1. Click the green **Code** button at the top of this page, then **Download ZIP**.
-2. Unzip the file.
-3. Open the `html` folder and double-click `index.html`.
+- **270 short chapters**, each one building only on what came before
+- **Programs you can copy and run**, always with their real output
+- **Code in slow motion**, diagrams, quizzes, and exercises with hints and solutions
+- **True stories** about famous bugs
+- **One project that grows with you:** a thermostat, from a few lines to firmware with tasks
 
-Start with chapter 1 and go in order. Each chapter only uses what you've already learned.
+You need nothing but a browser to read. To run the programs, you need a C compiler.
+[Chapter 2](https://shabharishsj.github.io/c-book/01-02-set-up-your-computer.html) shows how to get one on
+Windows, Mac or Linux.
 
-You can read everything without installing anything. To run the programs yourself, you need a C
-compiler. Chapter 2 shows you how to get one on Windows, Mac or Linux, step by step.
+<details>
+<summary>More pictures</summary>
+
+![A first C program with the commands to run it and its output](docs/images/first-program.png)
+![A program with one line highlighted, and buttons to go to the next step](docs/images/step-through.png)
+![The story of a bug in Steam, with a table that shows which command ran](docs/images/real-bug.png)
+![A quiz question with three answers](docs/images/quiz.png)
+
+</details>
 
 ## What's inside
 
-**Small programs that you can copy and run.** You always see what they print.
+| Parts | Topics |
+|---|---|
+| 1 to 4 | First steps, variables, decisions, loops, functions |
+| 5 to 8 | Arrays, strings, pointers, memory, your own types |
+| 9 to 12 | Larger programs, the standard library, build tools, debugging and testing |
+| 13 to 15 | Advanced C, data structures, Linux system programming |
+| 16 to 19 | Microcontrollers, drivers, interrupts, real-time firmware |
+| 20 and 21 | Good practice, and a complete device as the final project |
+| Appendices | Glossary, tables and cheat sheets |
 
-![A first C program with the commands to run it and its output, in dark mode](docs/images/first-program.png)
+You don't have to read all of it. On the start page, choose the **first read** or the **firmware** route.
 
-**Programs in slow motion.** Click through the code line by line and watch what happens.
+## Read it offline
 
-![A program with one line highlighted, and buttons to go to the next step](docs/images/step-through.png)
-
-**True stories.** Bugs that really happened, and what you can learn from them. This one deleted
-people's files:
-
-![The story of a bug in Steam, with a table that shows which command ran](docs/images/real-bug.png)
-
-**Questions and exercises.** Every exercise has a solution, and most have hints. The book remembers
-what you've done, but only on your own computer.
-
-![A quiz question with three answers](docs/images/quiz.png)
-
-You also build one project over many chapters: a thermostat. It starts as a few lines and grows
-with what you learn.
-
-Short on time? Turn on **Core only** at the top of the page, and the book hides the extra details.
-
-## What you'll learn
-
-| Part | Topic | |
-|---|---|---|
-| 1 | Start: your first program, the terminal, error messages | ready |
-| 2 | Basics: variables, printing, arithmetic | ready |
-| 3 | Control flow: decisions and loops | ready |
-| 4 | Functions | ready |
-| 5 | Arrays and strings | ready |
-| 6 | Pointers and text | ready |
-| 7 | Memory | ready |
-| 8 | Your own types: structures and more | ready |
-| 9 | Larger programs and how they are built | ready |
-| 10 | The standard library | ready |
-| 11 | Build tools | ready |
-| 12 | Debugging and testing | ready |
-| 13 | Advanced C | ready |
-| 14 | Data structures | ready |
-| 15 | Linux system programming | ready |
-| 16 to 19 | Embedded systems and firmware | ready |
-| 20 | Good practice | ready |
-| 21 | Final project: a finished device | ready |
-| 90 | Appendices: glossary, tables and cheat sheets | ready |
-
-All 270 chapters are ready.
+Click **Code**, then **Download ZIP**. Unzip it, and open `html/index.html`. No installation, no account.
+Your progress is saved only in your own browser.
 
 ## Can you trust it?
 
-The programs and their outputs are checked by a script with a real compiler, so what you see is what
-you should get. The text is written with the help of AI, and the true stories are based on
-public sources. Mistakes can still slip through. If you find one, please tell me.
+A script runs the programs with a real compiler and compares what they print with the book. The few things
+that could not be run are marked NOT TESTED. The text is written with the help of AI, and the true stories
+are based on public sources. Mistakes can still slip through.
 
-## Found a mistake, or something unclear?
+Found one, or something you didn't understand?
+[Open an issue](https://github.com/shabharishsj/c-book/issues) and name the chapter.
 
-[Open an issue](https://github.com/shabharishsj/c-book/issues) and say which chapter it's in.
-"I didn't understand this part" is useful feedback too.
+## In this repository
 
-If you'd like to change something yourself, read [AGENTS.md](AGENTS.md) first. In short: edit the
-files in `content`, not the ones in `html`.
+| Folder | Contents |
+|---|---|
+| `content/` | the text of the book, the only place to edit |
+| `html/` | the finished website, made from `content/` |
+| `code/` | the C programs of each chapter, made from `content/` |
+| `my-work/` | a place for your own solutions |
+| `tools/`, `ui-kit/` | the scripts and the design |
+
+Want to change something? Read [AGENTS.md](AGENTS.md) first.

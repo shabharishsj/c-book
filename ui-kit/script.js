@@ -18,6 +18,13 @@
     try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { canSave = false; }
   }
 
+  // The place where the reader stopped. It has a key of its own: this page writes it often, and
+  // must not overwrite ticks that were made in another tab in the meantime.
+  const LAST = "c-book-last";
+  function lastPlace() {
+    try { return JSON.parse(localStorage.getItem(LAST)) || null; } catch (e) { return null; }
+  }
+
   // Set the theme before the page is drawn.
   const root = document.documentElement;
   const wantsDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -41,11 +48,16 @@
   document.addEventListener("DOMContentLoaded", function () {
     topBar();
     contents();
+    routes();
+    followRoute();
     onThisPage();
     taskList();
     ticks();
     progress();
     copyButtons();
+    search();
+    rememberPlace();
+    start();
     all(".quiz").forEach(quiz);
     all(".predict").forEach(predict);
     all(".steps").forEach(steps);
@@ -145,6 +157,197 @@
     all("li[data-slug]").forEach((li) => li.classList.toggle("read", !!saved.read[li.dataset.slug]));
   }
 
+  // ---- Routes: the reader follows all chapters, or only those of one way through the book
+  const chapters = () => (window.BOOK ? window.BOOK.parts : []).flatMap((p) => p.chapters).filter((c) => c[2]);
+  function routeSlugs() {
+    const list = window.BOOK && window.BOOK.routes && window.BOOK.routes[saved.route];
+    return list || chapters().map((c) => c[0]);
+  }
+
+  // The cards on the cover.
+  function routes() {
+    const cards = all("[data-route]").map(function (card) {
+      const name = card.dataset.route, button = make("button", { type: "button", className: "choice" });
+      button.onclick = function () {
+        saved.route = name;
+        if (name !== "firmware") saved.core = name === "first";
+        root.classList.toggle("core-only", !!saved.core);
+        one("#core").setAttribute("aria-pressed", String(!!saved.core));
+        save(); mark(); followRoute(); progress(); start();
+      };
+      card.append(button);
+      return [card, button, name];
+    });
+    const mark = () => cards.forEach(function ([card, button, name]) {
+      const mine = (saved.route || "") === name;
+      card.classList.toggle("mine", mine);
+      button.setAttribute("aria-pressed", String(mine));
+      button.textContent = mine ? "✓ You read it this way" : "Read it this way";
+    });
+    mark();
+  }
+
+  // Chapters that are not on the route stay there, but step back. "Next" leads along the route.
+  function followRoute() {
+    const on = new Set(routeSlugs()), here = document.body.dataset.slug, around = one(".around");
+    all("li[data-slug]").forEach((li) => li.classList.toggle("off", !on.has(li.dataset.slug)
+      && !li.dataset.slug.startsWith("90-")));               // the appendices belong to every route
+    if (!around || !saved.route || !on.has(here)) return;
+    const order = chapters(), at = order.findIndex((c) => c[0] === here);
+    const before = order.slice(0, at).filter((c) => on.has(c[0])).pop();
+    const after = order.slice(at + 1).find((c) => on.has(c[0]));
+    const link = (kind, label, c) => make("a", { className: kind, href: c[0] + ".html" },
+      make("small", { textContent: label }), c[1]);
+    if (!before && !after) return;
+    around.replaceChildren(...(before ? [link("previous", "Previous", before)] : []),
+      ...(after ? [link("next", "Next", after)] : [make("a", { className: "next", href: "index.html" },
+        make("small", { textContent: "This was the end of your route" }), "Choose how to go on")]));
+  }
+
+  // ---- Continue where you stopped
+  // Saves the last element that has passed the top of the window, and how far it has passed.
+  function rememberPlace() {
+    const here = document.body.dataset.slug, main = one("main");
+    if (!here || here.startsWith("90-")) return;            // one only looks things up in an appendix
+    const places = all("[id]", main), top = 70;
+    if (location.hash === "#resume") {
+      const last = lastPlace(), el = last && last.slug === here && document.getElementById(last.id);
+      if (el) {
+        if (el.closest(".tier")) el.closest(".tier").open = true;
+        const go = () => scrollTo({ top: el.getBoundingClientRect().top + scrollY + last.past - top, behavior: "instant" });
+        go();
+        addEventListener("load", go, { once: true });       // pictures and fonts are there now
+      }
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    let moved = false;
+    addEventListener("scroll", () => { moved = true; }, { passive: true });
+    const keep = function () {
+      if (!moved || scrollY < innerHeight / 2) return;       // only had a short look
+      moved = false;
+      const el = places.filter((p) => p.getClientRects().length && p.getBoundingClientRect().top <= top).pop();
+      if (!el) return;
+      const last = { slug: here, id: el.id, past: Math.round(top - el.getBoundingClientRect().top) };
+      try { localStorage.setItem(LAST, JSON.stringify(last)); } catch (e) { /* then it is not saved */ }
+    };
+    setInterval(keep, 2000);
+    addEventListener("pagehide", keep);
+    document.addEventListener("visibilitychange", keep);
+  }
+
+  // The big button on the cover.
+  function start() {
+    const button = one("#start");
+    if (!button) return;
+    const show = function () {
+      const order = chapters(), on = routeSlugs(), last = lastPlace();
+      let slug = last && order.some((c) => c[0] === last.slug) ? last.slug : null, hash = "#resume";
+      if (!slug || saved.read[slug]) {                       // finished: go on with the next one
+        const done = order.map((c) => c[0]).filter((s) => s === slug || (!slug && saved.read[s])).pop();
+        const from = order.findIndex((c) => c[0] === done) + 1;
+        const next = order.slice(from).find((c) => on.includes(c[0]) && !saved.read[c[0]]);
+        slug = next ? next[0] : null;
+        hash = "";
+        if (!done) slug = null;
+      }
+      const chapter = order.find((c) => c[0] === slug);
+      button.href = (chapter ? slug : on[0] || order[0][0]) + ".html" + (chapter ? hash : "");
+      button.textContent = chapter ? "Continue: " + chapter[1] : "Start reading";
+    };
+    show();
+    addEventListener("pageshow", (e) => { if (e.persisted) show(); });
+  }
+
+  // ---- Search. Its data is large, so it is loaded when somebody searches for the first time.
+  function search() {
+    const button = one("#find");
+    if (!button || !window.HTMLDialogElement) { if (button) button.hidden = true; return; }
+    const input = make("input", { type: "search", placeholder: "Search the book", autocomplete: "off", spellcheck: false });
+    const list = make("ul", { id: "found" }), note = make("p", { className: "note" });
+    const box = make("dialog", { className: "search" }, input, note, list);
+    input.setAttribute("aria-label", "Search the book");
+    note.setAttribute("role", "status");
+    box.setAttribute("aria-label", "Search");
+    document.body.append(box);
+    let state = "";                                          // "", "loading", "ready" or "failed"
+    const hint = "For example: realloc, dangling pointer, state machine";
+
+    const load = function () {
+      if (state === "loading" || state === "ready") return;
+      state = "loading";
+      const script = make("script", { src: "search.js" });
+      script.onload = function () { state = "ready"; show(); };
+      script.onerror = function () { state = "failed"; script.remove(); show(); };
+      document.head.append(script);
+    };
+    const open = function () { load(); box.showModal(); input.select(); show(); };
+
+    // How well does a text fit? Each word of the question must be the beginning of a word in it.
+    const begins = (text, word) => text === word || text.startsWith(word) || text.includes(" " + word)
+      || text.includes("_" + word) || text.includes("-" + word);
+    const fits = (text, words) => words.every((w) => begins(text, w));
+
+    const look = function (question) {
+      const words = question.split(/\s+/), found = [], core = root.classList.contains("core-only");
+      window.SEARCH.words.forEach(function ([word, meaning, slug]) {
+        const low = word.toLowerCase(), plain = low.replace(/ \(.*/, "");
+        if (fits(low, words)) found.push([plain === question ? 300 : 90 - low.length, word, meaning, slug, "", true]);
+      });
+      window.SEARCH.pages.forEach(function ([slug, title, sections]) {
+        const low = title.toLowerCase(), id = slug.slice(0, 5), name = id + " " + title;
+        if (fits(low, words) || question === id) found.push([low === question ? 250 : 200 - low.length / 10, title, "Chapter " + id, slug, ""]);
+        sections.forEach(function ([anchor, heading, folded, terms]) {
+          if (folded && core) return;
+          const head = heading.toLowerCase();
+          let score = fits(head, words) ? 120 - head.length / 10 : 0;
+          if (score && begins(head.slice(0, question.length), question)) score += 60;
+          terms.split("|").forEach(function (entry) {
+            const cut = entry.lastIndexOf("*"), term = entry.slice(0, cut), count = +entry.slice(cut + 1);
+            if (term === question || term.replace(/s$/, "") === question) score += 30 + 9 * Math.min(count, 6);
+            else if (!score && fits(term, words)) score = 20 + Math.min(count, 12);
+          });
+          if (score) found.push([score, heading, name, slug, "#" + anchor]);
+        });
+      });
+      return found.sort((a, b) => b[0] - a[0]);
+    };
+
+    const show = function () {
+      const question = input.value.trim().toLowerCase().replace(/\(\)$/, "");
+      list.replaceChildren();
+      if (state === "failed") { note.textContent = "The file search.js is missing, so the search does not work."; return; }
+      if (state !== "ready") { note.textContent = "Loading ..."; return; }
+      if (question.length < 2) { note.textContent = hint; return; }
+      const found = look(question);
+      note.textContent = found.length ? "" : "Nothing found. Try one word, or the name of a function.";
+      found.slice(0, 20).forEach(function ([, head, text, slug, hash, isWord]) {
+        const link = make("a", { href: slug + ".html" + hash }, make("b", { textContent: head }),
+          make("span", { textContent: text }));
+        link.onclick = () => box.close();                    // it may be a place on this page
+        list.append(make("li", { className: isWord ? "word" : "" }, link));
+      });
+    };
+
+    button.onclick = open;
+    input.oninput = show;
+    box.onclick = (e) => { if (e.target === box) box.close(); };
+    box.onkeydown = function (e) {
+      const links = all("a", list), at = links.indexOf(document.activeElement);
+      if (e.key === "Enter" && at < 0 && links[0]) { e.preventDefault(); links[0].click(); }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const next = at + (e.key === "ArrowDown" ? 1 : -1);
+      (next < 0 ? input : links[Math.min(next, links.length - 1)] || input).focus();
+    };
+    document.addEventListener("keydown", function (e) {
+      if (box.open || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+      if ((e.key === "/" && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        open();
+      }
+    });
+  }
+
   // Links to the sections of this chapter. Only wide windows have room to show it.
   function onThisPage() {
     const toc = one("#toc");
@@ -165,7 +368,14 @@
     if (!links.length) return;
     toc.replaceChildren(make("h2", { textContent: "On this page" }), make("ol", {}, ...items));
     toc.hidden = false;
-    openTier(location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))));
+    const toHash = function () {
+      const place = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      const shut = place && place.closest(".tier:not([open])");
+      openTier(place);
+      if (shut) place.scrollIntoView();
+    };
+    toHash();
+    addEventListener("hashchange", toHash);
     const mark = function () {
       const shown = links.filter(([heading]) => heading.getClientRects().length);
       const atEnd = scrollY > 0 && innerHeight + scrollY >= root.scrollHeight - 2;
@@ -236,8 +446,8 @@
 
   function progress() {
     const parts = window.BOOK ? window.BOOK.parts : [];
-    const written = parts.flatMap((p) => p.chapters).filter((c) => c[2]);
-    const done = written.filter((c) => saved.read[c[0]]).length;
+    const written = routeSlugs();                           // all chapters, or those of the route
+    const done = written.filter((slug) => saved.read[slug]).length;
     const points = Object.values(saved.tasks).reduce((sum, t) => sum + t.points, 0);
     one("#progress").textContent = `${done}/${written.length} read, ${points} points`
       + (canSave ? "" : " (not saved)");
@@ -248,7 +458,8 @@
       bar.style.width = (written.length ? 100 * done / written.length : 0) + "%";
       const track = make("span", { className: "track-bar" }, bar);
       track.setAttribute("aria-hidden", "true");
-      card.replaceChildren(make("h2", { textContent: `${done} of ${written.length} chapters read` }),
+      card.replaceChildren(make("h2", { textContent: `${done} of ${written.length} chapters read`
+        + (saved.route ? " on your route" : "") }),
         make("p", { textContent: `${points} points` + (canSave ? "" : ", not saved") }), track);
     });
     all("[data-done]").forEach((li) => li.classList.toggle("read", !!saved.tasks[li.dataset.done]));

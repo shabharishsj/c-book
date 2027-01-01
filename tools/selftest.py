@@ -4,6 +4,7 @@
   python3 tools/selftest.py
 """
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -89,6 +90,12 @@ class Tools(unittest.TestCase):
             self.assertIn(f'class="area {area}"', page)
         ids = re.findall(r'\sid="([^"]+)"', page)
         self.assertEqual(len(ids), len(set(ids)))
+        search = json.loads((lib.TMP / "html/search.js").read_text()[len("window.SEARCH = "):].rstrip(";\n"))
+        self.assertIn("00-01-kit-sample", [slug for slug, *_ in search["pages"]])
+        for slug, _, found in search["pages"]:
+            text = (lib.TMP / f"html/{slug}.html").read_text()
+            for anchor, *_ in found:
+                self.assertIn(f'id="{anchor}"', text)
         for font in re.findall(r'url\("([^"]+)"\)', (lib.KIT / "style.css").read_text()):
             self.assertTrue((lib.TMP / "html" / font).is_file(), font)
         self.assertEqual(script("build.py", "--reader-view", "00-01")[0], 0)
