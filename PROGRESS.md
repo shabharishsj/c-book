@@ -24,6 +24,7 @@ to begin. Delete what is done.
 Not wanted for now: saving the progress to a file (not chosen on 2027-01-01). Advised against: more chapters, a PDF.
 
 ## Approvals and feedback
+- 2027-01-01: The tables blended into the background. From four samples (ui-kit/samples/tables.html) chose A, the coloured header, and wanted fewer line breaks in the cells: columns should grow instead.
 - 2027-01-01: Asked for a tab icon and link previews now, and for the other ideas as a to-do list for the next week.
 - 2027-01-01: Of the suggested improvements for the site, chose search, "continue where you stopped" and routes that one can follow. Not chosen: saving the progress to a file. Asked for a short, minimal README with the link to the website.
 - 2026-12-31: "Finish the book. I am going to sleep.": all remaining chapters, the final project, the appendices and the final check in one session, each page checked, reviewed and committed on its own. Not pushed.
@@ -83,6 +84,7 @@ Not wanted for now: saving the progress to a file (not chosen on 2027-01-01). Ad
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2027-01-01: tables, style A (KIT.md, Design). Measured over all 270 pages: in a window of 1900 pixels 5 % of the cells wrap (before: 14 %), at 1300 pixels 14 % (before: 18 %). Tables that scroll sideways: none at 1900, two at 1300 (01-03, 04-12), and 144 of 1045 on a phone.
 - 2027-01-01: search, continue and routes (KIT.md, Design). The place where the reader stopped has its own key in the browser, so that a second tab cannot overwrite ticks. Tested with the real book: 1014, 1280 and 375 pixels, light and dark, over http and from disk (Edge), mouse and keyboard.
 - 2027-01-01: the website is published by GitHub Pages on every push: shabharishsj.github.io/c-book (.github/workflows/static.yml). So a push is public at once.
 - 2026-12-31: full check, four chapters at a time. One failure, a real mistake: the lamp firmware of 20-05 switched its receiver off while answering, so a character could get lost on a busy computer. Corrected, and told in the chapter. After that, 48 runs under load without a failure; the benches of 20-99 and 21-01 ran 6 and 12 times in parallel.

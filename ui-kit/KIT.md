@@ -129,6 +129,9 @@ use lines with one right order.
   icon and a label (LABELS in build.py). Green: tip. Amber: stories. Violet: mental model. Pink: wondering.
   Teal: firmware, under the hood. Blue: goals, summary. Red: mistake. Exercises: the colour of the part.
   Exercises and mistakes stand on the page under a thin line, because they hold code.
+- Tables of the text (class t, style "A", approved 2027-01-01): a thin frame, a header in the colour of the part. build.py marks
+  columns with only short cells (class k): they never break. In wide windows a table may be wider than the text, up to 62rem.
+  On phones, cells are tighter and everything may break. Samples: ui-kit/samples/tables.html.
 - A tab in code or output is eight places wide, as in a terminal.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.
 - Fonts: Inter for text, JetBrains Mono for code, both in ui-kit/fonts/ with their licences (SIL

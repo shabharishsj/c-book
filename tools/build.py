@@ -418,6 +418,33 @@ def shuffled(count, seed):
     return order
 
 
+def table(_renderer, text):
+    """A table of the text. Columns with only short cells get the class "k": they never break,
+    so that the long ones do the wrapping. The sizes are estimates in pixels."""
+    rows = re.findall(r"<tr>(.*?)</tr>", text, re.S)
+    cells = [re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S) for row in rows]
+    widths = [max(len(text_of(row[i])) * 8 + 36 for row in cells if i < len(row))
+              for i in range(max(map(len, cells)))]
+    short, room = set(), 660 - 170 * len(widths)          # what the others need at least
+    for i in sorted(range(len(widths)), key=widths.__getitem__):
+        room += 170 - widths[i]
+        if widths[i] > 28 * 8 + 36 or room < 0:
+            break
+        short.add(i)
+
+    def mark(row):
+        count = iter(range(len(widths)))
+
+        def cell(m):
+            tiny = len(widths) <= 4 and len(text_of(m[3])) <= 18        # also in a column with long cells
+            return f'<{m[1]} class="k"{m[2]}>{m[3]}</{m[1]}>' if next(count) in short or tiny else m[0]
+        return re.sub(r"<(t[hd])([^>]*)>(.*?)</\1>", cell, row[0], flags=re.S)
+    return '<table class="t">\n' + re.sub(r"<tr>.*?</tr>", mark, text, flags=re.S) + "</table>\n"
+
+
+markdown.renderer.register("table", table)
+
+
 class Book:
     """The outline in PROGRESS.md, joined with the chapter files that exist."""
 
