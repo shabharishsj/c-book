@@ -9,7 +9,23 @@ should be improved.
 - Consoles of Parts 19 and 20 need the FreeRTOS source in FreeRTOS-LTS/ (ignored by git); they find it as $FREERTOS.
 - Thermostats: 11 in 16-99, 12 in 17-99, 13 in 18-99, 14 in 19-99, 15 in 20-99. The final project (fridge guard) is in 21-01.
 
+### To do
+The reader wants to go on with these in the week from 2027-01-04. When they say "Continue the book", show this list and ask where
+to begin. Delete what is done.
+1. **Push** the commits of 2027-01-01, if that has not happened yet (search, continue, routes, README, icon, previews). A push is public at once.
+2. **Licence:** there is none, so nobody may reuse anything. Suggested: MIT for the programs, CC BY 4.0 for the text. The reader must choose.
+3. **Note in 17-99, 18-99 and 19-99:** their keeper.c has the saving mistake that 20-99 reveals. One sentence with a link for those who
+   copy the code, without giving the story away.
+4. **Real beginners:** let two or three people read Parts 1 to 3, and write down where they get stuck. So far, only an AI played the beginner.
+5. **Small comforts on the site:** a short explanation when pointing at a glossary word; a link beside each heading; the reading time at the
+   top of a chapter; arrow keys left and right for the previous and next chapter.
+6. **A real board:** the firmware chapters ran only in QEMU. If the reader has an STM32 board, try the first examples on it.
+7. **True stories:** some rest on search results only ("seen in a search" in the list of sources). Read the originals, and correct details.
+
+Not wanted for now: saving the progress to a file (not chosen on 2027-01-01). Advised against: more chapters, a PDF.
+
 ## Approvals and feedback
+- 2027-01-01: Asked for a tab icon and link previews now, and for the other ideas as a to-do list for the next week.
 - 2027-01-01: Of the suggested improvements for the site, chose search, "continue where you stopped" and routes that one can follow. Not chosen: saving the progress to a file. Asked for a short, minimal README with the link to the website.
 - 2026-12-31: "Finish the book. I am going to sleep.": all remaining chapters, the final project, the appendices and the final check in one session, each page checked, reviewed and committed on its own. Not pushed.
 - 2026-12-31: "continue finishing part 19 as much as you can", with the source of FreeRTOS in FreeRTOS-LTS/: several chapters in a row, each one checked, reviewed and committed on its own.

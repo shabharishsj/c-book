@@ -495,6 +495,33 @@ def text_of(html):
     return unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
+SITE = "https://shabharishsj.github.io/c-book/"      # only for the previews of links
+
+
+def about(body):
+    """One or two sentences about a chapter: its goals, or else its first paragraph."""
+    goals = re.search(r'<[^>]*box-goals.*?<ul>(.*?)</ul>', body, re.S)
+    first = re.search(r"<p>(.*?)</p>", body, re.S)
+    text = ". ".join(text_of(g).rstrip(".") for g in re.findall(r"<li>(.*?)</li>", goals[1], re.S)) + "." if goals \
+        else text_of(first[1]) if first else ""
+    text = " ".join(text.split())
+    return text if len(text) <= 200 else text[:200].rsplit(" ", 1)[0].rstrip(",.:;") + " ..."
+
+
+def head(title, text, page):
+    """The icon, and what a chat or a search engine shows for a link to this page."""
+    def meta(name, value, key="property"):
+        return f'<meta {key}="{name}" content="{escape(value)}">'
+    return "\n".join([
+        '<link rel="icon" href="icon.svg" type="image/svg+xml">',
+        '<link rel="apple-touch-icon" href="touch-icon.png">',
+        meta("description", text, "name"), meta("og:title", title), meta("og:description", text),
+        meta("og:type", "website"), meta("og:site_name", "The C Book"), meta("og:url", SITE + page),
+        meta("og:image", SITE + "preview.png"), meta("og:image:width", "1200"), meta("og:image:height", "630"),
+        meta("og:image:alt", "The C Book, with a small C program"),
+        meta("twitter:card", "summary_large_image", "name")])
+
+
 # Sections that every chapter has. Their words are only repetitions.
 NOT_SEARCHED = ("Exercises", "Quiz", "Summary")
 
@@ -551,7 +578,7 @@ def build_site(source, target):
         part = next(p for p, chapters in book.parts if slug in dict(chapters))
         searched.append([slug, book.titles[slug],              # the glossary is searched word by word
                          [] if slug.endswith("-glossary") else sections(body)])
-        pages[slug + ".html"] = fill(template, part=escape(part), title=escape(chapter.title), id=chapter.id,
+        pages[slug + ".html"] = fill(template, head=head(chapter.title, about(body), slug + ".html"), part=escape(part), title=escape(chapter.title), id=chapter.id,
                                      hue=str(hue_of(slug[:2])), number=str(int(slug[:2])),
                                      slug=slug, body=body, around=around)
 
@@ -574,6 +601,8 @@ def build_site(source, target):
                      f'</details>')
     start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
     pages["index.html"] = fill(index, contents=contents, start=start,
+                               head=head("The C Book", "Learn C from your very first program to the software inside a "
+                                         "device. Free, with real program outputs, diagrams, quizzes and exercises.", ""),
                                count=f"{done} chapters." if done == len(book.titles) else
                                f"{done} of {len(book.titles)} chapters are written so far. Grey ones are still to come.")
     data = {"parts": [{"title": part, "hue": hue_of((re.findall(r"\d+", part) or [1])[0]), "chapters": [[s, t, s in book.written, number_of(s)]
@@ -596,6 +625,8 @@ def build_site(source, target):
                                       + ";\n", encoding="utf-8", newline="\n")
     shutil.copyfile(lib.KIT / "script.js", target / "script.js")
     (target / "style.css").write_text(style_with_fonts(), encoding="utf-8")
+    for name in ("icon.svg", "touch-icon.png", "preview.png"):
+        shutil.copyfile(lib.KIT / name, target / name)
     shutil.copytree(lib.KIT / "fonts", target / "fonts", dirs_exist_ok=True)
     print(f"OK built {len(order)} chapter pages and index.html in "
           f"{target.relative_to(lib.ROOT)}/")

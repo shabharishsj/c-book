@@ -83,7 +83,12 @@ class Tools(unittest.TestCase):
         page = (lib.TMP / "html/00-01-kit-sample.html").read_text()
         self.assertIn("Hello, &lt;C&gt; &amp; &quot;you&quot;!", page)
         self.assertIn("c || d", page)
-        self.assertNotRegex(page, r"https?://|\{\{|<script type=.module")
+        for name in ("description", "og:title", "og:description", "og:image"):
+            self.assertRegex(page, rf'="{name}" content="[^"]+"')
+        for name in ("icon.svg", "touch-icon.png", "preview.png"):
+            self.assertTrue((lib.TMP / "html" / name).is_file(), name)
+        # Nothing is loaded from the internet. Only the preview of a link has full addresses.
+        self.assertNotRegex(re.sub(r"<meta [^>]*>", "", page), r"https?://|\{\{|<script type=.module")
         self.assertEqual(page.count('class="node ask"'), 3)
         self.assertEqual(page.count('class="node bad"'), 2)
         for area in ("stack grows", "free", "heap grows", "static"):

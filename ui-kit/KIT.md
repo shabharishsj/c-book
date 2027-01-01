@@ -147,6 +147,8 @@ use lines with one right order.
   This needs the output blocks directly below the program, with no text in between.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
   generated data for the contents list. Works by double-clicking html/index.html.
+- Icon and link previews: icon.svg (tab), touch-icon.png (phones) and preview.png (1200 x 630, for chats) are in ui-kit/.
+  build.py writes the description of each page from its goals, or from its first paragraph. SITE is the public address.
 - Search (button "Search", `/` or Ctrl+K): build.py writes html/search.js with all headings, the words in code and in bold
   below them, and the glossary. It is about 500 KB, so script.js loads it only when somebody searches.
 - "Continue" on the cover: script.js saves the last place under the key c-book-last (an element and a distance). A short look
