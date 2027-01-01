@@ -12,15 +12,14 @@ should be improved.
 ### To do
 The reader wants to go on with these in the week from 2027-01-04. When they say "Continue the book", show this list and ask where
 to begin. Delete what is done.
-1. **Push** the commits of 2027-01-01, if that has not happened yet (search, continue, routes, README, icon, previews). A push is public at once.
-2. **Licence:** there is none, so nobody may reuse anything. Suggested: MIT for the programs, CC BY 4.0 for the text. The reader must choose.
-3. **Note in 17-99, 18-99 and 19-99:** their keeper.c has the saving mistake that 20-99 reveals. One sentence with a link for those who
+1. **Licence:** there is none, so nobody may reuse anything. Suggested: MIT for the programs, CC BY 4.0 for the text. The reader must choose.
+2. **Note in 17-99, 18-99 and 19-99:** their keeper.c has the saving mistake that 20-99 reveals. One sentence with a link for those who
    copy the code, without giving the story away.
-4. **Real beginners:** let two or three people read Parts 1 to 3, and write down where they get stuck. So far, only an AI played the beginner.
-5. **Small comforts on the site:** a short explanation when pointing at a glossary word; a link beside each heading; the reading time at the
+3. **Real beginners:** let two or three people read Parts 1 to 3, and write down where they get stuck. So far, only an AI played the beginner.
+4. **Small comforts on the site:** a short explanation when pointing at a glossary word; a link beside each heading; the reading time at the
    top of a chapter; arrow keys left and right for the previous and next chapter.
-6. **A real board:** the firmware chapters ran only in QEMU. If the reader has an STM32 board, try the first examples on it.
-7. **True stories:** some rest on search results only ("seen in a search" in the list of sources). Read the originals, and correct details.
+5. **A real board:** the firmware chapters ran only in QEMU. If the reader has an STM32 board, try the first examples on it.
+6. **True stories:** some rest on search results only ("seen in a search" in the list of sources). Read the originals, and correct details.
 
 Not wanted for now: saving the progress to a file (not chosen on 2027-01-01). Advised against: more chapters, a PDF.
 
